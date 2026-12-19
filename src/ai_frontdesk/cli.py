@@ -22,6 +22,10 @@ def main(argv: list[str] | None = None) -> int:
     corrected = commands.add_parser("corrections", help="the replies the team rewrote or dropped, as eval cases still to confirm (JSONL)")
     corrected.add_argument("--config")
     corrected.add_argument("--since", help="only those resolved on or after this date (YYYY-MM-DD)")
+    counted = commands.add_parser("report", help="what the store says: cost, time, conversations without a person, drafts sent as written")
+    counted.add_argument("--config")
+    counted.add_argument("--since", help="only what was recorded on or after this date (YYYY-MM-DD)")
+    counted.add_argument("--json", action="store_true", help="the numbers as JSON")
     served = commands.add_parser("agenda-server", help="serve the reference agenda over MCP, on stdin and stdout")
     served.add_argument("--config", required=True, help="the agenda's settings (agenda.toml)")
     served.add_argument("--database", help="the SQLite file (default: the one the settings name)")
@@ -42,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         return show(config)
     if args.command == "corrections":
         return corrections(config, args.since)
+    if args.command == "report":
+        return numbers(config, args.since, args.json)
     return talk(config, args.address, args.name)
 
 
@@ -73,6 +79,19 @@ def corrections(config, since: str | None) -> int:
     with Store(config.store) as store:
         for case in cases(store, since):
             print(json.dumps(case, ensure_ascii=False))
+    return 0
+
+
+def numbers(config, since: str | None, as_json: bool) -> int:
+    """The report of what the store recorded. Reads the store; calls nothing."""
+    import json
+
+    from .metrics import render, report
+    from .store import Store
+
+    with Store(config.store) as store:
+        found = report(store, since)
+    print(json.dumps(found, indent=2) if as_json else render(found))
     return 0
 
 

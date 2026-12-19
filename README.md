@@ -2,7 +2,7 @@
 
 The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, keeps the files people send for the team, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue and its corrections, and the guards work and are tested. The [evals](evals) have 40 cases and checked graders, and no recorded answers yet, so there are no numbers here. A channel for the team other than the console, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
+**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue and its corrections, the report, the traces and the guards work and are tested. The [evals](evals) have 40 cases and checked graders, and no recorded answers yet, so there are no numbers here. A channel for the team other than the console and the WhatsApp channel are not written: see the [roadmap](TODO.md).
 
 ## Try it
 
@@ -181,7 +181,19 @@ The repository's own tests run this way: no test calls a model or the network be
 
 ## Models and cost
 
-The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Requests cache the system prompt, the tools and the conversation so far. On the models that support it, a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off). Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in.
+The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Requests cache the system prompt, the tools and the conversation so far. On the models that support it, a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off).
+
+## Numbers and traces
+
+Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in, and so is what the team did with every draft. `ai-frontdesk report` counts them; it calls nothing.
+
+```sh
+ai-frontdesk report --config examples/clinic --since 2026-03-01     # or --json
+```
+
+It says how many conversations ended without a person, what a conversation costs (the mean and the 95th percentile), how long a turn takes when the model is asked, how much of the prompt was read from cache, and, by subject, the turns that were answered, drafted, handed to a person or held. For a subject in `draft` it says how many drafts the team sent exactly as written, which is the number to look at before moving the subject to `autonomous`. For the messages the desk starts, it says how many reminders were followed by a confirmation.
+
+Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk.turn`), with a child per tool call (`execute_tool <name>`) and, from the Anthropic SDK itself, one per model request; a pass over the agenda is `frontdesk.tick`. They go to the tracer provider the application registers, or to the one given to `Frontdesk(tracer_provider=...)`, and nowhere when there is none. A turn's span carries how it went (outcome, subject, mode, model calls, cost, replies held): not who wrote, and nothing of what was said.
 
 ## Limits
 
@@ -195,6 +207,8 @@ The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Req
 - Files are kept, not read: nothing extracts text from them, no model looks at an image, and nothing scans them for malware. JPEG, PNG and PDF are checked by their first bytes; any other type you list is taken on the channel's word. They are plain files under the deployment's folder, with no encryption and nothing that deletes them: who can read that folder, its backup and how long a file stays are the deployment's to decide.
 - Guidance is a list the agent reads, not training, and no code checks a reply against it: whether a piece of guidance was followed is what the team sees in the next draft, and what an eval case can measure.
 - The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`), and the only operator written is the console.
+- The report counts what one store recorded. "Without a person" means no turn of the conversation called one, not that the person got what they needed; a reminder counts as confirmed when the agenda says so at the desk's last pass, whoever confirmed it.
+- The spans of model requests are the Anthropic SDK's own, nested under the turn's. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.

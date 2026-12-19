@@ -6,7 +6,6 @@ What is planned, in the order it will be built. What is done is in the [changelo
 
 - **Evals, recorded**: the 40 cases in [`evals`](evals) have graders and no answers yet. Record them, lock the reviewed expectations, replay them in CI, and add a judge where a pattern is too blunt (a clinical opinion, a decline).
 - **The team's channel**: the queue, drafts and notes delivered where the team already is (a group chat, an inbox), and the team's replies there read as what the console's commands do.
-- **Metrics and tracing**: cost per conversation, latency, how many conversations ended without a person, drafts sent as written, reminders answered, per subject; OpenTelemetry spans per turn and per model call.
 - **WhatsApp**: the Cloud API as a channel (webhook in, messages and templates out), tested against a fake, with the pass for the messages the desk starts on a timer.
 - **The same suite on three models**, with the table of what each costs and gets right.
 

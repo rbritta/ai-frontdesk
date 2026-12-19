@@ -131,6 +131,27 @@ def test_a_declined_request_is_a_reply_not_an_error(api):
     assert reply.stop_reason == "refusal" and reply.content == [] and reply.text == ""
 
 
+def test_a_model_request_is_a_span_of_the_sdks_under_the_turns_and_carries_no_content(api):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    spans = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(spans))
+    api.answer(message([{"type": "text", "text": "We open at 8:00."}]))
+    model = AnthropicModel(client=api.client.with_options(open_telemetry={"tracer_provider": provider}))
+    with provider.get_tracer("test").start_as_current_span("frontdesk.turn"):
+        model.respond(system="Be brief about the opening times.", tools=TOOLS, messages=MESSAGES)
+    request, turn = spans.get_finished_spans()
+    assert request.name == "anthropic.messages.create" and request.parent.span_id == turn.context.span_id
+    assert request.attributes["gen_ai.usage.input_tokens"] == 12 and request.attributes["gen_ai.request.model"] == "claude-opus-5-5"
+    said = json.dumps(dict(request.attributes), default=str)
+    assert "hours?" not in said and "opening times" not in said and "8:00" not in said, (
+        "metadata only, unless the application asks for more"
+    )
+
+
 def test_an_api_error_is_a_model_error(api):
     api.answer({"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}, status=429)
     with pytest.raises(ModelError, match="RateLimitError.*slow down"):

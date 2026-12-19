@@ -540,6 +540,14 @@ class Store:
         )
         return self.draft(draft_id)
 
+    def draft_counts(self, since: str | None = None) -> list[dict]:
+        """How many replies the agent wrote for the team became what, by subject."""
+        rows = self._run(
+            "SELECT subject, status, COUNT(*) AS n FROM drafts WHERE origin = 'reply' AND created_at >= ? GROUP BY subject, status",
+            since or "",
+        )
+        return [dict(r) for r in rows.fetchall()]
+
     def corrections(self, since: str | None = None) -> list[Draft]:
         """The replies the team did not send as written: rewritten, or dropped. `since` is a date, YYYY-MM-DD."""
         rows = self._run(

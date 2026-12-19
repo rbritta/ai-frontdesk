@@ -25,4 +25,6 @@ The first version, not released yet.
 - **`tell_team`**: the agent leaves the team a note without calling anyone.
 - **`ai-frontdesk corrections`**: the replies the team rewrote or dropped, as eval cases still to confirm, in ai-crashtest's JSONL.
 - **Console**: `/queue`, `/drop N reason`, `/keep`, `/guide`, `/forget`, `/clear`.
+- **`ai-frontdesk report`**: counted from the store, with `--since` and `--json`: conversations that needed no person, cost per conversation, time to answer, cache reads, turns by subject and outcome, drafts sent as written, reminders followed by a confirmation.
+- **Traces**: a turn is an OpenTelemetry span, with a child per tool call and the SDK's own span per model request; a pass over the agenda is one too. No span carries who wrote or what was said.
 - **Evals**: 40 cases for the example clinic, graded by ai-crashtest: everyday questions, appointments, answers to a reminder, files, the team's corrections, subjects a person answers, and what the agent must never do. The harness runs for real on every replay; only the model is replayed. Not recorded yet.

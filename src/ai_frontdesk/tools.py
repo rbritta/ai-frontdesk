@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
+from opentelemetry import trace
+
 from .agenda import Agenda, AgendaError, Appointment, Person, Slot
 from .config import Config, Field, Subject
 from .files import takes
@@ -81,7 +83,8 @@ def problem(schema: dict, value) -> str | None:
 
 
 class ToolBox:
-    def __init__(self, config: Config, store: Store, knowledge: Knowledge | None = None, agenda: Agenda | None = None):
+    def __init__(self, config: Config, store: Store, knowledge: Knowledge | None = None, agenda: Agenda | None = None, tracer=None):
+        self.tracer = tracer or trace.get_tracer("ai_frontdesk")
         self.config = config
         self.store = store
         self.knowledge = knowledge
@@ -114,6 +117,19 @@ class ToolBox:
         return [results[c["id"]] for c in calls]
 
     def _one(self, turn: Turn, call: dict) -> dict:
+        """One call, in a span of its own: its name and whether it failed, never its input or its result."""
+        attributes = {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": str(call["name"]),
+            "gen_ai.tool.call.id": str(call["id"]),
+        }
+        with self.tracer.start_as_current_span(f"execute_tool {call['name']}", attributes=attributes) as span:
+            result = self._call(turn, call)
+            if result.get("is_error"):
+                span.set_status(trace.StatusCode.ERROR)
+            return result
+
+    def _call(self, turn: Turn, call: dict) -> dict:
         def result(body: dict | str, error: bool = False) -> dict:
             text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
             return {"type": "tool_result", "tool_use_id": call["id"], "content": text, **({"is_error": True} if error else {})}

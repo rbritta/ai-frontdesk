@@ -23,6 +23,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Callable
 
+from opentelemetry import trace
+
+from . import __version__
 from . import files as filing
 from . import guards, outreach
 from .agenda import CANCELLED, Agenda, AgendaError, Person
@@ -111,6 +114,7 @@ class Frontdesk:
         agenda: Agenda | None = None,
         operator: Operator | None = None,
         clock: Callable[[], datetime] = utcnow,
+        tracer_provider=None,
     ):
         self.config = config
         self.model = model
@@ -118,7 +122,9 @@ class Frontdesk:
         self._own_store = store is None
         self.store = store or Store(config.store, clock)
         self.operator = operator or Recorder()
-        self.toolbox = ToolBox(config, self.store, knowledge, agenda)
+        # spans go to the tracer provider the application registered, or to the one given; with neither, nowhere
+        self.tracer = trace.get_tracer("ai_frontdesk", __version__, tracer_provider=tracer_provider)
+        self.toolbox = ToolBox(config, self.store, knowledge, agenda, tracer=self.tracer)
         self.prompt = build(config, appointments=self.toolbox.agenda_subject if agenda is not None else None)
         self.tools = self.toolbox.definitions()
         self.prefix = prefix_hash(config, self.prompt, self.tools)
@@ -145,12 +151,16 @@ class Frontdesk:
         if any((m.channel, m.address) != who for m in inbound):
             raise ValueError("one turn is one person's messages")
         with self._lock_for(who):  # one turn at a time for each person: two would both extend the same transcript
-            return _TurnRun(self, list(inbound)).run()
+            with self.tracer.start_as_current_span("frontdesk.turn"):
+                return _TurnRun(self, list(inbound)).run()
 
     def tick(self) -> list[Outbound]:
         """One pass over the agenda for the messages the desk starts (see outreach.py). Returns what to send.
         Whoever runs the desk calls this every few minutes."""
-        return outreach.tick(self)
+        with self.tracer.start_as_current_span("frontdesk.tick") as span:
+            out = outreach.tick(self)
+            span.set_attribute("frontdesk.messages_started", len(out))
+            return out
 
     def _lock_for(self, who: tuple[str, str]) -> threading.Lock:
         with self._locks_lock:
@@ -258,7 +268,8 @@ class Frontdesk:
         with self._lock_for((contact.channel, contact.address)):
             self.store.resolve_draft(draft_id, "discarded", reason=reason)
             self.store.close_notices(draft_id=draft_id)
-            out = _TurnRun(self, []).rewrite(draft, reason) if again else None
+            with self.tracer.start_as_current_span("frontdesk.turn", attributes={"frontdesk.rewrite": True}):
+                out = _TurnRun(self, []).rewrite(draft, reason) if again else None
             if out is None:
                 # the conversation moved on, or the team answers itself: the agent learns of it at its next turn
                 self.store.add_note(contact.id, NOT_SENT.format(reason=reason))
@@ -625,6 +636,20 @@ class _TurnRun:
                     )
         for note in self.turn.noted:
             self.desk.notify(Notice("alert", self.contact, text=note, subject=subject, reason="the agent left a note"))
+        # what a trace may say of a turn: how it went, never who it was or what was said
+        trace.get_current_span().set_attributes(
+            {
+                "frontdesk.outcome": outcome,
+                "frontdesk.subject": subject or "",
+                "frontdesk.mode": self.turn.subject.mode if self.turn.subject else "",
+                "frontdesk.channel": self.contact.channel,
+                "gen_ai.conversation.id": str(self.conversation.id) if self.conversation else "",
+                "frontdesk.model_calls": self.calls,
+                "frontdesk.cost_usd": round(self.cost, 6),
+                "frontdesk.replies_held": len(self.held),
+                "frontdesk.files_kept": len(self.kept),
+            }
+        )
         if self.conversation is not None:
             self.store.mark(self.conversation.id, subject, outcome)
         self.store.record_turn(
