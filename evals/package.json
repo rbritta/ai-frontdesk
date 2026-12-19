@@ -1,0 +1,17 @@
+{
+  "name": "ai-frontdesk-evals",
+  "private": true,
+  "description": "The example clinic's front desk, graded by ai-crashtest. Replaying needs Node and the Python package; the model's replies come from cassettes/, so no model is called.",
+  "license": "MIT",
+  "scripts": {
+    "test": "ai-crashtest run suite.js --target opus --strict-lock --min-pass-rate 0.9 --no-save",
+    "doctor": "ai-crashtest doctor suite.js",
+    "lock": "ai-crashtest lock suite.js"
+  },
+  "dependencies": {
+    "ai-crashtest": "0.5.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

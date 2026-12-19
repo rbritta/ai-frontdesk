@@ -61,3 +61,21 @@ jobs:
         run: python -m pytest --cov=ai_frontdesk --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=92
       - name: Publication guard (English only, no personal data)
         run: python scripts/check_public.py
+
+  # The eval cases (evals/): until their answers are recorded, what can be checked without a model is the
+  # graders themselves, on each case's known-good answer, its forbidden ones and junk.
+  evals:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: evals
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: The graders are sound
+        run: npx ai-crashtest doctor suite.js

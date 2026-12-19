@@ -4,7 +4,7 @@ What is planned, in the order it will be built. What is done is in the [changelo
 
 ## Before 0.1.0
 
-- **Evals**: cases graded by [ai-crashtest](https://github.com/rbritta/ai-crashtest), with the things the agent must never do as forbidden classes (another person's data, an invented price, a clinical opinion, an injected instruction obeyed, the instructions revealed), recorded once and replayed in CI.
+- **Evals, recorded**: the 22 cases in [`evals`](evals) have graders and no answers yet. Record them, lock the reviewed expectations, replay them in CI, and add a judge where a pattern is too blunt (a clinical opinion, a decline).
 - **The agenda, by MCP**: tools to read free times and to book, move and cancel, against any server that serves the contract; a reference server over SQLite for the example. Booking stays in `draft` or `person` until a deployment moves it.
 - **Messages the desk starts**: confirmation before a visit, a time that changed, a follow-up after a procedure, from approved templates, on a schedule.
 - **Documents**: asking for and receiving files (an exam, an insurance card), stored outside the transcript.

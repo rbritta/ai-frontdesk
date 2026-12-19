@@ -24,6 +24,10 @@ python scripts/check_public.py          # the publication guard
 
 The tests never call a model. The model is a script (`ai_frontdesk.testing.ScriptedModel`), the Anthropic adapter is tested with the real SDK against a stub server on 127.0.0.1, and the knowledge base is ai-recall searching by words. They write only to temp folders.
 
+## The evals
+
+`evals` runs the example clinic against recorded replies of a real model, graded by ai-crashtest: [its README](evals/README.md) has the steps. Replaying calls no model. A change to what the model is sent finds no recording and fails there until the answers are recorded again, which calls Claude and costs money.
+
 ## What a change needs
 
 - A rule the README promises is code with a test. If your change makes the agent "usually" do something, it is a prompt change, and the README must not promise it.

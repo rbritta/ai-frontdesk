@@ -4,6 +4,7 @@
 - Run `pytest`, `ruff check .`, `ruff format --check .` and `python scripts/check_public.py` before you say a change is done.
 - Tests never call a model or the network: the model is `ScriptedModel` (`ai_frontdesk.testing`), the Anthropic adapter runs against the stub server in `tests/test_model.py`, the store is in memory, the clock is a fixture.
 - Running the agent against a real model (the console, an eval recording) costs money: ask first, and say how many calls.
+- A change to what the model is sent (the prompt, a tool's name, description or schema, the context messages, the example clinic's configuration or documents) voids the eval recordings in `evals/cassettes`: say so in the pull request. `npm test` in `evals` tells you.
 - A rule that must hold is code, with a test, not a sentence in the prompt. The prompt may ask for the same thing; the guard is what the README promises.
 - The transcript is append-only. Never edit, reorder or drop a stored message, and never put anything that changes between turns in the system prompt or the tool definitions: `test_every_request_repeats_the_one_before_and_adds_to_its_end` fails when a change does.
 - A tool never takes "whose record" as a parameter. The person comes from the channel.

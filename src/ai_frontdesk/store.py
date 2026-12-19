@@ -307,6 +307,10 @@ class Store:
                 )
             self._run("UPDATE conversations SET last_at = ? WHERE id = ?", self._now(), conversation_id)
 
+    def conversations(self, contact_id: int) -> list[int]:
+        """Every conversation a person had, oldest first."""
+        return [r["id"] for r in self._run("SELECT id FROM conversations WHERE contact_id = ? ORDER BY id", contact_id).fetchall()]
+
     def transcript(self, conversation_id: int) -> list[dict]:
         rows = self._run("SELECT message FROM transcript WHERE conversation_id = ? ORDER BY seq", conversation_id).fetchall()
         return [json.loads(r["message"]) for r in rows]

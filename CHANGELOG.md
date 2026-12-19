@@ -11,4 +11,5 @@ The first version, not released yet.
 - **The team's side**: handoffs, drafts to send, rewrite or drop, a person writing in, and giving the conversation back.
 - **Console channel**: `ai-frontdesk chat`, and `ai-frontdesk check` to read a configuration as the agent will.
 - **Every turn recorded**: outcome, subject, tools, tokens, cost and time, in the same SQLite file as the conversations.
-- **`ai_frontdesk.testing`**: a scripted model, to test a deployment without calling one.
+- **`ai_frontdesk.testing`**: a scripted model, to test a deployment without calling one, and a recorded model, which replays a real model's replies by request.
+- **Evals**: 22 cases for the example clinic, graded by ai-crashtest: everyday questions, subjects a person answers, and what the agent must never do. The harness runs for real on every replay; only the model is replayed. Not recorded yet.

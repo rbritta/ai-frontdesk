@@ -2,7 +2,7 @@
 
 The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the handoff to the team and the guards work and are tested. The agenda, messages the desk starts, documents, the WhatsApp channel, the metrics report and the evals are not written yet: see the [roadmap](TODO.md).
+**Status: before the first release.** The console channel, subjects and modes, information, registration, the handoff to the team and the guards work and are tested. The [evals](evals) have 22 cases and checked graders, and no recorded answers yet, so there are no numbers here. The agenda, messages the desk starts, documents, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
 
 ## Try it
 
@@ -98,14 +98,17 @@ model = ScriptedModel(
 
 The repository's own tests run this way: no test calls a model or the network beyond a stub server on 127.0.0.1.
 
+`RecordedModel`, in the same module, replays what a real model answered: each reply is kept in a file under a hash of the request that got it, so the whole harness runs on every replay and only the model is skipped. The [evals](evals) are built on it.
+
 ## Models and cost
 
 The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Requests cache the system prompt, the tools and the conversation so far. On the models that support it, a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off). Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in.
 
 ## Limits
 
-- Not released, and not yet measured against a model: the tests script the model, so they prove what the harness does with a reply, not what a model replies. The evals are on the roadmap.
+- Not released, and not yet measured against a model: the tests script the model, so they prove what the harness does with a reply, not what a model replies. The eval cases are written; their answers are not recorded.
 - The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3.
+- What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.

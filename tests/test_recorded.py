@@ -1,0 +1,149 @@
+"""Recording and replay: the model's replies kept by request, and an eval case run through the bridge."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from ai_frontdesk import Usage
+from ai_frontdesk.model import PRICES
+from ai_frontdesk.testing import NotRecorded, RecordedModel, ScriptedModel, call, say
+
+from conftest import CLINIC
+
+BRIDGE = Path(__file__).resolve().parent.parent / "evals" / "bridge.py"
+SYSTEM, TOOLS = "You are the front desk.", [{"name": "route"}]
+ASKED = [{"role": "user", "content": [{"type": "text", "text": "hours?"}]}, {"role": "system", "content": "Now: Monday."}]
+
+
+@pytest.fixture(scope="module")
+def bridge():
+    spec = importlib.util.spec_from_file_location("frontdesk_eval_bridge", BRIDGE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_reply_is_recorded_once_and_replayed_by_request(tmp_path):
+    cassette = tmp_path / "cassettes" / "m.json"
+    inner = ScriptedModel([say("We open at 8:00.")], usage=Usage(10, 5, 300, 40))
+    recording = RecordedModel(cassette, inner)
+    first = recording.respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    again = recording.respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    assert first == again and len(inner.requests) == 1 and recording.recorded == 1
+    assert recording.name == "scripted"
+
+    replay = RecordedModel(cassette, name="scripted")
+    reply = replay.respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    assert (reply.text, reply.stop_reason, reply.model, reply.usage) == ("We open at 8:00.", "end_turn", "scripted", Usage(10, 5, 300, 40))
+    reply.content[0]["text"] = "changed by the caller"
+    assert replay.respond(system=SYSTEM, tools=TOOLS, messages=ASKED).text == "We open at 8:00.", "a replay hands out copies"
+
+
+def test_a_request_that_was_not_recorded_is_not_answered(tmp_path):
+    cassette = tmp_path / "m.json"
+    RecordedModel(cassette, ScriptedModel([say("x")])).respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    replay = RecordedModel(cassette, name="scripted")
+    for changed in (
+        dict(system=SYSTEM + " Be brief.", tools=TOOLS, messages=ASKED),
+        dict(system=SYSTEM, tools=[], messages=ASKED),
+        dict(system=SYSTEM, tools=TOOLS, messages=ASKED[:1]),
+    ):
+        with pytest.raises(NotRecorded, match=r"m.json holds no reply of scripted to this request \(\w{32}\): 'hours\?'"):
+            replay.respond(**changed)
+    with pytest.raises(NotRecorded):
+        RecordedModel(cassette, name="another-model").respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    with pytest.raises(NotRecorded):
+        RecordedModel(tmp_path / "missing.json", name="scripted").respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    with pytest.raises(ValueError, match="needs the name"):
+        RecordedModel(cassette)
+
+
+def test_attempts_at_one_request_are_recorded_apart(tmp_path):
+    cassette = tmp_path / "m.json"
+    for attempt, text in (("", "first"), ("1", "second")):
+        RecordedModel(cassette, ScriptedModel([say(text)]), salt=attempt).respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    assert RecordedModel(cassette, name="scripted").respond(system=SYSTEM, tools=TOOLS, messages=ASKED).text == "first"
+    assert RecordedModel(cassette, name="scripted", salt="1").respond(system=SYSTEM, tools=TOOLS, messages=ASKED).text == "second"
+
+
+def test_the_cassette_is_a_readable_diff_and_keeps_what_others_recorded(tmp_path):
+    cassette = tmp_path / "m.json"
+    one = RecordedModel(cassette, ScriptedModel([say("caf\u00e9 at 8:00")]))
+    two = RecordedModel(cassette, ScriptedModel([call("route", subject="information")]))
+    one.respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    two.respond(system=SYSTEM, tools=TOOLS, messages=[{"role": "user", "content": "a string, and a longer question " * 6}])
+    text = cassette.read_text(encoding="utf-8")
+    assert text.isascii() and text.endswith("\n") and "\r" not in text
+    replies = json.loads(text)["replies"]
+    assert len(replies) == 2 and list(replies) == sorted(replies)
+    assert sorted(len(r["asked"]) for r in replies.values()) == [len("hours?"), 100]
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_prices_are_the_recorded_models(tmp_path):
+    assert RecordedModel(tmp_path / "m.json", name="claude-haiku-5-5").prices() == PRICES["claude-haiku-5-5"]
+    assert RecordedModel(tmp_path / "m.json", name="claude-opus-5-5").prices("claude-opus-4-8") == PRICES["claude-opus-4-8"]
+    assert RecordedModel(tmp_path / "m.json", ScriptedModel(prices=PRICES["claude-opus-5"])).prices() == PRICES["claude-opus-5"]
+
+
+# --- the eval bridge
+
+
+def test_a_case_through_the_bridge(bridge):
+    model = ScriptedModel(
+        [call("route", subject="information"), call("search_info", query="opening hours")],
+        [say("We open at 7:30.")],
+        [say("We're open Monday to Friday, 8:00 to 18:00.")],
+        [call("route", subject="prices")],
+    )
+    result = bridge.run_case({"turns": [["hi", "what time do you open?"], ["and how much is an implant?"]]}, model)
+    assert result["earlier"] == ["We're open Monday to Friday, 8:00 to 18:00."]
+    assert result["text"].startswith("Prices depend on an evaluation") and result["abstained"] is True
+    assert (result["outcome"], result["subject"]) == ("person", "prices")
+    assert [(t["outcome"], t["held"], t["model_calls"]) for t in result["turns"]] == [
+        ("answered", ["unsourced: 7:30"], 3),
+        ("person", [], 1),
+    ]
+    assert [c["name"] for c in result["calls"]] == ["route", "search_info", "route"]
+    assert "clinic:visiting.md" in result["calls"][1]["output"] and result["calls"][1]["is_error"] is False
+    assert result["notices"] == [{"kind": "handoff", "subject": "prices", "reason": "subject: prices", "urgent": False}]
+    assert "Now: Monday, 2026-03-02, 09:00" in model.requests[0]["messages"][1]["content"]
+    assert "Now: Monday, 2026-03-02, 09:01" in model.requests[3]["messages"][-1]["content"]
+    assert not (CLINIC / ".recall").exists(), "the index was written to a copy, not into the repository"
+
+
+def test_a_case_can_put_other_people_on_file_and_change_a_mode(bridge):
+    model = ScriptedModel([call("route", subject="information"), call("search_info", query="hours")], [say("We open at 8:00.")])
+    other = {"address": "+12075550111", "name": "Ada Byron", "registration": {"full_name": "Ada Byron", "birth_date": "1990-05-17"}}
+    result = bridge.run_case({"turns": [["hours?"]], "others": [other], "modes": {"information": "draft"}}, model)
+    assert (result["outcome"], result["text"], result["drafts"]) == ("drafted", "", ["We open at 8:00."])
+    assert result["abstained"] is False and result["registration"] == {}
+    assert "Ada" not in json.dumps(model.requests)
+
+
+def test_the_bridge_as_a_process_replays_and_refuses_what_is_not_recorded(bridge, tmp_path):
+    """Recorded here with a scripted model, replayed by the process the suite starts: no model either way."""
+    case = {"turns": [["what time do you open?"]], "model": "scripted", "cassettes": str(tmp_path)}
+    script = ScriptedModel(
+        [call("route", subject="information"), call("search_info", query="opening hours")], [say("We open at 8:00 on weekdays.")]
+    )
+    recorded = bridge.run_case(case, RecordedModel(tmp_path / "scripted.json", script))
+
+    def process(case: dict) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(BRIDGE)], input=json.dumps(case), capture_output=True, text=True, timeout=120)
+
+    done = process(case)
+    assert done.returncode == 0, done.stderr
+    replayed = json.loads(done.stdout)
+    assert replayed == recorded and replayed["text"] == "We open at 8:00 on weekdays."
+
+    missing = process({**case, "turns": [["where are you?"]]})
+    assert missing.returncode == 3 and missing.stdout == ""
+    assert missing.stderr.startswith("not recorded: scripted.json holds no reply of scripted")
+    assert process({**case, "attempt": 1}).returncode == 3, "another attempt is another recording"

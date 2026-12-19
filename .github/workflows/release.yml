@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  # lint, tests on every OS and Python, and the publication guard: nothing is built until they pass
+  # lint, tests on every OS and Python, the publication guard and the eval graders: nothing is built until they pass
   ci:
     uses: ./.github/workflows/ci.yml
 
