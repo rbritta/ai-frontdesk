@@ -123,6 +123,8 @@ class HttpTransport:
                 body = response.read().decode("utf-8", "replace")
                 kind = response.headers.get("Content-Type", "")
         except urllib.error.HTTPError as e:
+            # the error is the response, with its body open: closed here, not whenever it is collected
+            e.close()
             raise McpError(f"the server answered {message.get('method')} with HTTP {e.code}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise McpError(f"could not reach the server at {self.url}: {getattr(e, 'reason', e)}") from e
