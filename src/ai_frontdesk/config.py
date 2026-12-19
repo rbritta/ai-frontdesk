@@ -9,8 +9,10 @@ from __future__ import annotations
 import difflib
 import os
 import re
+import string
 import tomllib
 from dataclasses import dataclass, field
+from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -22,6 +24,13 @@ FIELD_KINDS = ("text", "date", "phone", "email")
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # said by code, never by the model: who is answering, that a person was called, that something went wrong
 REQUIRED_MESSAGES = ("disclosure", "handoff", "trouble")
+# when the desk writes first: the team booked, moved or cancelled an appointment; one is coming up; one
+# happened; one was missed
+OCCASIONS = ("booked", "moved", "cancelled", "reminder", "after", "missed")
+# what a message the desk starts may fill in. The old_ ones are where a moved appointment was.
+TEMPLATE_FIELDS = ("name", "first_name", "business", "service", "professional", "weekday", "date", "time")
+MOVED_FIELDS = ("old_weekday", "old_date", "old_time", "old_professional")
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 class ConfigError(ValueError):
@@ -101,6 +110,40 @@ class AgendaConfig:
     # the subject in which the agent works with the agenda; its mode decides how far (see the README)
     subject: str = "scheduling"
     timeout: float = 30.0
+    # how far back the person's appointments are read, to tell the team who they are when one is called
+    history_days: int = 180
+
+
+@dataclass(frozen=True)
+class OutreachRule:
+    """One message the desk starts: on what occasion, which approved text, and how far it goes on its own."""
+
+    when: str
+    message: str
+    # autonomous: it is sent. draft: it waits for the team. person: the team is only told it is due.
+    mode: str = "draft"
+    # reminder: this many hours before the appointment. after, missed: this many hours after it.
+    hours: float = 24.0
+    # only for appointments of these services; empty means any
+    services: tuple[str, ...] = ()
+    # reminder only: this many hours before the appointment, one still not confirmed is told to the team
+    unanswered_hours: float = 0.0
+
+
+@dataclass(frozen=True)
+class OutreachConfig:
+    rules: tuple[OutreachRule, ...] = ()
+    # nothing is sent between these two times of the business's day: it waits for the next pass
+    quiet: tuple[time, time] | None = None
+    # a message that is only one of these stops the messages the desk starts, without asking the model
+    stop: tuple[str, ...] = ()
+    # the approved message that answers it
+    stopped: str = "stopped"
+    # how a date is written in a message: the weekdays from Monday, and a strftime format
+    weekdays: tuple[str, ...] = WEEKDAYS
+    date_format: str = "%Y-%m-%d"
+    # how far ahead the desk watches the agenda for what the team changes
+    days_ahead: int = 60
 
 
 @dataclass(frozen=True)
@@ -116,6 +159,7 @@ class Config:
     knowledge: Path | None = None
     passages: int = 4
     agenda: AgendaConfig | None = None
+    outreach: OutreachConfig | None = None
 
     def message(self, key: str) -> str:
         return self.messages[key]
@@ -183,7 +227,11 @@ def _flag(table: dict, key: str, where: str, default: bool) -> bool:
 
 def parse_config(data: dict, root: str | os.PathLike) -> Config:
     root = Path(root)
-    _only(data, ("business", "model", "limits", "store", "knowledge", "agenda", "registration", "subjects", "messages"), "frontdesk.toml")
+    _only(
+        data,
+        ("business", "model", "limits", "store", "knowledge", "agenda", "outreach", "registration", "subjects", "messages"),
+        "frontdesk.toml",
+    )
 
     b = _table(data, "business")
     _only(b, ("name", "kind", "timezone", "about"), "[business]")
@@ -292,7 +340,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     agenda = None
     if "agenda" in data:
         a = _table(data, "agenda")
-        _only(a, ("command", "url", "token_env", "subject", "timeout"), "[agenda]")
+        _only(a, ("command", "url", "token_env", "subject", "timeout", "history_days"), "[agenda]")
         command = a.get("command", [])
         if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
             raise ConfigError("[agenda]: `command` must be a list: the program that serves the agenda over MCP, and its arguments")
@@ -310,7 +358,9 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
             token_env=str(a.get("token_env", "")),
             subject=subject,
             timeout=_number(a, "timeout", "[agenda]", 30.0, float, 1),
+            history_days=_number(a, "history_days", "[agenda]", 180, int, 0),
         )
+    outreach = _outreach(data, messages, agenda) if "outreach" in data else None
 
     st = _table(data, "store")
     _only(st, ("path",), "[store]")
@@ -328,4 +378,89 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         knowledge=root / _text(k, "config", "[knowledge]") if "config" in k else None,
         passages=_number(k, "passages", "[knowledge]", 4, int, 1),
         agenda=agenda,
+        outreach=outreach,
+    )
+
+
+def _phrases(table: dict, key: str, where: str) -> tuple[str, ...]:
+    value = table.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(x, str) and x.strip() for x in value):
+        raise ConfigError(f"{where}: `{key}` must be a list of texts")
+    return tuple(x.strip() for x in value)
+
+
+def _outreach(data: dict, messages: dict[str, str], agenda: AgendaConfig | None) -> OutreachConfig:
+    """[outreach]: the messages the desk starts. Each is an approved text with fields; none is written by the model."""
+    o = _table(data, "outreach")
+    _only(o, ("quiet", "stop", "stopped", "weekdays", "date_format", "days_ahead", "messages"), "[outreach]")
+    if agenda is None:
+        raise ConfigError("[outreach]: the messages the desk starts follow the agenda, and there is no [agenda]")
+    quiet = None
+    if "quiet" in o:
+        try:
+            first, last = (datetime.strptime(x, "%H:%M").time() for x in o["quiet"])
+        except (TypeError, ValueError):
+            raise ConfigError('[outreach]: `quiet` is two times, like ["20:00", "08:00"]: nothing is sent between them') from None
+        quiet = (first, last)
+    stop = _phrases(o, "stop", "[outreach]")
+    stopped = _text(o, "stopped", "[outreach]", "stopped")
+    if stop and stopped not in messages:
+        raise ConfigError(f"[outreach]: `stop` needs the message that answers it, and [messages] has no {stopped!r}")
+    weekdays = _phrases(o, "weekdays", "[outreach]") or WEEKDAYS
+    if len(weekdays) != 7:
+        raise ConfigError("[outreach]: `weekdays` is the seven names, from Monday")
+    date_format = _text(o, "date_format", "[outreach]", "%Y-%m-%d")
+    try:
+        written = date(2026, 1, 2).strftime(date_format)
+    except ValueError:
+        written = ""
+    if not any(c.isdigit() for c in written):
+        raise ConfigError("[outreach]: `date_format` must be a strftime format that writes the date, like %d/%m/%Y")
+
+    rules = []
+    raw = o.get("messages", [])
+    if not isinstance(raw, list):
+        raise ConfigError("[[outreach.messages]] must be a list")
+    for i, r in enumerate(raw, 1):
+        where = f"[[outreach.messages]] #{i}"
+        if not isinstance(r, dict):
+            raise ConfigError(f"{where} must be a table")
+        _only(r, ("when", "message", "mode", "hours", "services", "unanswered_hours"), where)
+        when = r.get("when")
+        if when not in OCCASIONS:
+            raise ConfigError(f"{where}: `when` must be one of {', '.join(OCCASIONS)}")
+        key = _text(r, "message", where)
+        if key not in messages:
+            raise ConfigError(f"{where}: `message` names {key!r}, and [messages] has none by that name")
+        allowed = TEMPLATE_FIELDS + (MOVED_FIELDS if when == "moved" else ())
+        try:
+            used = [name for _, name, _, _ in string.Formatter().parse(messages[key]) if name is not None]
+        except ValueError as e:
+            raise ConfigError(f"[messages]: `{key}` is not a text with {{fields}} ({e})") from e
+        for name in used:
+            if name not in allowed:
+                raise ConfigError(f"[messages]: `{key}` uses {{{name}}}; a {when} message can fill in: {', '.join(allowed)}")
+        mode = r.get("mode", "draft")
+        if mode not in MODES:
+            raise ConfigError(f"{where}: `mode` must be one of {', '.join(MODES)}")
+        timed = when in ("reminder", "after", "missed")
+        if not timed and "hours" in r:
+            raise ConfigError(f"{where}: `hours` belongs to a reminder, an after or a missed message; a {when} one goes when it happens")
+        hours = _number(r, "hours", where, 24.0 if when == "reminder" else 0.0, float, 0)
+        unanswered = _number(r, "unanswered_hours", where, 0.0, float, 0)
+        if unanswered and (when != "reminder" or unanswered >= hours):
+            raise ConfigError(f"{where}: `unanswered_hours` belongs to a reminder, and is fewer hours than its `hours`")
+        rules.append(
+            OutreachRule(
+                when=when, message=key, mode=mode, hours=hours, services=_phrases(r, "services", where), unanswered_hours=unanswered
+            )
+        )
+    return OutreachConfig(
+        rules=tuple(rules),
+        quiet=quiet,
+        stop=stop,
+        stopped=stopped,
+        weekdays=weekdays,
+        date_format=date_format,
+        days_ahead=_number(o, "days_ahead", "[outreach]", 60, int, 1),
     )

@@ -1,0 +1,271 @@
+"""The messages the desk starts: a reminder before a visit, a time the team changed, a word after a procedure.
+
+None of them is written by the model. Each is an approved text of the business with fields filled in from
+the agenda, sent on an occasion the configuration names. `Frontdesk.tick()` is one pass, and whoever runs
+the desk calls it every few minutes:
+
+1. read the agenda from yesterday to as far ahead as the desk watches, and compare it with what it showed
+   last time: an appointment that appeared, moved or was cancelled without the desk doing it is the
+   team's doing;
+2. find what is due by the clock: a reminder, a message after a visit, one after a missed visit;
+3. for each occasion, once: not to someone who asked for no messages, not while a person from the team
+   has the conversation, not in the quiet hours; then the rule's mode decides whether it is sent, waits
+   for the team as a draft, or is only told to the team.
+
+What was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to
+be a yes to."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person
+from .config import OutreachConfig, OutreachRule
+from .mcp import McpError
+from .operator import Notice
+from .store import Contact
+
+# how long after its moment a message is still worth sending: a desk that was down for a week does not
+# come back asking how a visit of nine days ago went
+GRACE = timedelta(hours=24)
+# the last date the desk had read up to: an appointment beyond it is not new, it was out of sight
+UNTIL = "agenda_until"
+DOWN = "agenda_down"
+
+
+@dataclass(frozen=True)
+class Occasion:
+    when: str
+    person: Person
+    appointment: Appointment
+    # where a moved appointment was
+    old: Appointment | None = None
+
+    @property
+    def key(self) -> str:
+        # the time is part of it: an appointment moved again is reminded again
+        return f"{self.appointment.date} {self.appointment.time}"
+
+
+def tick(desk) -> list:
+    """One pass. Returns what to send, like a turn does."""
+    config, agenda, store = desk.config.outreach, desk.toolbox.agenda, desk.store
+    if config is None or agenda is None:
+        return []
+    now = desk.clock().astimezone(desk.config.business.zone).replace(tzinfo=None)
+    back = max((r.hours for r in config.rules if r.when in ("after", "missed")), default=0.0)
+    ahead = max((r.hours for r in config.rules if r.when == "reminder"), default=0.0)
+    first = (now - timedelta(hours=back) - GRACE).date()
+    last = (now + timedelta(hours=ahead)).date() + timedelta(days=max(1, config.days_ahead))
+    try:
+        held = agenda.between(first.isoformat(), last.isoformat())
+    except (AgendaError, McpError) as e:
+        if not store.meta(DOWN):  # said once, not at every pass
+            store.set_meta(DOWN, "1")
+            desk.operator.notify(Notice("alert", None, reason=f"the agenda could not be read, so no message is being started: {e}"))
+        return []
+    store.set_meta(DOWN, "")
+    out = []
+    for occasion in [*changes(store, held, first, last, now), *due(config, held, now)]:
+        rule = rule_for(config, occasion.when, occasion.appointment.service)
+        if rule is not None:
+            with desk._lock_for((occasion.person.channel, occasion.person.address)):
+                sent = deliver(desk, config, rule, occasion, now)
+            if sent is not None:
+                out.append(sent)
+    unanswered(desk, config, held, now)
+    return out
+
+
+def rule_for(config: OutreachConfig, when: str, service: str) -> OutreachRule | None:
+    """The first rule for an occasion that takes the service: one message per occasion."""
+    return next((r for r in config.rules if r.when == when and (not r.services or service in r.services)), None)
+
+
+def changes(store, held: list[Booked], first: date, last: date, now: datetime) -> list[Occasion]:
+    """What happened in the agenda since the last pass that the desk did not do itself. The desk records its
+    own bookings as it makes them, so whatever differs here came from the team."""
+    before = store.seen()
+    until = store.meta(UNTIL)
+    # the first pass only looks: everything in the agenda is news to the desk, and none of it is news
+    baseline = until is None
+    found: list[Occasion] = []
+    current = set()
+    for b in held:
+        a, was = b.appointment, before.get(b.appointment.id)
+        current.add(a.id)
+        store.see(b.person.channel, b.person.address, b.person.name, a)
+        if baseline or a.starts <= now:
+            continue
+        if was is None:
+            if a.status in STANDING and a.date <= until:
+                found.append(Occasion("booked", b.person, a))
+        elif was["status"] in STANDING and a.status == CANCELLED:
+            found.append(Occasion("cancelled", b.person, a))
+        elif a.status in STANDING and (was["date"], was["time"], was["professional"]) != (a.date, a.time, a.professional):
+            found.append(Occasion("moved", b.person, a, old=_remembered(was)))
+    for was in before.values():
+        # one the agenda no longer shows at all, inside the dates asked for: a server that deletes what it cancels
+        gone = was["appointment"] not in current and first.isoformat() <= was["date"] <= last.isoformat() and was["status"] in STANDING
+        if gone:
+            a = _remembered({**was, "status": CANCELLED})
+            person = Person(was["channel"], was["address"], was["name"])
+            store.see(person.channel, person.address, person.name, a)
+            if not baseline and a.starts > now:
+                found.append(Occasion("cancelled", person, a))
+    store.set_meta(UNTIL, last.isoformat())
+    return found
+
+
+def due(config: OutreachConfig, held: list[Booked], now: datetime) -> list[Occasion]:
+    """What the clock says it is time for."""
+    found = []
+    for b in held:
+        a = b.appointment
+        for when in ("reminder", "after", "missed"):
+            rule = rule_for(config, when, a.service)
+            if rule is None:
+                continue
+            hours = timedelta(hours=rule.hours)
+            if when == "reminder":
+                is_due = a.status == "booked" and a.starts - hours <= now < a.starts
+            elif when == "after":
+                is_due = a.status == DONE and a.ends + hours <= now < a.ends + hours + GRACE
+            else:
+                is_due = a.status == MISSED and a.starts + hours <= now < a.starts + hours + GRACE
+            if is_due:
+                found.append(Occasion(when, b.person, a))
+    return found
+
+
+def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion, now: datetime):
+    """One occasion, once: sent, left for the team, or skipped with the reason on record."""
+    store, a = desk.store, occasion.appointment
+    if store.reached(a.id, occasion.when, occasion.key):
+        return None
+    contact = store.contact(occasion.person.channel, occasion.person.address, occasion.person.name)
+    text = fill(desk.config.message(rule.message), fields(desk.config.business.name, config, occasion, contact))
+    about = describe(occasion)
+
+    def settle(status: str) -> bool:
+        return store.record_outreach(contact.id, a.id, occasion.when, occasion.key, status, text)
+
+    def tell(reason: str) -> None:
+        desk.operator.notify(Notice("alert", contact, text=text, reason=f"{reason} ({about})"))
+
+    if occasion.when == "reminder":
+        # someone who learned of this time with less to go than the reminder's notice has just been told when it is
+        notice = a.starts - timedelta(hours=rule.hours)
+        zone = desk.config.business.zone
+        learned = [store.seen_at(a.id), *(store.reached_at(a.id, earlier, occasion.key) for earlier in ("booked", "moved"))]
+        if any(at is not None and at.astimezone(zone).replace(tzinfo=None) >= notice for at in learned):
+            settle("skipped: told of this time inside the reminder's notice")
+            return None
+    if contact.opted_out:
+        if settle("skipped: asked for no messages") and occasion.when in ("moved", "cancelled"):
+            # a reminder can go unsaid; a change to their day cannot: the team reaches them another way
+            tell("the person asked for no messages, and has not been told of this change")
+        return None
+    if store.handoff(contact.id):
+        if settle("team"):
+            tell("a person from the team has this conversation, so this was not sent")
+        return None
+    if rule.mode == "person":
+        if settle("team"):
+            tell("due, and the team's to send")
+        return None
+    if rule.mode == "draft":
+        if settle("drafted"):
+            draft = store.add_draft(contact.id, None, text, origin="outreach", about=about)
+            desk.operator.notify(Notice("draft", contact, text=text, reason=about, draft_id=draft.id))
+        return None
+    if quiet(config, now):
+        return None  # not settled: the next pass after the quiet hours handles it
+    if not settle("sent"):
+        return None
+    store.add_note(contact.id, told(desk, text, about))
+    return desk._send(contact, text, "approved", template=rule.message, fields=fields(desk.config.business.name, config, occasion, contact))
+
+
+def unanswered(desk, config: OutreachConfig, held: list[Booked], now: datetime) -> None:
+    """A reminder went out and the appointment is still not confirmed, with little time left: the team is told."""
+    for rule in config.rules:
+        if rule.when != "reminder" or not rule.unanswered_hours:
+            continue
+        for b in held:
+            a = b.appointment
+            late = a.status == "booked" and a.starts - timedelta(hours=rule.unanswered_hours) <= now < a.starts
+            key = f"{a.date} {a.time}"
+            if late and desk.store.reached(a.id, "reminder", key) == "sent":
+                contact = desk.store.contact(b.person.channel, b.person.address, b.person.name)
+                if desk.store.record_outreach(contact.id, a.id, "unanswered", key, "team"):
+                    desk.operator.notify(
+                        Notice("alert", contact, reason=f"reminded and still not confirmed ({describe(Occasion('reminder', b.person, a))})")
+                    )
+
+
+def quiet(config: OutreachConfig, now: datetime) -> bool:
+    if config.quiet is None:
+        return False
+    first, last = config.quiet
+    at = now.time()
+    return first <= at < last if first <= last else at >= first or at < last
+
+
+def fields(business: str, config: OutreachConfig, occasion: Occasion, contact: Contact) -> dict[str, str]:
+    a, old = occasion.appointment, occasion.old
+    record = contact.registration
+    name = (record.get("full_name") or record.get("name") or occasion.person.name or contact.name or "").strip()
+
+    def day(d: str) -> tuple[str, str]:
+        when = date.fromisoformat(d)
+        return config.weekdays[when.weekday()], when.strftime(config.date_format)
+
+    weekday, written = day(a.date)
+    filled = {
+        "name": name,
+        "first_name": name.split()[0] if name else "",
+        "business": business,
+        "service": a.service,
+        "professional": a.professional,
+        "weekday": weekday,
+        "date": written,
+        "time": a.time,
+    }
+    if old is not None:
+        old_weekday, old_written = day(old.date)
+        filled.update(old_weekday=old_weekday, old_date=old_written, old_time=old.time, old_professional=old.professional)
+    return filled
+
+
+def fill(template: str, values: dict[str, str]) -> str:
+    text = template.format_map(values)
+    # a name the agenda does not have leaves "Hi !": close the gap it left
+    return re.sub(r"[ \t]+([!,.?;:])", r"\1", text) if not values.get("name") else text
+
+
+def describe(occasion: Occasion) -> str:
+    """The appointment an occasion is about, for the team and for the agent."""
+    a = occasion.appointment
+    line = f"{occasion.when}: appointment {a.id}, {a.service} with {a.professional} on {a.weekday}, {a.date}, at {a.time}"
+    if occasion.old is not None:
+        line += f"; it was on {occasion.old.weekday}, {occasion.old.date}, at {occasion.old.time} with {occasion.old.professional}"
+    return line
+
+
+def told(desk, text: str, about: str) -> str:
+    """What the agent reads, at the person's next message, about a message it did not write."""
+    now = desk.clock().astimezone(desk.config.business.zone)
+    return f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved: «{text}» What it was about: {about}."
+
+
+def _remembered(row: dict) -> Appointment:
+    return Appointment(row["appointment"], row["date"], row["time"], row["professional"], row["service"], row["minutes"], row["status"])
+
+
+def stops(text: str, phrases: tuple[str, ...]) -> bool:
+    """Whether a message is nothing but one of the stop phrases."""
+    said = re.sub(r"[\W_]+", " ", text.casefold()).strip()
+    return any(said == re.sub(r"[\W_]+", " ", p.casefold()).strip() for p in phrases)

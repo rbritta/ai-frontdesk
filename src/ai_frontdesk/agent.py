@@ -18,14 +18,15 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import guards
-from .agenda import Agenda
+from . import guards, outreach
+from .agenda import CANCELLED, Agenda, AgendaError, Person
 from .config import Config, Subject
 from .knowledge import Knowledge
+from .mcp import McpError
 from .model import Model, ModelError
 from .operator import Notice, Operator, Recorder
 from .prompt import build, context, prefix_hash
@@ -65,6 +66,10 @@ class Outbound:
     channel: str = "console"
     # reply: the agent wrote it. approved: a fixed message of the business. team: a person wrote or edited it.
     kind: str = "reply"
+    # for a message the desk started: which approved message it is and what filled it in, for a channel
+    # that must send it as a template (WhatsApp, outside the day after the person last wrote)
+    template: str = ""
+    fields: dict = field(default_factory=dict)
 
 
 def user(text: str) -> dict:
@@ -123,10 +128,36 @@ class Frontdesk:
         who = (inbound[0].channel, inbound[0].address)
         if any((m.channel, m.address) != who for m in inbound):
             raise ValueError("one turn is one person's messages")
-        with self._locks_lock:
-            lock = self._locks.setdefault(who, threading.Lock())
-        with lock:  # one turn at a time for each person: two would both extend the same transcript
+        with self._lock_for(who):  # one turn at a time for each person: two would both extend the same transcript
             return _TurnRun(self, list(inbound)).run()
+
+    def tick(self) -> list[Outbound]:
+        """One pass over the agenda for the messages the desk starts (see outreach.py). Returns what to send.
+        Whoever runs the desk calls this every few minutes."""
+        return outreach.tick(self)
+
+    def _lock_for(self, who: tuple[str, str]) -> threading.Lock:
+        with self._locks_lock:
+            return self._locks.setdefault(who, threading.Lock())
+
+    def about(self, contact: Contact) -> tuple[str, ...]:
+        """What the agenda knows of a person, for the team: the next appointment and the last one. Read by
+        code when someone is called; the model is not shown it."""
+        agenda, now = self.toolbox.agenda, self.clock().astimezone(self.config.business.zone).replace(tzinfo=None)
+        if agenda is None:
+            return ()
+        try:
+            since = (now - timedelta(days=self.config.agenda.history_days if self.config.agenda else 180)).date().isoformat()
+            found = [a for a in agenda.appointments(Person(contact.channel, contact.address), since=since) if a.status != CANCELLED]
+        except (AgendaError, McpError):
+            return ()  # calling a person never waits on the agenda
+        ahead = [a for a in found if a.starts > now]
+        behind = [a for a in found if a.starts <= now]
+
+        def line(label: str, a) -> str:
+            return f"{label}: {a.service} with {a.professional} on {a.weekday}, {a.date}, at {a.time} ({a.status})"
+
+        return tuple([line("next appointment", a) for a in ahead[:1]] + [line("last appointment", a) for a in behind[-1:]])
 
     # --- the team's side
 
@@ -139,6 +170,10 @@ class Frontdesk:
         sent = (text or draft.text).strip()
         edited = sent != draft.text
         self.store.resolve_draft(draft_id, "edited" if edited else "sent", sent)
+        if draft.origin == "outreach":
+            # a message the desk would start: the agent did not write it, and is told it went
+            self.store.add_note(contact.id, outreach.told(self, sent, draft.about))
+            return self._send(contact, sent, "team" if edited else "approved")
         if edited:
             self.store.add_note(contact.id, f"The team rewrote your last reply before sending it. The person received: «{sent}»")
         else:
@@ -150,7 +185,12 @@ class Frontdesk:
         if draft.status != "pending":
             raise ValueError(f"draft {draft_id} was already {draft.status}")
         self.store.resolve_draft(draft_id, "discarded")
-        self.store.add_note(draft.contact_id, "The team did not send your last reply: the person has not received it.")
+        if draft.origin == "reply":
+            self.store.add_note(draft.contact_id, "The team did not send your last reply: the person has not received it.")
+
+    def messages_on(self, address: str, channel: str = "console") -> None:
+        """The team records that a person wants the messages the desk starts again."""
+        self.store.set_opted_out(self.store.contact(channel, address).id, False)
 
     def say(self, address: str, text: str, channel: str = "console") -> Outbound:
         """A person from the team writes to the person."""
@@ -168,9 +208,9 @@ class Frontdesk:
         self.store.add_note(contact.id, note + (" What was said meanwhile:\n" + "\n".join(lines) if lines else ""))
         return True
 
-    def _send(self, contact: Contact, text: str, kind: str) -> Outbound:
+    def _send(self, contact: Contact, text: str, kind: str, template: str = "", fields: dict | None = None) -> Outbound:
         self.store.log(contact.id, "team" if kind == "team" else "out", text)
-        return Outbound(address=contact.address, text=text, channel=contact.channel, kind=kind)
+        return Outbound(address=contact.address, text=text, channel=contact.channel, kind=kind, template=template, fields=fields or {})
 
 
 class _TurnRun:
@@ -202,6 +242,19 @@ class _TurnRun:
         self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date(), before=self.before)
 
         handoff = self.store.handoff(self.contact.id)
+        reach = self.config.outreach
+        if reach and outreach.stops(self.text, reach.stop):
+            # "stop" is honored by code, whoever has the conversation: it is not a request to weigh
+            self.store.set_opted_out(self.contact.id, True)
+            self.store.add_note(
+                self.contact.id,
+                f'The person wrote "{self.text}", and the system recorded that they want no more of the messages the business '
+                f"starts. It answered: «{self.config.message(reach.stopped)}»",
+            )
+            if handoff:
+                self.desk.operator.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject))
+            self.say(self.config.message(reach.stopped), "approved")
+            return self.done("stopped")
         if handoff:
             self.desk.operator.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
             return self.done("quiet")
@@ -212,7 +265,7 @@ class _TurnRun:
 
         hit = guards.signal(self.text, self.config.subjects)
         notes = self.store.take_notes(self.contact.id)
-        if self.store.pending_drafts(self.contact.id):
+        if self.store.pending_drafts(self.contact.id, origin="reply"):
             notes.append("An earlier reply of yours is still waiting for the team to read it: the person has not received it.")
         if hit:
             notes.append(
@@ -347,7 +400,15 @@ class _TurnRun:
         urgent = bool(subject and subject.urgent)
         self.store.open_handoff(self.contact.id, subject.name if subject else None, reason, urgent)
         self.desk.operator.notify(
-            Notice("handoff", self.contact, text=self.text, subject=subject.name if subject else None, reason=reason, urgent=urgent)
+            Notice(
+                "handoff",
+                self.contact,
+                text=self.text,
+                subject=subject.name if subject else None,
+                reason=reason,
+                urgent=urgent,
+                about=self.desk.about(self.contact),
+            )
         )
         return self.done(outcome)
 

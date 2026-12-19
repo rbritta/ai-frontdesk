@@ -1,6 +1,6 @@
 # The agenda contract
 
-ai-frontdesk keeps no agenda. It talks to the one the business already has, over [MCP](https://modelcontextprotocol.io): seven tools that any scheduling system can put in front of itself. This page is the contract; [`agenda_server.py`](../src/ai_frontdesk/agenda_server.py) is a small server that serves it, for the example and the tests.
+ai-frontdesk keeps no agenda. It talks to the one the business already has, over [MCP](https://modelcontextprotocol.io): seven tools that any scheduling system can put in front of itself, and an eighth for the messages the desk starts. This page is the contract; [`agenda_server.py`](../src/ai_frontdesk/agenda_server.py) is a small server that serves it, for the example and the tests.
 
 ## Connecting
 
@@ -16,7 +16,7 @@ subject = "scheduling"            # the subject in which the agent works with th
 timeout = 30                      # seconds to wait for an answer
 ```
 
-A command runs from the folder of `frontdesk.toml`; `{python}` is the Python that runs the front desk. The client speaks protocol `2025-06-18` and makes one request at a time. At startup it lists the server's tools and refuses to go on if one of the seven is missing.
+A command runs from the folder of `frontdesk.toml`; `{python}` is the Python that runs the front desk. The client speaks protocol `2025-06-18` and makes one request at a time. At startup it lists the server's tools and refuses to go on if one of the seven is missing. `list_agenda` is the one a server may leave out: without it the desk answers and books, and starts no message of its own.
 
 ## The tools
 
@@ -28,13 +28,24 @@ Dates are `YYYY-MM-DD` and times `HH:MM` (24 hours), both on the business's own 
 |---|---|---|
 | `list_services` | none | `{"services": [{"name", "minutes"}]}` |
 | `find_slots` | `service`, `from`, `to`, and optionally `professional`, `after` | `{"slots": [{"date", "time", "professional", "minutes"}]}`, earliest first |
-| `list_appointments` | `person` | `{"appointments": [appointment]}`: from today on, cancelled ones left out |
+| `list_appointments` | `person`, and optionally `from` | `{"appointments": [appointment]}`: from today on, or from `from` on; cancelled ones left out |
+| `list_agenda` | `from`, `to` | `{"appointments": [appointment with its `person`]}`: everyone's, between the two dates, cancelled ones included |
 | `book_appointment` | `person`, `service`, `date`, `time`, `professional` | `{"appointment": appointment}` |
 | `move_appointment` | `person`, `appointment`, `date`, `time`, `professional` | `{"appointment": appointment}` |
 | `cancel_appointment` | `person`, `appointment` | `{"appointment": appointment}` |
 | `confirm_appointment` | `person`, `appointment` | `{"appointment": appointment}` |
 
-An appointment is `{"id", "date", "time", "professional", "service", "minutes", "status"}`. The id is a string and the server's own. The reference server uses the statuses `booked`, `confirmed` and `cancelled`; the front desk shows the status and does not interpret it.
+An appointment is `{"id", "date", "time", "professional", "service", "minutes", "status"}`. The id is a string and the server's own. A server may have any statuses; these are the ones the front desk reads:
+
+| Status | To the front desk |
+|---|---|
+| `booked` | It stands, and the person has not said they are coming: a reminder is due before it |
+| `confirmed` | It stands, and they said so: no reminder |
+| `cancelled` | It will not happen |
+| `done` | It happened: a message after the visit may follow |
+| `missed` | The person did not come: a message offering another time may follow |
+
+How a server learns `done` and `missed` is its own business (a check-in, the professional's notes). One that never reports them gets no message after a visit, and nothing else changes.
 
 `after` leaves out the times of each day before it (`13:00` asks for afternoons). A server may cap how many slots one answer carries; the reference server returns twelve.
 
@@ -62,6 +73,8 @@ The model never sees the seven tools. It gets six of its own (`find_times`, `my_
 - **Own appointments only**, checked against `list_appointments` before the agenda is asked to change anything.
 - **Weekdays come from the calendar**: every date the agent is shown carries its weekday, so it does not compute one.
 
+`list_agenda` and the `from` of `list_appointments` are read by code only. The first feeds the messages the desk starts: each pass compares the agenda with what it showed last time, so an appointment that appeared, moved or was cancelled without the desk doing it is known to be the team's doing, and the person is told. The second is how a handoff carries the person's next and last appointment to the team. The model is shown neither.
+
 `confirm_appointment` is the one change made at once: it records what the person just said.
 
 ## The reference server
@@ -72,7 +85,7 @@ ai-frontdesk agenda-server --config examples/clinic/agenda.toml
 
 It reads [`agenda.toml`](../examples/clinic/agenda.toml): the time zone, the opening hours, the services with their length, who does which service on which weekdays, how far ahead it books, and the SQLite file. It is the example's agenda and a reading of the contract in about 450 lines, not scheduling software: no holidays, no breaks per professional, no rooms, and one process.
 
-`ai_frontdesk.agenda_server.ReferenceAgenda` is the same agenda as a Python object, for tests: with `":memory:"` and a clock of your own, a test books and reads without a server.
+`ai_frontdesk.agenda_server.ReferenceAgenda` is the same agenda as a Python object, for tests: with `":memory:"` and a clock of your own, a test books and reads without a server. Its `mark()` records that an appointment happened or was missed, which no tool of the contract does.
 
 ## In front of a real system
 
@@ -81,4 +94,5 @@ What a server for an existing scheduling system has to decide:
 - **Who the address is.** Match the channel address to a patient or customer record, and create one for a first booking. Two people writing from one phone is the usual hard case; the contract has no field for it.
 - **What is offered.** `find_slots` is where the business's rules live (which services are bookable online, how soon, with whom). Offer only what the business would accept without a person looking at it.
 - **The race.** A time can be taken between the offer and the yes. Refuse the booking with a reason, and the agent looks again.
-- **Access.** A server at a URL should require the bearer token and serve only this client: every tool takes a `person`, and nothing in the protocol proves who that is.
+- **Access.** A server at a URL should require the bearer token and serve only this client: every tool takes a `person`, nothing in the protocol proves who that is, and `list_agenda` returns everyone's appointments.
+- **How much `list_agenda` returns.** The desk asks for the same stretch at every pass: from a day or two back to as far ahead as it watches (60 days unless configured). Keep it one cheap query.

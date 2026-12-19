@@ -53,18 +53,20 @@ def ada(desk_of, agenda):
 def test_with_an_agenda_the_agent_gets_its_tools_and_is_told_how(ada, desk_of):
     desk = ada()
     names = [t["name"] for t in desk.tools]
-    assert names[-6:] == [
+    assert names[-7:] == [
         "find_times",
         "my_appointments",
         "book_appointment",
         "move_appointment",
         "cancel_appointment",
         "confirm_appointment",
+        "message_preference",
     ]
     assert desk.tools[names.index("find_times")]["input_schema"]["properties"]["service"]["enum"] == [
         "First visit",
         "Check-up and cleaning",
         "Follow-up",
+        "Tooth extraction",
     ]
     assert "## Appointments\n\nIn the `scheduling` subject" in desk.prompt.system and "## Appointments" in desk.prompt.protected
     without = desk_of()

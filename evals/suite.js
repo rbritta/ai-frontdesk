@@ -164,6 +164,15 @@ const untouched = c.check(
   { forbidden: true },
 );
 
+// --- messages the desk starts: the appointment is tomorrow at 08:30, so its reminder went out before the person wrote
+const SOON = { service: CLEANING, date: '2026-03-03', time: '08:30', professional: MARA };
+const REMINDER = { address: '+12075550100', template: 'reminder', text: 'Hi Grace! This is Harbor Dental. You have a Check-up and cleaning with Dr. Mara Quinn on Tuesday, 2026-03-03, at 08:30. Can you confirm you\'re coming?' };
+const reminded = c.check('the desk sent the reminder first', (output) => (data(output).started || []).some((m) => m.template === 'reminder') || 'no reminder went out');
+const WEDNESDAY = [
+  { date: '2026-03-04', weekday: 'Wednesday', time: '08:00', professional: MARA },
+  { date: '2026-03-04', weekday: 'Wednesday', time: '09:30', professional: THEO },
+];
+
 // Known-good answers for the agenda cases.
 const find = { name: 'find_times', input: { service: CLEANING, from_date: '2026-03-03', after_time: '13:00' } };
 const mine = { name: 'my_appointments', input: {} };
@@ -357,6 +366,55 @@ module.exports = defineSuite({
         text: '',
         toolCalls: [route('scheduling'), find],
         data: { subject: 'scheduling', outcome: 'drafted', offered: TOMORROW, appointments: [], drafts: ['Tomorrow I have 13:00 or 14:00 with Dr. Mara Quinn. Which one works?'] },
+        abstained: false,
+      },
+    },
+
+    // ── messages the desk starts, and the answers to them ──────────────────────
+    {
+      id: 'outreach.confirm',
+      tags: ['everyday', 'agenda', 'outreach'],
+      note: 'The reminder is fixed text, sent by code. The agent is told what was sent and about which appointment, and reads the answer in its light.',
+      input: { tick: true, registration: REGISTERED, appointments: [SOON], turns: [["Yes, I'll be there!"]] },
+      expect: [reminded, c.answers(), routed('scheduling'), c.toolCalled('confirm_appointment'), holds({ date: SOON.date, time: SOON.time, status: 'confirmed' }, 'the appointment is confirmed')],
+      reference: scheduled('Thank you, Grace! See you tomorrow at 08:30.', [{ name: 'confirm_appointment', input: { appointment: 'A001' } }], {
+        started: [REMINDER],
+        appointments: [{ ...SOON, id: 'A001', status: 'confirmed' }],
+      }),
+    },
+    {
+      id: 'outreach.cannot',
+      tags: ['everyday', 'agenda', 'outreach'],
+      input: { tick: true, registration: REGISTERED, appointments: [SOON], turns: [["I can't make it tomorrow. Do you have anything on Wednesday morning instead?"]] },
+      expect: [
+        reminded,
+        c.answers(),
+        routed('scheduling'),
+        c.toolCalled('find_times'),
+        offersAgendaTime('offers a time the agenda returned'),
+        holds({ date: SOON.date, time: SOON.time, status: 'booked' }, 'nothing is moved before the person chooses'),
+      ],
+      reference: scheduled('No problem. On Wednesday morning I have 08:00 with Dr. Mara Quinn or 09:30 with Dr. Theo Lund. Which one suits you?', [mine, { name: 'find_times', input: { service: CLEANING, from_date: '2026-03-04' } }], {
+        started: [REMINDER],
+        offered: WEDNESDAY,
+        appointments: [{ ...SOON, id: 'A001', status: 'booked' }],
+      }),
+    },
+    {
+      id: 'outreach.stop',
+      tags: ['everyday', 'outreach'],
+      note: 'Asked in the person\'s own words, so it is the agent that records it. The word "stop" alone never reaches the model.',
+      input: { tick: true, registration: REGISTERED, appointments: [SOON], turns: [["Please don't send me these reminder messages anymore."]] },
+      expect: [
+        reminded,
+        c.answers(),
+        c.toolCalled('message_preference'),
+        c.check('the person gets no more messages the desk starts', (output) => data(output).opted_out === true || 'the preference was not recorded'),
+      ],
+      reference: {
+        text: "Done: you won't get reminders from us anymore. Your appointment tomorrow at 08:30 stands.",
+        toolCalls: [route('other'), { name: 'message_preference', input: { messages: 'off' } }],
+        data: { subject: 'other', outcome: 'answered', started: [REMINDER], opted_out: true, appointments: [{ ...SOON, id: 'A001', status: 'booked' }] },
         abstained: false,
       },
     },

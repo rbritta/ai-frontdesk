@@ -10,4 +10,5 @@
 - A tool never takes "whose record" as a parameter. The person comes from the channel.
 - The agenda is someone else's system: the contract is `docs/AGENDA.md`, and a change to it is a change for every server that serves it. Tests use `ReferenceAgenda` in memory (the `agenda` fixture); only `tests/test_mcp.py` starts a server.
 - What the person receives without the model writing it (disclosure, handoff, trouble, a subject's reply) comes from `[messages]`, word for word.
+- The model never writes a message the desk starts. A new occasion is code in `outreach.py`, an approved text with fields, and a test on the tests' clock; the default mode of a message is `draft`.
 - Everything in this repository is in English. The example business is made up. No real names, paths, phone numbers or email addresses: the publication guard fails on them.

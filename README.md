@@ -2,7 +2,7 @@
 
 The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the handoff to the team and the guards work and are tested. The [evals](evals) have 30 cases and checked graders, and no recorded answers yet, so there are no numbers here. Messages the desk starts, documents, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
+**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the handoff to the team and the guards work and are tested. The [evals](evals) have 33 cases and checked graders, and no recorded answers yet, so there are no numbers here. Documents, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
 
 ## Try it
 
@@ -63,6 +63,28 @@ subject = "scheduling"
 
 The mode of that subject says how far the agent goes: in `autonomous` it books, in `draft` it looks up the free times and the team books, in `person` it does not touch the agenda. The repository has a reference server over SQLite (`ai-frontdesk agenda-server`), which is what the example and the tests use.
 
+## Messages the desk starts
+
+A reminder before a visit, a notice that the team moved or cancelled an appointment, a word after a procedure or after a missed visit. None is written by the model: each is an approved text with fields, filled in from the agenda.
+
+```toml
+[outreach]
+quiet = ["20:00", "08:00"]        # nothing is sent between these; it waits
+stop = ["stop", "unsubscribe"]    # a message that is only this ends them, without asking the model
+
+[[outreach.messages]]
+when = "reminder"                 # booked | moved | cancelled | reminder | after | missed
+hours = 24
+unanswered_hours = 3              # still not confirmed this close to it: the team is told
+message = "reminder"
+mode = "autonomous"               # draft (the default): it waits for the team. person: the team is only told
+
+[messages]
+reminder = "Hi {first_name}! You have a {service} with {professional} on {weekday}, {date}, at {time}. Can you confirm you're coming?"
+```
+
+`desk.tick()` is one pass over the agenda, and whoever runs the desk calls it every few minutes (`/tick` in the console). The first pass only looks. After that, what differs from the last pass and was not the desk's own doing is the team's: the person is told. Each occasion is handled once, and what was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to be a yes to.
+
 ## What code decides
 
 The prompt asks for the right behavior. These do not depend on it:
@@ -74,6 +96,7 @@ The prompt asks for the right behavior. These do not depend on it:
 5. **A reply states only sourced facts.** Every price, time, date, percentage and phone number in a reply must appear in something the conversation holds: a search result, a tool result, the business's own description, an approved message, what the person wrote. A reply that repeats a run of the instructions is held too. A held reply is not sent; the agent is told why and writes once more, and a second failure goes to a person.
 6. **The mode decides send or draft.**
 7. **The agenda changes only after the person was asked.** The first call to book, move or cancel records what is proposed; the same call is carried out only in a later turn, after the person has written again. A time can be booked only if the agenda returned it in this conversation, a first booking needs the registration complete, and a person reaches only their own appointments.
+8. **The desk writes first only with approved words.** A message it starts is fixed text with fields, sent once per occasion: not to someone who asked for none, not while a person from the team has the conversation, not in the quiet hours. A change to someone's appointment that cannot be sent is told to the team instead of dropped. "Stop" is honored before the model is asked.
 
 Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error, a declined request, a reply cut short or a turn past its limit of model calls all end the same way: the fixed message, and a person.
 
@@ -94,7 +117,7 @@ with Frontdesk(config, AnthropicModel(config.model), knowledge=RecallKnowledge(c
         send(message.address, message.text)  # your channel
 ```
 
-`desk.operator` receives what the team must see (a handoff, a draft, a message that arrived while a person has the conversation); `approve`, `discard`, `say` and `release` are the team's side.
+`desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, and alerts nobody is waiting on. `approve`, `discard`, `say` and `release` are the team's side, and `tick` is the pass for the messages the desk starts.
 
 ## Testing a deployment without a model
 
@@ -125,6 +148,8 @@ The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Req
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
 - That the person was asked before a booking is enforced; that their next message was a yes is the model's reading. A "no, the other one" followed by the same call would book.
 - The agenda contract has no notion of two people writing from one address, and the reference server is an example, not scheduling software.
+- The messages the desk starts come from polling: one read of the agenda per pass, and a change is seen at the next pass. A message after a visit needs the agenda to say the visit happened. There is one reminder per appointment time, and none for an appointment booked with less time to go than the reminder's notice.
+- Sending a started message as a WhatsApp template is the channel's job, and the WhatsApp channel is not written: `Outbound.template` and `Outbound.fields` are there for it.
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.

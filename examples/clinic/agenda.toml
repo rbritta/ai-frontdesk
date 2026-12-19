@@ -27,9 +27,13 @@ minutes = 30
 name = "Follow-up"
 minutes = 20
 
+[[services]]
+name = "Tooth extraction"
+minutes = 50
+
 [[professionals]]
 name = "Dr. Mara Quinn"
-services = ["First visit", "Check-up and cleaning", "Follow-up"]
+services = ["First visit", "Check-up and cleaning", "Follow-up", "Tooth extraction"]
 days = ["mon", "tue", "wed", "thu", "sat"]
 
 [[professionals]]

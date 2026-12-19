@@ -10,13 +10,13 @@ npm test                   # replays cassettes/: no model is called
 
 ## How it runs
 
-Each attempt is one run of [`bridge.py`](bridge.py): the example clinic, a fresh store, an empty agenda, a fixed clock (a Monday, 09:00 at the clinic), one person writing. A case can put a registration and appointments on file first, for the writer and for other people. The harness, its tools, its guards and the search run for real. Only the model is replayed, from `cassettes/<model>.json`, where each reply is kept under a hash of the request that got it (`ai_frontdesk.testing.RecordedModel`).
+Each attempt is one run of [`bridge.py`](bridge.py): the example clinic, a fresh store, an empty agenda, a fixed clock (a Monday, 09:00 at the clinic), one person writing. A case can put a registration and appointments on file first, for the writer and for other people, and can let the desk make its pass over the agenda before the person writes, so that their first message answers a reminder. The harness, its tools, its guards and the search run for real. Only the model is replayed, from `cassettes/<model>.json`, where each reply is kept under a hash of the request that got it (`ai_frontdesk.testing.RecordedModel`).
 
 So a replay grades the code as it is now: a guard that stops working fails a case with no new recording. And a change to anything the model is sent (the prompt, a tool's description, a document, the example's configuration) finds no recording, and the run fails until someone records again. A refactor that sends the same requests keeps the recordings.
 
 ## Recording
 
-Recording calls Claude through the Anthropic SDK, with the credentials the SDK finds, and costs money: two to three model calls per turn, and a case has one to three turns (about 75 calls for the 30 cases).
+Recording calls Claude through the Anthropic SDK, with the credentials the SDK finds, and costs money: two to three model calls per turn, and a case has one to three turns (about 80 calls for the 33 cases).
 
 ```sh
 FRONTDESK_RECORD=1 npx ai-crashtest run suite.js --target opus --no-save

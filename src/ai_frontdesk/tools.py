@@ -92,6 +92,8 @@ class ToolBox:
             # asked once: the services are part of the tools' definitions, which a conversation never sees change
             self.services = {s.name: s for s in agenda.services()}
             tools += [self._find_times(), self._my_appointments(), self._book(), self._move(), self._cancel(), self._confirm()]
+            if config.outreach:
+                tools.append(self._message_preference())
         self.tools = {t.name: t for t in tools}
 
     def definitions(self) -> list[dict]:
@@ -236,6 +238,26 @@ class ToolBox:
         wanted = appointment.strip().upper()
         return next((a for a in self.agenda.appointments(self._person(turn)) if a.id.upper() == wanted), None)
 
+    def _remember(self, turn: Turn, appointment: Appointment) -> Appointment:
+        """Keep an appointment as the desk itself just left it: when the agenda is next read for what the
+        team changed, this change is not news."""
+        person = self._person(turn)
+        self.store.see(person.channel, person.address, person.name, appointment)
+        return appointment
+
+    def _message_preference(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            self.store.set_opted_out(turn.contact.id, args["messages"] == "off")
+            return {"status": "recorded", "messages": args["messages"]}
+
+        return Tool(
+            name="message_preference",
+            description="Record whether the person wants the messages the business starts on its own (reminders, notices of a change, "
+            "follow-ups). Call it when they ask to stop receiving them, or to receive them again. What they write is answered either way.",
+            schema=obj({"messages": {"type": "string", "enum": ["on", "off"]}}, ["messages"]),
+            run=run,
+        )
+
     def _with_yes(self, turn: Turn, action: str, args: dict, summary: str, do: Callable[[], Appointment], done: str) -> dict:
         """Change the agenda only on the second ask: the first records what is proposed, and the same call in
         a later turn, after the person has written again, carries it out. Whether what they wrote was a yes is
@@ -244,7 +266,7 @@ class ToolBox:
         if waiting and (waiting["action"], waiting["args"]) == (action, args) and waiting["message_id"] <= turn.before:
             self.store.close_proposal(waiting["id"])
             try:
-                return {"status": done, "appointment": _shown(do())}
+                return {"status": done, "appointment": _shown(self._remember(turn, do()))}
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}
         self.store.propose(turn.contact.id, turn.conversation, action, args)
@@ -420,7 +442,10 @@ class ToolBox:
                     "why": "The person has no appointment with that id. `my_appointments` lists the ones they have.",
                 }
             try:
-                return {"status": "confirmed", "appointment": _shown(self.agenda.confirm(self._person(turn), current.id))}
+                return {
+                    "status": "confirmed",
+                    "appointment": _shown(self._remember(turn, self.agenda.confirm(self._person(turn), current.id))),
+                }
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}
 

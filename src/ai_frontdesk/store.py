@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   name TEXT,
   registration TEXT NOT NULL DEFAULT '{}',
   disclosed_at TEXT,
+  opted_out_at TEXT,
   created_at TEXT NOT NULL,
   UNIQUE (channel, address)
 );
@@ -69,6 +70,8 @@ CREATE TABLE IF NOT EXISTS drafts (
   text TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
   sent_text TEXT,
+  origin TEXT NOT NULL DEFAULT 'reply',
+  about TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   resolved_at TEXT
 );
@@ -115,7 +118,41 @@ CREATE TABLE IF NOT EXISTS proposals (
   created_at TEXT NOT NULL,
   closed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS agenda_seen (
+  appointment TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  address TEXT NOT NULL,
+  name TEXT,
+  service TEXT NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  professional TEXT NOT NULL,
+  minutes INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outreach (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  appointment TEXT NOT NULL,
+  occasion TEXT NOT NULL,
+  key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL,
+  UNIQUE (appointment, occasion, key)
+);
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 """
+# columns added after a table first existed: a file from an earlier version gets them when it is opened
+ADDED = (
+    ("contacts", "opted_out_at", "TEXT"),
+    ("drafts", "origin", "TEXT NOT NULL DEFAULT 'reply'"),
+    ("drafts", "about", "TEXT NOT NULL DEFAULT ''"),
+)
 
 
 def utcnow() -> datetime:
@@ -138,6 +175,8 @@ class Contact:
     name: str | None = None
     registration: dict = field(default_factory=dict)
     disclosed: bool = False
+    # asked not to receive the messages the desk starts; what they write is still answered
+    opted_out: bool = False
 
 
 @dataclass
@@ -172,6 +211,10 @@ class Draft:
     text: str
     status: str
     sent_text: str | None = None
+    # reply: the agent wrote it in a turn. outreach: a message the desk starts, waiting for the team
+    origin: str = "reply"
+    # for an outreach draft: what the agent is told it was about, once it is sent
+    about: str = ""
 
 
 class Store:
@@ -186,6 +229,9 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(SCHEMA)
+        for table, column, kind in ADDED:
+            if column not in {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def close(self) -> None:
         with self._lock:
@@ -238,6 +284,7 @@ class Store:
             name=row["name"],
             registration=json.loads(row["registration"]),
             disclosed=row["disclosed_at"] is not None,
+            opted_out=row["opted_out_at"] is not None,
         )
 
     def set_disclosed(self, contact_id: int) -> None:
@@ -379,9 +426,15 @@ class Store:
 
     # --- what the agent wrote for the team to send
 
-    def add_draft(self, contact_id: int, subject: str | None, text: str) -> Draft:
+    def add_draft(self, contact_id: int, subject: str | None, text: str, origin: str = "reply", about: str = "") -> Draft:
         cur = self._run(
-            "INSERT INTO drafts (contact_id, subject, text, created_at) VALUES (?, ?, ?, ?)", contact_id, subject, text, self._now()
+            "INSERT INTO drafts (contact_id, subject, text, origin, about, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            contact_id,
+            subject,
+            text,
+            origin,
+            about,
+            self._now(),
         )
         return self.draft(cur.lastrowid)
 
@@ -389,10 +442,14 @@ class Store:
         row = self._one("SELECT * FROM drafts WHERE id = ?", draft_id)
         if row is None:
             raise LookupError(f"no draft {draft_id}")
-        return Draft(row["id"], row["contact_id"], row["subject"], row["text"], row["status"], row["sent_text"])
+        return Draft(
+            row["id"], row["contact_id"], row["subject"], row["text"], row["status"], row["sent_text"], row["origin"], row["about"]
+        )
 
-    def pending_drafts(self, contact_id: int | None = None) -> list[Draft]:
-        where, args = ("AND contact_id = ?", (contact_id,)) if contact_id is not None else ("", ())
+    def pending_drafts(self, contact_id: int | None = None, origin: str | None = None) -> list[Draft]:
+        where, args = ("AND contact_id = ?", [contact_id]) if contact_id is not None else ("", [])
+        if origin is not None:
+            where, args = where + " AND origin = ?", [*args, origin]
         rows = self._run(f"SELECT id FROM drafts WHERE status = 'pending' {where} ORDER BY id", *args).fetchall()
         return [self.draft(r["id"]) for r in rows]
 
@@ -467,6 +524,75 @@ class Store:
 
     def close_proposal(self, proposal_id: int) -> None:
         self._run("UPDATE proposals SET closed_at = ? WHERE id = ?", self._now(), proposal_id)
+
+    # --- the messages the desk starts: what the agenda looked like last time, and what was already said
+
+    def set_opted_out(self, contact_id: int, out: bool) -> None:
+        self._run("UPDATE contacts SET opted_out_at = ? WHERE id = ?", self._now() if out else None, contact_id)
+
+    def meta(self, key: str) -> str | None:
+        row = self._one("SELECT value FROM meta WHERE key = ?", key)
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self._run("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value)
+
+    def seen(self) -> dict[str, dict]:
+        """Every appointment as the agenda last showed it, by id."""
+        return {row["appointment"]: dict(row) for row in self._run("SELECT * FROM agenda_seen").fetchall()}
+
+    def see(self, channel: str, address: str, name: str | None, appointment) -> None:
+        """Remember an appointment as it is now: a later difference is something that happened to it."""
+        a = appointment
+        self._run(
+            "INSERT INTO agenda_seen (appointment, channel, address, name, service, date, time, professional, minutes, status, seen_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (appointment) DO UPDATE SET channel = excluded.channel, "
+            "address = excluded.address, name = COALESCE(excluded.name, name), service = excluded.service, date = excluded.date, "
+            "time = excluded.time, professional = excluded.professional, minutes = excluded.minutes, status = excluded.status",
+            a.id,
+            channel,
+            address,
+            name,
+            a.service,
+            a.date,
+            a.time,
+            a.professional,
+            a.minutes,
+            a.status,
+            self._now(),
+        )
+
+    def seen_at(self, appointment: str) -> datetime | None:
+        """When the desk first saw an appointment."""
+        row = self._one("SELECT seen_at FROM agenda_seen WHERE appointment = ?", appointment)
+        return parse_stamp(row["seen_at"]) if row else None
+
+    def record_outreach(self, contact_id: int, appointment: str, occasion: str, key: str, status: str, text: str = "") -> bool:
+        """Record what became of one occasion to write. False when it was already recorded: each is handled once."""
+        cur = self._run(
+            "INSERT OR IGNORE INTO outreach (contact_id, appointment, occasion, key, status, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            contact_id,
+            appointment,
+            occasion,
+            key,
+            status,
+            text,
+            self._now(),
+        )
+        return cur.rowcount == 1
+
+    def reached(self, appointment: str, occasion: str, key: str) -> str | None:
+        """What became of an occasion, if it was handled: sent, drafted, team, or why it was skipped."""
+        row = self._one("SELECT status FROM outreach WHERE appointment = ? AND occasion = ? AND key = ?", appointment, occasion, key)
+        return row["status"] if row else None
+
+    def reached_at(self, appointment: str, occasion: str, key: str) -> datetime | None:
+        row = self._one("SELECT at FROM outreach WHERE appointment = ? AND occasion = ? AND key = ?", appointment, occasion, key)
+        return parse_stamp(row["at"]) if row else None
+
+    def outreach(self, contact_id: int | None = None) -> list[dict]:
+        where, args = ("WHERE contact_id = ?", (contact_id,)) if contact_id is not None else ("", ())
+        return [dict(r) for r in self._run(f"SELECT * FROM outreach {where} ORDER BY id", *args).fetchall()]
 
     # --- what a turn cost
 

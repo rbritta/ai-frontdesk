@@ -158,6 +158,29 @@ def test_a_case_has_an_agenda_of_its_own(bridge):
     assert '"status": "not done"' in result["calls"][4]["output"]
 
 
+def test_a_case_can_start_with_the_desks_own_message(bridge):
+    model = ScriptedModel(
+        [call("route", subject="scheduling"), call("confirm_appointment", appointment="A001")],
+        [say("See you tomorrow at 08:30!")],
+        [call("route", subject="other"), call("message_preference", messages="off")],
+        [say("Done.")],
+    )
+    case = {
+        "tick": True,
+        "registration": {"full_name": "Grace Hopper", "birth_date": "1985-12-09", "reason": "a check-up"},
+        "appointments": [{"service": "Check-up and cleaning", "date": "2026-03-03", "time": "08:30", "professional": "Dr. Mara Quinn"}],
+        "turns": [["yes!"], ["and no more reminders please"]],
+    }
+    result = bridge.run_case(case, model)
+    (reminder,) = result["started"]
+    assert reminder["template"] == "reminder" and reminder["text"].startswith(
+        "Hi Grace! This is Harbor Dental. You have a Check-up and cleaning"
+    )
+    assert result["appointments"][0]["status"] == "confirmed" and result["opted_out"] is True
+    assert "the system sent the person a message the team approved" in model.requests[0]["messages"][1]["content"]
+    assert "Now: Monday, 2026-03-02, 09:00" in model.requests[0]["messages"][1]["content"]
+
+
 def test_the_bridge_as_a_process_replays_and_refuses_what_is_not_recorded(bridge, tmp_path):
     """Recorded here with a scripted model, replayed by the process the suite starts: no model either way."""
     case = {"turns": [["what time do you open?"]], "model": "scripted", "cassettes": str(tmp_path)}

@@ -165,6 +165,7 @@ def test_check_shows_the_appointments_part_when_an_agenda_is_configured(capsys):
     assert main(["check", "--config", str(CLINIC)]) == 0
     out = capsys.readouterr().out
     assert "## Appointments\n\nIn the `scheduling` subject" in out and "scheduling: autonomous" in out
+    assert "## Messages the business starts" in out and "the desk starts: reminder (autonomous), with the message `reminder`" in out
 
 
 def test_chat_opens_the_configured_agenda(tmp_path, monkeypatch, capsys):
@@ -203,3 +204,44 @@ def test_the_agenda_server_command_serves_the_reference_agenda(monkeypatch):
     assert main(["agenda-server", "--config", "agenda.toml"]) == 0
     assert main(["agenda-server", "--config", "agenda.toml", "--database", "x.db"]) == 0
     assert asked == [["agenda.toml"], ["agenda.toml", "x.db"]]
+
+
+def test_the_desk_starts_its_messages_on_tick(desk_of, agenda, clock):
+    from ai_frontdesk.agenda import Person
+    from ai_frontdesk.console import Console
+
+    agenda.book(Person("console", "+9", "Bo Li"), "Check-up and cleaning", "2026-03-04", "10:00", "Dr. Theo Lund")
+    mine = agenda.book(Person("console", "+1", "Ada Byron"), "Follow-up", "2026-03-04", "11:00", "Dr. Theo Lund")
+    desk = desk_of([call("route", subject="prices")], agenda=agenda)
+    lines: list[str] = []
+    console = Console(desk, "+1", out=lines.append)
+    console.handle("/tick")
+    assert lines == ["team: nothing to send now"]
+    clock.advance(hours=25, minutes=30)
+    agenda.cancel(Person("console", "+1"), mine.id)
+    console.handle("/tick")
+    assert lines[1].startswith("desk (fixed message) to +9: Hi Bo! This is Harbor Dental. You have a Check-up and cleaning")
+    assert (
+        lines[2].startswith("team: draft 1 [cancelled: appointment A002, Follow-up with Dr. Theo Lund")
+        and "waits for /send 1 or /drop 1" in lines[2]
+    )
+    console.handle("/team")
+    assert lines[3].startswith("team: draft 1 [a message the desk starts]: Hi Ada, this is Harbor Dental. We're sorry")
+    console.handle("/send 1")
+    assert lines[4].startswith("desk (fixed message): Hi Ada, this is Harbor Dental.")
+
+    agenda.book(Person("console", "+1"), "Follow-up", "2026-03-06", "09:00", "Dr. Theo Lund")
+    console.handle("how much is an implant?")
+    assert lines[-1] == (
+        "team: a person is needed [prices]: subject: prices\n      next appointment: Follow-up with Dr. Theo Lund on Friday, 2026-03-06, at 09:00 (booked)"
+    )
+    clock.advance(hours=21)
+    console.handle("/tick")
+    assert lines[-1].startswith("team: note for +9: reminded and still not confirmed (reminder: appointment A001")
+
+
+def test_a_note_about_the_desk_itself():
+    from ai_frontdesk.console import describe
+    from ai_frontdesk.operator import Notice
+
+    assert describe(Notice("alert", None, reason="the agenda could not be read")) == "team: note: the agenda could not be read"

@@ -6,7 +6,9 @@ stdout. The suite (suite.js) calls it once per attempt.
 A case is the example clinic, a fresh store, an empty agenda, a fixed clock, and one person writing: `turns`
 are the messages they send, a list per turn. `registration` is what their record already holds and
 `appointments` what they have booked. `others` puts other people on file first, with theirs, for the cases
-that ask about them. `modes` changes the mode of a subject.
+that ask about them. `modes` changes the mode of a subject. With `tick`, all of that is on file since the
+Saturday before, and the desk makes its pass over the agenda before the person writes: a reminder that is
+due has gone out, and the person's first message answers it.
 
 The agenda is the reference one, in this process and on the same clock: what a case books stays in the case.
 
@@ -42,7 +44,8 @@ NOT_ANSWERED = ("person", "handoff", "signal", "failed", "quiet")
 
 def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
     """What the front desk did with one case, model given."""
-    now = [START]
+    # with `tick`, what is on file was put there two days earlier: an appointment booked a moment ago is not reminded
+    now = [START - timedelta(days=2) if case.get("tick") else START]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         # a copy: the search index is written next to the documents, and the repository stays clean
         folder = Path(shutil.copytree(clinic, Path(tmp) / "clinic", ignore=shutil.ignore_patterns(".recall", ".frontdesk")))
@@ -66,6 +69,11 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                         Person("whatsapp", person["address"], person.get("name")), a["service"], a["date"], a["time"], a["professional"]
                     )
             desk = Frontdesk(config, model, store=store, knowledge=knowledge, agenda=agenda, clock=lambda: now[0])
+            started: list[dict] = []
+            if case.get("tick"):
+                desk.tick()  # the first pass only looks
+                now[0] = START
+                started = [{"address": o.address, "template": o.template, "text": o.text} for o in desk.tick()]
             sent: list[dict] = []
             for messages in case["turns"]:
                 out = desk.receive(*[Inbound(address=ADDRESS, text=text, channel="whatsapp") for text in messages])
@@ -96,6 +104,8 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 ],
                 "calls": calls,
                 "written": [text for messages in case["turns"] for text in messages],
+                "started": started,
+                "opted_out": store.contact("whatsapp", ADDRESS).opted_out,
                 "offered": offered(calls),
                 "appointments": on_agenda(agenda, ADDRESS),
                 "others": [{"address": o["address"], "appointments": on_agenda(agenda, o["address"])} for o in case.get("others") or []],

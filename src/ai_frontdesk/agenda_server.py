@@ -22,7 +22,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from . import __version__
-from .agenda import AgendaError, Appointment, Person, Service, Slot
+from .agenda import CANCELLED, DONE, MISSED, AgendaError, Appointment, Booked, Person, Service, Slot
 
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -138,14 +138,30 @@ class ReferenceAgenda:
             day += timedelta(days=1)
         return found[:MOST_SLOTS]
 
-    def appointments(self, person: Person) -> list[Appointment]:
-        today = self._now().date().isoformat()
+    def appointments(self, person: Person, since: str | None = None) -> list[Appointment]:
+        first = _day(since).isoformat() if since else self._now().date().isoformat()
         rows = self._db.execute(
             "SELECT a.* FROM appointments a JOIN people p ON p.id = a.person_id WHERE p.channel = ? AND p.address = ? "
             "AND a.status != 'cancelled' AND a.date >= ? ORDER BY a.date, a.time",
-            (person.channel, person.address, today),
+            (person.channel, person.address, first),
         ).fetchall()
         return [_appointment(r) for r in rows]
+
+    def between(self, start: str, end: str) -> list[Booked]:
+        rows = self._db.execute(
+            "SELECT a.*, p.channel, p.address, p.name FROM appointments a JOIN people p ON p.id = a.person_id "
+            "WHERE a.date >= ? AND a.date <= ? ORDER BY a.date, a.time, a.id",
+            (_day(start).isoformat(), _day(end).isoformat()),
+        ).fetchall()
+        return [Booked(Person(r["channel"], r["address"], r["name"]), _appointment(r)) for r in rows]
+
+    def mark(self, appointment: str, status: str) -> Appointment:
+        """Record that an appointment happened, or that the person did not come. Not part of the contract:
+        a real system learns it its own way (a check-in, the professional's notes)."""
+        if status not in (DONE, MISSED):
+            raise AgendaError(f"an appointment is marked {DONE} or {MISSED}")
+        self._db.execute("UPDATE appointments SET status = ? WHERE id = ?", (status, _number(appointment)))
+        return self._get(_number(appointment))
 
     def record(self, person: Person) -> list[Appointment]:
         """Everything the agenda holds for a person, past and cancelled included. Not part of the contract:
@@ -251,8 +267,8 @@ class ReferenceAgenda:
         """The person's own appointment, still standing. One that is someone else's does not exist for them:
         the answer is the same as for one that never did."""
         row = self._db.execute(
-            "SELECT a.* FROM appointments a JOIN people p ON p.id = a.person_id WHERE a.id = ? AND p.channel = ? AND p.address = ? AND a.status != 'cancelled'",
-            (_number(appointment), person.channel, person.address),
+            "SELECT a.* FROM appointments a JOIN people p ON p.id = a.person_id WHERE a.id = ? AND p.channel = ? AND p.address = ? AND a.status != ?",
+            (_number(appointment), person.channel, person.address, CANCELLED),
         ).fetchone()
         if row is None:
             raise AgendaError(f"this person has no appointment {appointment}")
@@ -313,7 +329,19 @@ TOOLS = [
         {"service": TEXT, "from": DATE, "to": DATE, "professional": TEXT, "after": TIME},
         ["service", "from", "to"],
     ),
-    _tool("list_appointments", "The person's appointments from today on, cancelled ones left out.", {"person": PERSON}, ["person"]),
+    _tool(
+        "list_appointments",
+        "The person's appointments from today on, or from `from` on, cancelled ones left out.",
+        {"person": PERSON, "from": DATE},
+        ["person"],
+    ),
+    _tool(
+        "list_agenda",
+        "Every appointment between two dates, with whose it is and its status, cancelled ones included. "
+        "For the messages the front desk starts; never shown to the person.",
+        {"from": DATE, "to": DATE},
+        ["from", "to"],
+    ),
     _tool(
         "book_appointment",
         "Book a free time for the person. Refused when find_slots would not offer that time.",
@@ -353,12 +381,15 @@ def call(agenda: ReferenceAgenda, name: str, args: dict) -> dict:
     if name == "find_slots":
         found = agenda.slots(_arg(args, "service"), _arg(args, "from"), _arg(args, "to"), args.get("professional"), args.get("after"))
         return {"slots": [asdict(s) for s in found]}
+    if name == "list_agenda":
+        held = agenda.between(_arg(args, "from"), _arg(args, "to"))
+        return {"appointments": [{**asdict(b.appointment), "person": {k: v for k, v in asdict(b.person).items() if v}} for b in held]}
     who = args.get("person")
     if not isinstance(who, dict) or not who.get("channel") or not who.get("address"):
         raise AgendaError("`person` must say the channel and the address")
     person = Person(str(who["channel"]), str(who["address"]), who.get("name"))
     if name == "list_appointments":
-        return {"appointments": [asdict(a) for a in agenda.appointments(person)]}
+        return {"appointments": [asdict(a) for a in agenda.appointments(person, args.get("from"))]}
     if name == "book_appointment":
         booked = agenda.book(person, _arg(args, "service"), _arg(args, "date"), _arg(args, "time"), _arg(args, "professional"))
     elif name == "cancel_appointment":

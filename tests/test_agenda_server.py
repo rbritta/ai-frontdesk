@@ -18,7 +18,12 @@ MARA, THEO = "Dr. Mara Quinn", "Dr. Theo Lund"
 
 
 def test_the_services_are_the_settings(agenda):
-    assert agenda.services() == [Service("First visit", 40), Service("Check-up and cleaning", 30), Service("Follow-up", 20)]
+    assert agenda.services() == [
+        Service("First visit", 40),
+        Service("Check-up and cleaning", 30),
+        Service("Follow-up", 20),
+        Service("Tooth extraction", 50),
+    ]
 
 
 def test_free_times_follow_the_hours_and_who_works_when(agenda):
@@ -150,6 +155,7 @@ def test_the_server_speaks_the_protocol(agenda):
         "list_services",
         "find_slots",
         "list_appointments",
+        "list_agenda",
         "book_appointment",
         "cancel_appointment",
         "move_appointment",
@@ -191,6 +197,29 @@ def test_every_tool_of_the_contract_answers(agenda):
         == "2026-03-04"
     )
     assert tool(server, "cancel_appointment", person=who, appointment="A001")["structuredContent"]["appointment"]["status"] == "cancelled"
+
+
+def test_the_whole_agenda_and_a_persons_past(agenda, clock):
+    server = Server(agenda, out=io.BytesIO())
+    ask(server, "initialize", {"protocolVersion": "2025-06-18"})
+    ada, bo = {"channel": "whatsapp", "address": "+1", "name": "Ada Byron"}, {"channel": "whatsapp", "address": "+2"}
+    first = tool(
+        server, "book_appointment", person=ada, service="Follow-up", date="2026-03-02", time="10:00", professional="Dr. Mara Quinn"
+    )
+    tool(server, "book_appointment", person=bo, service="Follow-up", date="2026-03-03", time="10:00", professional="Dr. Mara Quinn")
+    tool(server, "cancel_appointment", person=bo, appointment="A002")
+    held = tool(server, "list_agenda", **{"from": "2026-03-01", "to": "2026-03-31"})["structuredContent"]["appointments"]
+    assert [(a["id"], a["status"], a["person"]) for a in held] == [("A001", "booked", ada), ("A002", "cancelled", bo)]
+    assert tool(server, "list_agenda", **{"from": "2026-03-03", "to": "2026-03-03"})["structuredContent"]["appointments"][0]["id"] == "A002"
+    assert tool(server, "list_agenda", **{"from": "soon", "to": "2026-03-03"})["isError"] is True
+
+    clock.advance(days=2)
+    assert agenda.mark("A001", "done").status == "done"
+    with pytest.raises(AgendaError, match="marked done or missed"):
+        agenda.mark("A001", "cancelled")
+    assert tool(server, "list_appointments", person=ada)["structuredContent"]["appointments"] == []
+    past = tool(server, "list_appointments", person=ada, **{"from": "2026-03-01"})["structuredContent"]["appointments"]
+    assert past == [{**first["structuredContent"]["appointment"], "status": "done"}]
 
 
 def test_a_refusal_is_a_tool_error_with_the_reason(agenda):

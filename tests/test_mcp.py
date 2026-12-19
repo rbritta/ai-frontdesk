@@ -29,13 +29,14 @@ def test_the_agenda_over_a_child_process(tmp_path):
     agenda = McpAgenda(McpClient.stdio(served(tmp_path)))
     try:
         assert agenda.client.server["name"] == "ai-frontdesk-agenda"
-        assert [s.name for s in agenda.services()] == ["First visit", "Check-up and cleaning", "Follow-up"]
+        assert [s.name for s in agenda.services()] == ["First visit", "Check-up and cleaning", "Follow-up", "Tooth extraction"]
         with pytest.raises(AgendaError, match="that time has passed"):
             agenda.book(ADA, "First visit", "2020-01-01", "09:00", "Dr. Mara Quinn")
         with pytest.raises(AgendaError, match="no service called 'Whitening'"):
             agenda.slots("Whitening", "2020-01-01", "2020-01-02")
         assert agenda.slots("First visit", "2020-01-01", "2020-01-02", after="13:00") == []
-        assert agenda.appointments(ADA) == []
+        assert agenda.appointments(ADA) == [] and agenda.appointments(ADA, since="2020-01-01") == []
+        assert agenda.lists and agenda.between("2020-01-01", "2099-01-01") == []
         with pytest.raises(AgendaError, match="this person has no appointment A001"):
             agenda.cancel(ADA, "A001")
         for refused in (lambda: agenda.confirm(ADA, "A001"), lambda: agenda.move(ADA, "A001", "2030-01-01", "09:00", "Dr. Mara Quinn")):
@@ -50,7 +51,7 @@ def test_a_configured_agenda_is_opened_with_this_python(tmp_path):
     config = AgendaConfig(command=("{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml", str(tmp_path / "agenda.db")))
     agenda = open_agenda(config, CLINIC)
     try:
-        assert len(agenda.services()) == 3
+        assert len(agenda.services()) == 4
     finally:
         agenda.close()
 
@@ -222,6 +223,9 @@ def test_an_agenda_that_answers_nonsense_is_refused(http):
             return ToolResult(data=[1, 2], text="[1, 2]") if name == "list_services" else ToolResult(data=None, text="", is_error=True)
 
     agenda.client = Odd()
+    agenda.lists = False
+    with pytest.raises(AgendaError, match="does not offer list_agenda, which the messages the desk starts need"):
+        agenda.between("2026-01-01", "2026-01-02")
     with pytest.raises(AgendaError, match="answered list_services with something that is not an object"):
         agenda.services()
     with pytest.raises(AgendaError, match="refused, and did not say why"):

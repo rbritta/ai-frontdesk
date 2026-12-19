@@ -16,16 +16,23 @@ class Notice:
     """Something for the team. `kind` is one of:
 
     - `handoff`: a person must take this conversation (`urgent` when a signal phrase said so);
-    - `draft`: the agent wrote `text` for the team to send, edit or drop (`draft_id`);
-    - `message`: the person wrote while a person has the conversation."""
+    - `draft`: `text` waits for the team to send, edit or drop (`draft_id`): a reply the agent wrote, or a
+      message the desk would start (`reason` says about what);
+    - `message`: the person wrote while a person has the conversation;
+    - `alert`: something the team should know that nobody is waiting on (`reason`): a reminder still
+      unanswered, a message that could not be sent and is theirs to pass on, the agenda out of reach.
+
+    `about` is what the agenda knows of the person when someone is called: their next appointment, their last."""
 
     kind: str
-    contact: Contact
+    # None only for an alert about the desk itself
+    contact: Contact | None
     text: str = ""
     subject: str | None = None
     reason: str = ""
     urgent: bool = False
     draft_id: int | None = None
+    about: tuple[str, ...] = ()
 
 
 class Operator(Protocol):

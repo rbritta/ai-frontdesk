@@ -191,6 +191,82 @@ def test_the_agenda_is_a_command_or_a_url():
     refuses(r"\[agenda\]: unknown key 'cmd'; did you mean 'command'", agenda={"cmd": ["x"]})
 
 
+def reaching(rule: dict | None = None, messages: dict | None = None, with_agenda: bool = True, **outreach):
+    """The minimal configuration with an agenda, one message the desk starts, and what a case changes."""
+    data = parsed()
+    if with_agenda:
+        data["agenda"] = {"command": ["x"], "subject": "information"}
+    data["messages"].update({"reminder": "Hi {first_name}, see you {weekday} at {time}.", **(messages or {})})
+    data["outreach"] = {"messages": [{"when": "reminder", "message": "reminder", **(rule or {})}], **outreach}
+    return data
+
+
+def test_the_messages_the_desk_starts():
+    example = load_config(CLINIC).outreach
+    assert [(r.when, r.mode, r.hours) for r in example.rules] == [
+        ("reminder", "autonomous", 24.0),
+        ("moved", "autonomous", 0.0),
+        ("cancelled", "draft", 0.0),
+        ("after", "draft", 24.0),
+        ("missed", "draft", 2.0),
+    ]
+    assert example.rules[0].unanswered_hours == 3.0 and example.rules[3].services == ("Tooth extraction",)
+    assert [f"{t:%H:%M}" for t in example.quiet] == ["20:00", "08:00"] and example.stop == ("stop", "unsubscribe")
+
+    plain = parse_config(reaching(), ".").outreach
+    (rule,) = plain.rules
+    assert (rule.mode, rule.hours, rule.services, plain.quiet, plain.stop, plain.days_ahead) == ("draft", 24.0, (), None, (), 60), (
+        "a message waits for the team unless told otherwise"
+    )
+    assert plain.weekdays[0] == "Monday" and plain.date_format == "%Y-%m-%d"
+    assert parse_config(parsed(), ".").outreach is None
+
+
+@pytest.mark.parametrize(
+    "match, changes",
+    [
+        (r"follow the agenda, and there is no \[agenda\]", dict(with_agenda=False)),
+        (r"`when` must be one of booked, moved", dict(rule={"when": "birthday"})),
+        (r"`message` names 'remind', and \[messages\] has none", dict(rule={"message": "remind"})),
+        (r"`reminder` uses \{surname\}; a reminder message can fill in: name, first_name", dict(messages={"reminder": "Hi {surname}"})),
+        (r"`reminder` uses \{old_time\}", dict(messages={"reminder": "It was at {old_time}"})),
+        (r"`reminder` is not a text with \{fields\}", dict(messages={"reminder": "Hi {first_name"})),
+        (r"`mode` must be one of autonomous, draft, person", dict(rule={"mode": "auto"})),
+        (r"`hours` belongs to a reminder, an after or a missed message; a moved one", dict(rule={"when": "moved", "hours": 2})),
+        (r"`unanswered_hours` belongs to a reminder, and is fewer hours", dict(rule={"unanswered_hours": 24})),
+        (r"`unanswered_hours` belongs to a reminder", dict(rule={"when": "after", "unanswered_hours": 1})),
+        (r"`services` must be a list of texts", dict(rule={"services": "Cut"})),
+        (r"unknown key 'service'; did you mean 'services'", dict(rule={"service": ["Cut"]})),
+        (r"`quiet` is two times", dict(quiet=["20:00"])),
+        (r"`quiet` is two times", dict(quiet="night")),
+        (r"`stop` needs the message that answers it, and \[messages\] has no 'stopped'", dict(stop=["stop"])),
+        (r"`weekdays` is the seven names, from Monday", dict(weekdays=["seg", "ter"])),
+        (r"`date_format` must be a strftime format", dict(date_format="soon")),
+        (r"\[\[outreach.messages\]\] must be a list", dict(messages_list="x")),
+        (r"\[outreach\]: unknown key 'silent'", dict(silent=True)),
+    ],
+)
+def test_a_message_the_desk_starts_is_checked(match, changes):
+    wrong_list = changes.pop("messages_list", None)
+    data = reaching(**changes)
+    if wrong_list:
+        data["outreach"]["messages"] = wrong_list
+    with pytest.raises(ConfigError, match=match):
+        parse_config(data, ".")
+
+
+def test_a_moved_message_may_say_where_it_was():
+    data = reaching(
+        rule={"when": "moved", "message": "moved"}, messages={"moved": "Now {weekday} {time}; it was {old_weekday} {old_time}."}
+    )
+    data["outreach"]["messages"].append("not a table")
+    with pytest.raises(ConfigError, match=r"#2 must be a table"):
+        parse_config(data, ".")
+    data["outreach"]["messages"].pop()
+    assert parse_config(data, ".").outreach.rules[0].when == "moved"
+    assert parse_config(reaching(stop=["stop"], stopped="bye", messages={"bye": "Done."}), ".").outreach.stopped == "bye"
+
+
 def test_where_the_configuration_is_looked_for(tmp_path, monkeypatch):
     monkeypatch.delenv("AI_FRONTDESK_CONFIG", raising=False)
     (tmp_path / "frontdesk.toml").write_text(MINIMAL, encoding="utf-8")

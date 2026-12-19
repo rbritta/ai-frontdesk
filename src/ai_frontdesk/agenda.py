@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
@@ -34,6 +34,14 @@ class Person:
     channel: str
     address: str
     name: str | None = None
+
+
+# the statuses the front desk reads. A server may have more; these are the ones that mean something here:
+# an appointment that stands, one that will not happen, one that happened, one the person did not come to
+STANDING = ("booked", "confirmed")
+CANCELLED = "cancelled"
+DONE = "done"
+MISSED = "missed"
 
 
 @dataclass(frozen=True)
@@ -62,12 +70,28 @@ class Appointment:
     professional: str
     service: str
     minutes: int
-    # booked, confirmed or cancelled
     status: str = "booked"
 
     @property
     def weekday(self) -> str:
         return WEEKDAYS[date.fromisoformat(self.date).weekday()]
+
+    @property
+    def starts(self) -> datetime:
+        """When it starts, on the business's own clock."""
+        return datetime.fromisoformat(f"{self.date}T{self.time}")
+
+    @property
+    def ends(self) -> datetime:
+        return self.starts + timedelta(minutes=self.minutes)
+
+
+@dataclass(frozen=True)
+class Booked:
+    """An appointment and whose it is: how the agenda answers what it holds between two dates."""
+
+    person: Person
+    appointment: Appointment
 
 
 class Agenda(Protocol):
@@ -75,7 +99,9 @@ class Agenda(Protocol):
 
     def slots(self, service: str, start: str, end: str, professional: str | None = None, after: str | None = None) -> list[Slot]: ...
 
-    def appointments(self, person: Person) -> list[Appointment]: ...
+    def appointments(self, person: Person, since: str | None = None) -> list[Appointment]: ...
+
+    def between(self, start: str, end: str) -> list[Booked]: ...
 
     def book(self, person: Person, service: str, date: str, time: str, professional: str) -> Appointment: ...
 
@@ -105,6 +131,8 @@ class McpAgenda:
         missing = [name for name in self.TOOLS if name not in offered]
         if missing:
             raise AgendaError(f"the agenda server does not offer {', '.join(missing)}: see docs/AGENDA.md for the contract")
+        # the one tool a server may leave out: without it the desk answers, and starts no message of its own
+        self.lists = "list_agenda" in offered
 
     def close(self) -> None:
         self.client.close()
@@ -124,8 +152,15 @@ class McpAgenda:
         found = self._call("find_slots", service=service, professional=professional, after=after, **{"from": start, "to": end})
         return [Slot(s["date"], s["time"], s["professional"], int(s["minutes"])) for s in found["slots"]]
 
-    def appointments(self, person: Person) -> list[Appointment]:
-        return [_appointment(a) for a in self._call("list_appointments", person=_person(person))["appointments"]]
+    def appointments(self, person: Person, since: str | None = None) -> list[Appointment]:
+        found = self._call("list_appointments", person=_person(person), **{"from": since})
+        return [_appointment(a) for a in found["appointments"]]
+
+    def between(self, start: str, end: str) -> list[Booked]:
+        if not self.lists:
+            raise AgendaError("the agenda server does not offer list_agenda, which the messages the desk starts need: see docs/AGENDA.md")
+        found = self._call("list_agenda", **{"from": start, "to": end})["appointments"]
+        return [Booked(Person(a["person"]["channel"], a["person"]["address"], a["person"].get("name")), _appointment(a)) for a in found]
 
     def book(self, person: Person, service: str, date: str, time: str, professional: str) -> Appointment:
         booked = self._call("book_appointment", person=_person(person), service=service, date=date, time=time, professional=professional)

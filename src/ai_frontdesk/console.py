@@ -7,6 +7,7 @@ Lines are what the person writes. A line that starts with a slash is the team:
     /drop N          do not send draft N
     /say text        a person from the team writes to the person
     /back            the team gives the conversation back to the agent
+    /tick            one pass over the agenda for the messages the desk starts
     /quit
 """
 
@@ -61,6 +62,9 @@ class Console:
                 self.out(f"team: draft {rest} dropped")
             elif command == "say" and rest:
                 self.show([self.desk.say(self.address, rest)])
+            elif command == "tick":
+                if not self.show(self.desk.tick()):
+                    self.out("team: nothing to send now")
             elif command == "back":
                 self.out("team: the agent has the conversation again" if self.desk.release(self.address) else "team: no one had taken it")
             else:
@@ -69,14 +73,17 @@ class Console:
             self.out(f"team: {e}")
         return True
 
-    def show(self, sent: list[Outbound]) -> None:
+    def show(self, sent: list[Outbound]) -> int:
+        """Print what went out and what the team was told. Returns how many lines that was."""
         marks = {"reply": "desk", "approved": "desk (fixed message)", "team": "desk (a person)"}
         for message in sent:
-            self.out(f"{marks[message.kind]}: {message.text}")
+            to = "" if message.address == self.address else f" to {message.address}"
+            self.out(f"{marks[message.kind]}{to}: {message.text}")
         operator = self.desk.operator
-        if isinstance(operator, Recorder):
-            for notice in operator.take():
-                self.out(describe(notice))
+        notices = operator.take() if isinstance(operator, Recorder) else []
+        for notice in notices:
+            self.out(describe(notice))
+        return len(sent) + len(notices)
 
     def team(self) -> None:
         store = self.desk.store
@@ -86,17 +93,20 @@ class Console:
         if handoff:
             self.out(f"team: a person has the conversation ({handoff.reason}); /back returns it to the agent")
         for draft in drafts:
-            self.out(f"team: draft {draft.id} [{draft.subject}]: {draft.text}")
+            self.out(f"team: draft {draft.id} [{draft.subject or 'a message the desk starts'}]: {draft.text}")
         if not handoff and not drafts:
             self.out("team: nothing is waiting")
 
 
 def describe(notice: Notice) -> str:
     """A notice as one line for the team."""
+    who = f" for {notice.contact.address}" if notice.contact else ""
     if notice.kind == "draft":
-        return (
-            f"team: draft {notice.draft_id} [{notice.subject}] waits for /send {notice.draft_id} or /drop {notice.draft_id}: {notice.text}"
-        )
+        what = notice.subject or notice.reason
+        return f"team: draft {notice.draft_id} [{what}] waits for /send {notice.draft_id} or /drop {notice.draft_id}: {notice.text}"
     if notice.kind == "handoff":
-        return f"team: {'URGENT, ' if notice.urgent else ''}a person is needed [{notice.subject or 'no subject'}]: {notice.reason}"
+        known = "".join(f"\n      {line}" for line in notice.about)
+        return f"team: {'URGENT, ' if notice.urgent else ''}a person is needed [{notice.subject or 'no subject'}]: {notice.reason}{known}"
+    if notice.kind == "alert":
+        return f"team: note{who}: {notice.reason}" + (f": {notice.text}" if notice.text else "")
     return f"team: the person wrote while a person has the conversation: {notice.text}"

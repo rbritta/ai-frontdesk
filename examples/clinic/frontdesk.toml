@@ -26,6 +26,43 @@ config = "recall.toml"
 command = ["{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml"]
 subject = "scheduling"
 
+# The messages the desk starts. Each is an approved text from [messages] with fields filled in from the
+# agenda; none is written by the model. `mode` works as it does for a subject: autonomous sends, draft
+# waits for the team, person only tells the team it is due.
+[outreach]
+quiet = ["20:00", "08:00"]
+stop = ["stop", "unsubscribe"]
+
+[[outreach.messages]]
+when = "reminder"
+hours = 24
+unanswered_hours = 3
+message = "reminder"
+mode = "autonomous"
+
+[[outreach.messages]]
+when = "moved"
+message = "moved"
+mode = "autonomous"
+
+[[outreach.messages]]
+when = "cancelled"
+message = "cancelled"
+mode = "draft"
+
+[[outreach.messages]]
+when = "after"
+hours = 24
+services = ["Tooth extraction"]
+message = "after_extraction"
+mode = "draft"
+
+[[outreach.messages]]
+when = "missed"
+hours = 2
+message = "missed"
+mode = "draft"
+
 # What a new person is asked. The agent collects it in conversation; the code checks each value.
 [[registration]]
 name = "full_name"
@@ -102,3 +139,9 @@ scheduling = "Appointments are handled by our team. I've let them know, and they
 emergency = "This sounds like it needs attention now, so I've called our team: someone will reply right here as soon as possible. If you can't wait, call us at (207) 555-0142. If you are having trouble breathing or swallowing, call 911."
 clinical = "That's a question for one of our dentists, not for me. I've passed it on, and someone from the team will reply right here."
 prices = "Prices depend on an evaluation, so the team handles them. I've passed your question on, and they'll reply right here."
+stopped = "Done: you won't get reminders or other messages we start. You can still write to us here any time."
+reminder = "Hi {first_name}! This is Harbor Dental. You have a {service} with {professional} on {weekday}, {date}, at {time}. Can you confirm you're coming?"
+moved = "Hi {first_name}, this is Harbor Dental. We had to move your {service}: it is now on {weekday}, {date}, at {time} with {professional} (it was {old_weekday} at {old_time}). Does the new time work for you?"
+cancelled = "Hi {first_name}, this is Harbor Dental. We're sorry: we had to cancel your {service} on {weekday}, {date}, at {time}. Would you like to book another time?"
+after_extraction = "Hi {first_name}, this is Harbor Dental. How are you feeling after your extraction? If anything worries you, write to us here and someone from the team will answer."
+missed = "Hi {first_name}, this is Harbor Dental. We missed you at your {service} today. Would you like to book another time?"

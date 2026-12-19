@@ -48,6 +48,8 @@ def show(config) -> int:
     print()
     for subject in config.subjects.values():
         print(f"{subject.name}: {subject.mode}" + (f", signals: {', '.join(subject.signals)}" if subject.signals else ""))
+    for rule in config.outreach.rules if config.outreach else ():
+        print(f"the desk starts: {rule.when} ({rule.mode}), with the message `{rule.message}`")
     return 0
 
 

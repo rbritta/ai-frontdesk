@@ -1,0 +1,442 @@
+"""The messages the desk starts: what is due, what the team changed, and everything that keeps one from going."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import sqlite3
+
+import pytest
+
+from ai_frontdesk import Inbound, Store
+from ai_frontdesk.agenda import AgendaError, Person
+from ai_frontdesk.config import OutreachRule
+from ai_frontdesk.mcp import McpError
+from ai_frontdesk.outreach import fill, quiet, stops
+from ai_frontdesk.testing import call, say
+
+MARA, THEO = "Dr. Mara Quinn", "Dr. Theo Lund"
+CLEANING = "Check-up and cleaning"
+ADA = Person("console", "+1", "Ada Byron")
+BO = Person("console", "+2", "Bo Li")
+REMINDER = (
+    "Hi Ada! This is Harbor Dental. You have a Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00. "
+    "Can you confirm you're coming?"
+)
+
+
+def rules(config, *extra: OutreachRule, **changes):
+    """The example's configuration with rules put first, or its outreach settings changed."""
+    reach = dataclasses.replace(config.outreach, rules=(*extra, *config.outreach.rules), **changes)
+    return dataclasses.replace(config, outreach=reach)
+
+
+@pytest.fixture
+def wednesday(agenda):
+    """Ada's check-up, booked by the team: Wednesday at 10:00, two days from the tests' Monday morning."""
+    return agenda.book(ADA, CLEANING, "2026-03-04", "10:00", THEO)
+
+
+@pytest.fixture
+def desk(desk_of, agenda):
+    return desk_of(agenda=agenda)
+
+
+def test_the_first_pass_only_looks(desk, wednesday):
+    assert desk.tick() == [] and desk.store.outreach() == []
+    assert desk.store.seen()[wednesday.id]["date"] == "2026-03-04"
+    assert desk.operator.take() == []
+
+
+def test_a_reminder_goes_a_day_before_and_once(desk_of, agenda, wednesday, clock):
+    desk = desk_of(
+        [call("route", subject="scheduling"), call("confirm_appointment", appointment="A001")],
+        [say("Thank you! See you on Wednesday at 10:00.")],
+        agenda=agenda,
+    )
+    desk.tick()
+    clock.advance(hours=24)
+    assert desk.tick() == [], "Tuesday 09:00: an hour early"
+    clock.advance(hours=1)
+    (sent,) = desk.tick()
+    assert (sent.address, sent.channel, sent.kind, sent.template) == ("+1", "console", "approved", "reminder")
+    assert sent.text == REMINDER
+    assert sent.fields == {
+        "name": "Ada Byron",
+        "first_name": "Ada",
+        "business": "Harbor Dental",
+        "service": CLEANING,
+        "professional": THEO,
+        "weekday": "Wednesday",
+        "date": "2026-03-04",
+        "time": "10:00",
+    }
+    assert desk.tick() == [], "said once"
+    assert [(r["occasion"], r["status"], r["text"]) for r in desk.store.outreach()] == [("reminder", "sent", REMINDER)]
+
+    # the answer has something to be an answer to: the agent is told what was sent, and about which appointment
+    out = desk.receive(Inbound("+1", "yes, I'll be there"))
+    told = desk.model.requests[0]["messages"][1]["content"]
+    assert f"the system sent the person a message the team approved: «{REMINDER}»" in told
+    assert (
+        "What it was about: reminder: appointment A001, Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00."
+        in told
+    )
+    assert out[-1].text == "Thank you! See you on Wednesday at 10:00." and agenda.appointments(ADA)[0].status == "confirmed"
+    clock.advance(hours=2)
+    assert desk.tick() == [] and desk.operator.take() == [], "confirmed: nothing is unanswered"
+
+
+def test_no_reminder_for_one_confirmed_or_booked_inside_the_notice(desk, agenda, wednesday, clock):
+    desk.tick()
+    agenda.confirm(ADA, wednesday.id)
+    clock.advance(hours=27)  # Tuesday noon
+    late = agenda.book(BO, CLEANING, "2026-03-04", "09:00", THEO)
+    assert desk.tick() == []
+    assert [(r["appointment"], r["status"]) for r in desk.store.outreach()] == [
+        (late.id, "skipped: told of this time inside the reminder's notice")
+    ]
+
+
+def test_a_move_to_tomorrow_is_not_followed_by_a_reminder(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=3)
+    agenda.move(ADA, wednesday.id, "2026-03-03", "09:00", THEO)
+    (sent,) = desk.tick()
+    assert sent.template == "moved", "one message about tomorrow at 09:00, not two"
+    assert [(r["occasion"], r["status"]) for r in desk.store.outreach()] == [
+        ("moved", "sent"),
+        ("reminder", "skipped: told of this time inside the reminder's notice"),
+    ]
+
+
+def test_a_draft_is_written_whatever_the_hour(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=13)  # Monday 22:00
+    agenda.cancel(ADA, wednesday.id)
+    assert desk.tick() == []
+    assert [n.kind for n in desk.operator.take()] == ["draft"], "the quiet hours are about what reaches the person"
+
+
+def test_what_the_team_changes_is_told(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=1)
+    agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
+    (sent,) = desk.tick()
+    assert sent.text == (
+        "Hi Ada, this is Harbor Dental. We had to move your Check-up and cleaning: it is now on Thursday, 2026-03-05, at 14:00 "
+        "with Dr. Mara Quinn (it was Wednesday at 10:00). Does the new time work for you?"
+    )
+    assert sent.fields["old_date"] == "2026-03-04" and sent.fields["old_professional"] == THEO
+    assert desk.tick() == []
+
+    agenda.cancel(ADA, wednesday.id)
+    assert desk.tick() == [], "the example leaves a cancellation for the team to send"
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.contact.address) == ("draft", "+1")
+    assert notice.text.startswith("Hi Ada, this is Harbor Dental. We're sorry: we had to cancel your Check-up and cleaning on Thursday")
+    assert notice.reason == "cancelled: appointment A001, Check-up and cleaning with Dr. Mara Quinn on Thursday, 2026-03-05, at 14:00"
+    sent = desk.approve(notice.draft_id)
+    assert (sent.kind, sent.text) == ("approved", notice.text)
+    notes = desk.store.take_notes(1)
+    assert (
+        len(notes) == 2
+        and "the system sent the person a message the team approved: «Hi Ada, this is Harbor Dental. We're sorry" in notes[1]
+    )
+
+
+def test_a_message_the_team_rewrites_or_drops(desk_of, agenda, wednesday, clock):
+    desk = desk_of([call("route", subject="other")], [say("Hello!")], agenda=agenda)
+    desk.tick()
+    agenda.cancel(ADA, wednesday.id)
+    desk.tick()
+    (first,) = desk.operator.take()
+    sent = desk.approve(first.draft_id, "Ada, we had to cancel Wednesday. Call us?")
+    assert sent.kind == "team" and "«Ada, we had to cancel Wednesday. Call us?»" in desk.store.take_notes(1)[0]
+
+    other = agenda.book(BO, CLEANING, "2026-03-05", "09:00", THEO)
+    desk.tick()
+    agenda.cancel(BO, other.id)
+    desk.tick()
+    (second,) = desk.operator.take()
+    desk.discard(second.draft_id)
+    assert desk.store.take_notes(2) == [], "the agent did not write it, and is not told it was dropped"
+
+    agenda.book(BO, CLEANING, "2026-03-06", "09:00", THEO)
+    desk.tick()
+    agenda.cancel(BO, "A003")
+    desk.tick()
+    desk.receive(Inbound("+2", "hi"))
+    assert "still waiting for the team" not in desk.model.requests[0]["messages"][1]["content"], (
+        "a waiting message of the desk's is not a reply of the agent's"
+    )
+
+
+def test_what_the_desk_did_itself_is_not_news(desk_of, agenda, config, clock):
+    slot = dict(service=CLEANING, date="2026-03-05", time="14:00", professional=MARA)
+    desk = desk_of(
+        [call("route", subject="scheduling"), call("find_times", service=CLEANING, from_date="2026-03-05", after_time="14:00")],
+        [call("book_appointment", **slot)],
+        [say("Shall I book Thursday at 14:00 with Dr. Mara Quinn?")],
+        [call("route", subject="scheduling"), call("book_appointment", **slot)],
+        [say("Booked.")],
+        config=rules(config, OutreachRule("booked", "reminder", "autonomous")),
+        agenda=agenda,
+    )
+    desk.store.save_registration(
+        desk.store.contact("console", "+1").id, {"full_name": "Ada Byron", "birth_date": "1990-05-17", "reason": "x"}
+    )
+    desk.tick()
+    desk.receive(Inbound("+1", "thursday 14:00 for a cleaning?"))
+    desk.receive(Inbound("+1", "yes"))
+    assert len(agenda.appointments(ADA)) == 1
+    assert desk.tick() == [], "the agent booked it, and the person was there"
+
+    agenda.book(BO, CLEANING, "2026-03-05", "09:00", THEO)
+    (sent,) = desk.tick()
+    assert sent.address == "+2" and sent.text.startswith("Hi Bo! This is Harbor Dental. You have a Check-up and cleaning"), (
+        "the team booked this one"
+    )
+
+
+def test_an_appointment_that_comes_into_sight_is_not_a_new_one(desk_of, agenda, config, clock):
+    far = agenda.book(ADA, CLEANING, "2026-03-13", "10:00", THEO)
+    desk = desk_of(config=rules(config, OutreachRule("booked", "reminder", "autonomous"), days_ahead=2), agenda=agenda)
+    desk.tick()
+    assert far.id not in desk.store.seen(), "eleven days ahead, and the desk watches two"
+    clock.advance(days=8)
+    assert desk.tick() == [] and far.id in desk.store.seen()
+
+
+def test_after_a_visit_and_after_a_missed_one(desk, agenda, clock):
+    desk.tick()
+    pulled = agenda.book(ADA, "Tooth extraction", "2026-03-02", "10:00", MARA)
+    missed = agenda.book(BO, CLEANING, "2026-03-02", "11:00", MARA)
+    clock.advance(hours=3)  # Monday noon
+    agenda.mark(pulled.id, "done")
+    agenda.mark(missed.id, "missed")
+    assert desk.tick() == [] and desk.operator.take() == [], "not yet two hours after the missed one"
+    clock.advance(hours=1)
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.kind == "draft" and notice.text == (
+        "Hi Bo, this is Harbor Dental. We missed you at your Check-up and cleaning today. Would you like to book another time?"
+    )
+    clock.advance(hours=22)  # Tuesday 11:00: a day after the extraction ended
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.text.startswith("Hi Ada, this is Harbor Dental. How are you feeling after your extraction?")
+    assert notice.reason.startswith("after: appointment A001, Tooth extraction")
+
+
+def test_a_desk_that_was_away_does_not_send_stale_messages(desk, agenda, clock):
+    desk.tick()
+    pulled = agenda.book(ADA, "Tooth extraction", "2026-03-02", "10:00", MARA)
+    clock.advance(hours=3)
+    agenda.mark(pulled.id, "done")
+    clock.advance(days=9)
+    assert desk.tick() == [] and desk.operator.take() == []
+
+
+def test_the_quiet_hours_wait(desk_of, agenda, config, clock):
+    agenda.book(ADA, CLEANING, "2026-03-04", "16:00", THEO)
+    desk = desk_of(agenda=agenda)
+    desk.tick()
+    clock.advance(hours=36)  # Tuesday 21:00
+    assert desk.tick() == [] and desk.store.outreach() == [], "due, and it waits: nothing is settled"
+    clock.advance(hours=11)  # Wednesday 08:00
+    (sent,) = desk.tick()
+    assert sent.template == "reminder"
+    assert quiet(config.outreach, clock().replace(hour=1, tzinfo=None)) and not quiet(
+        config.outreach, clock().replace(hour=12, tzinfo=None)
+    )
+    daytime = dataclasses.replace(config.outreach, quiet=(config.outreach.quiet[1], config.outreach.quiet[0]))
+    assert quiet(daytime, clock().replace(hour=12, tzinfo=None)) and not quiet(daytime, clock().replace(hour=22, tzinfo=None))
+    assert not quiet(dataclasses.replace(config.outreach, quiet=None), clock().replace(hour=1, tzinfo=None))
+
+
+def test_stop_is_honored_by_code(desk, agenda, wednesday, clock):
+    desk.tick()
+    out = desk.receive(Inbound("+1", "  STOP! "))
+    assert [o.text for o in out] == ["Done: you won't get reminders or other messages we start. You can still write to us here any time."]
+    assert desk.model.requests == [], "the model was not asked"
+    assert desk.store.contact("console", "+1").opted_out and desk.store.turns()[0]["outcome"] == "stopped"
+
+    clock.advance(hours=25)
+    assert desk.tick() == [] and desk.operator.take() == [], "a reminder can go unsaid"
+    assert desk.store.outreach()[0]["status"] == "skipped: asked for no messages"
+
+    agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
+    assert desk.tick() == []
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and notice.reason.startswith(
+        "the person asked for no messages, and has not been told of this change (moved: appointment A001"
+    )
+    assert notice.text.startswith("Hi Ada, this is Harbor Dental. We had to move your")
+
+    desk.messages_on("+1")
+    assert not desk.store.contact("console", "+1").opted_out
+    assert not stops("please stop the bleeding", ("stop",)) and stops("Unsubscribe.", ("stop", "unsubscribe"))
+
+
+def test_stop_reaches_the_team_too_when_a_person_has_the_conversation(desk_of, agenda):
+    desk = desk_of([call("route", subject="prices")], agenda=agenda)
+    desk.receive(Inbound("+1", "how much is an implant?"))
+    desk.operator.take()
+    out = desk.receive(Inbound("+1", "stop"))
+    assert len(out) == 1 and desk.store.contact("console", "+1").opted_out
+    assert [n.kind for n in desk.operator.take()] == ["message"]
+
+
+def test_the_agent_records_the_preference_when_asked_in_other_words(desk_of, agenda):
+    desk = desk_of(
+        [call("route", subject="other"), call("message_preference", messages="off")],
+        [say("Done, no more reminders.")],
+        [call("route", subject="other"), call("message_preference", messages="on")],
+        [say("Reminders are back on.")],
+        agenda=agenda,
+    )
+    desk.receive(Inbound("+1", "please don't send me those reminder messages anymore"))
+    assert desk.store.contact("console", "+1").opted_out
+    assert json.loads(desk.model.requests[1]["messages"][-1]["content"][1]["content"]) == {"status": "recorded", "messages": "off"}
+    desk.receive(Inbound("+1", "actually, send them"))
+    assert not desk.store.contact("console", "+1").opted_out
+    assert "## Messages the business starts" in desk.prompt.system
+
+
+def test_while_a_person_has_the_conversation_the_team_is_told(desk_of, agenda, wednesday, clock):
+    desk = desk_of([call("route", subject="prices")], agenda=agenda)
+    desk.tick()
+    desk.receive(Inbound("+1", "how much is an implant?"))
+    desk.operator.take()
+    clock.advance(hours=25)
+    assert desk.tick() == []
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and notice.text == REMINDER
+    assert notice.reason.startswith("a person from the team has this conversation, so this was not sent (reminder: appointment A001")
+    assert desk.tick() == [] and desk.operator.take() == []
+
+
+def test_a_message_in_person_mode_is_the_teams_to_send(desk_of, agenda, wednesday, config, clock):
+    desk = desk_of(config=rules(config, OutreachRule("reminder", "reminder", "person", hours=24.0)), agenda=agenda)
+    desk.tick()
+    clock.advance(hours=25)
+    assert desk.tick() == []
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.text) == ("alert", REMINDER) and notice.reason.startswith("due, and the team's to send")
+
+
+def test_a_reminder_still_unanswered_is_told_to_the_team(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=25)
+    assert len(desk.tick()) == 1
+    clock.advance(hours=20)  # Wednesday 06:00: four hours to go
+    assert desk.tick() == [] and desk.operator.take() == []
+    clock.advance(hours=1, minutes=30)
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and notice.contact.address == "+1"
+    assert notice.reason == (
+        "reminded and still not confirmed (reminder: appointment A001, Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00)"
+    )
+    desk.tick()
+    assert desk.operator.take() == [], "told once"
+
+
+def test_an_agenda_out_of_reach_is_said_once(desk, agenda, wednesday, clock, monkeypatch):
+    between = agenda.between
+
+    def down(*args):
+        raise McpError("could not reach the server")
+
+    monkeypatch.setattr(agenda, "between", down)
+    assert desk.tick() == [] and desk.tick() == []
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and notice.contact is None
+    assert notice.reason == "the agenda could not be read, so no message is being started: could not reach the server"
+    monkeypatch.setattr(agenda, "between", between)
+    assert desk.tick() == [] and desk.operator.take() == []
+
+    def refused(*args):
+        raise AgendaError("no list_agenda here")
+
+    monkeypatch.setattr(agenda, "between", refused)
+    desk.tick()
+    assert len(desk.operator.take()) == 1, "down again is news again"
+
+
+def test_without_rules_or_without_an_agenda_a_pass_does_nothing(desk_of, agenda, config, wednesday):
+    assert desk_of().tick() == []
+    assert desk_of(config=dataclasses.replace(config, outreach=None), agenda=agenda).tick() == []
+
+
+def test_a_server_that_deletes_what_it_cancels(desk, agenda, wednesday):
+    desk.tick()
+    agenda._db.execute("DELETE FROM appointments")
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.kind == "draft" and notice.reason.startswith("cancelled: appointment A001")
+    assert desk.store.seen()["A001"]["status"] == "cancelled"
+    desk.tick()
+    assert desk.operator.take() == []
+
+
+def test_a_name_the_agenda_lacks_leaves_no_gap(desk, agenda, clock):
+    agenda.book(Person("console", "+3"), CLEANING, "2026-03-04", "10:00", THEO)
+    desk.tick()
+    clock.advance(hours=25)
+    (sent,) = desk.tick()
+    assert sent.text.startswith("Hi! This is Harbor Dental. You have a Check-up and cleaning")
+    assert fill("Hi {name} , ok", {"name": "Ada"}) == "Hi Ada , ok"
+
+
+def test_dates_are_written_the_way_the_business_writes_them(desk_of, agenda, wednesday, config, clock):
+    days = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
+    desk = desk_of(config=rules(config, weekdays=days, date_format="%d/%m/%Y"), agenda=agenda)
+    desk.tick()
+    clock.advance(hours=25)
+    (sent,) = desk.tick()
+    assert "on quarta, 04/03/2026, at 10:00" in sent.text
+
+
+def test_who_they_are_goes_with_the_handoff(desk_of, agenda, clock, monkeypatch):
+    earlier = agenda.book(ADA, "Tooth extraction", "2026-03-02", "10:00", MARA)
+    agenda.book(ADA, "Follow-up", "2026-03-09", "10:00", MARA)
+    gone = agenda.book(ADA, CLEANING, "2026-03-10", "10:00", MARA)
+    agenda.cancel(ADA, gone.id)
+    clock.advance(hours=26)
+    agenda.mark(earlier.id, "done")
+    desk = desk_of([call("route", subject="clinical")], [call("route", subject="clinical")], agenda=agenda)
+    desk.receive(Inbound("+1", "it still hurts where the tooth was"))
+    (notice,) = desk.operator.take()
+    assert notice.about == (
+        "next appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-09, at 10:00 (booked)",
+        "last appointment: Tooth extraction with Dr. Mara Quinn on Monday, 2026-03-02, at 10:00 (done)",
+    )
+    sent = json.dumps(desk.model.requests)
+    assert "last appointment" not in sent and "2026-03-09" not in sent, "the team is told; the model is not"
+
+    monkeypatch.setattr(agenda, "appointments", lambda *a, **k: (_ for _ in ()).throw(McpError("down")))
+    desk.release("+1")
+    desk.receive(Inbound("+1", "and now it is worse"))
+    (notice,) = desk.operator.take()
+    assert notice.kind == "handoff" and notice.about == (), "calling a person never waits on the agenda"
+
+
+def test_a_store_from_before_gets_the_new_columns(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE contacts (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, address TEXT NOT NULL, name TEXT, "
+        "registration TEXT NOT NULL DEFAULT '{}', disclosed_at TEXT, created_at TEXT NOT NULL, UNIQUE (channel, address));"
+        "CREATE TABLE drafts (id INTEGER PRIMARY KEY, contact_id INTEGER NOT NULL, subject TEXT, text TEXT NOT NULL, "
+        "status TEXT NOT NULL DEFAULT 'pending', sent_text TEXT, created_at TEXT NOT NULL, resolved_at TEXT);"
+        "INSERT INTO contacts (channel, address, created_at) VALUES ('console', '+1', '2026-01-01T00:00:00+00:00');"
+        "INSERT INTO drafts (contact_id, text, created_at) VALUES (1, 'hello', '2026-01-01T00:00:00+00:00');"
+    )
+    old.close()
+    with Store(path) as store:
+        assert store.contact("console", "+1").opted_out is False
+        assert (store.draft(1).origin, store.draft(1).about) == ("reply", "")
+    with Store(path) as store:
+        assert store.pending_drafts(1, origin="reply")[0].text == "hello"
