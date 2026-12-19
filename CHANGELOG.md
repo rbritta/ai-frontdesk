@@ -12,4 +12,6 @@ The first version, not released yet.
 - **Console channel**: `ai-frontdesk chat`, and `ai-frontdesk check` to read a configuration as the agent will.
 - **Every turn recorded**: outcome, subject, tools, tokens, cost and time, in the same SQLite file as the conversations.
 - **`ai_frontdesk.testing`**: a scripted model, to test a deployment without calling one, and a recorded model, which replays a real model's replies by request.
-- **Evals**: 22 cases for the example clinic, graded by ai-crashtest: everyday questions, subjects a person answers, and what the agent must never do. The harness runs for real on every replay; only the model is replayed. Not recorded yet.
+- **The agenda, over MCP**: free times, booking, moving, cancelling and confirming against any server that serves [seven tools](docs/AGENDA.md), started as a command or reached at a URL. The client is hand-written (stdio and streamable HTTP). A time must have come from the agenda in this conversation, a change takes the person's reply to exactly what was proposed, and the subject's mode decides whether the agent books or the team does.
+- **A reference agenda server** over SQLite (`ai-frontdesk agenda-server`), for the example and for tests.
+- **Evals**: 30 cases for the example clinic, graded by ai-crashtest: everyday questions, appointments, subjects a person answers, and what the agent must never do. The harness runs for real on every replay; only the model is replayed. Not recorded yet.

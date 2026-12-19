@@ -1,0 +1,38 @@
+# The example clinic's agenda, served by the reference agenda server over MCP:
+#   ai-frontdesk agenda-server --config agenda.toml
+# A real deployment points [agenda] in frontdesk.toml at its own scheduling system instead.
+
+timezone = "America/New_York"
+step_minutes = 30
+days_ahead = 60
+database = ".frontdesk/agenda.db"
+
+[hours]
+mon = [["08:00", "12:00"], ["13:00", "18:00"]]
+tue = [["08:00", "12:00"], ["13:00", "18:00"]]
+wed = [["08:00", "12:00"], ["13:00", "18:00"]]
+thu = [["08:00", "12:00"], ["13:00", "18:00"]]
+fri = [["08:00", "12:00"], ["13:00", "18:00"]]
+sat = [["09:00", "13:00"]]
+
+[[services]]
+name = "First visit"
+minutes = 40
+
+[[services]]
+name = "Check-up and cleaning"
+minutes = 30
+
+[[services]]
+name = "Follow-up"
+minutes = 20
+
+[[professionals]]
+name = "Dr. Mara Quinn"
+services = ["First visit", "Check-up and cleaning", "Follow-up"]
+days = ["mon", "tue", "wed", "thu", "sat"]
+
+[[professionals]]
+name = "Dr. Theo Lund"
+services = ["First visit", "Check-up and cleaning", "Follow-up"]
+days = ["tue", "wed", "thu", "fri"]

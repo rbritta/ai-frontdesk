@@ -8,5 +8,6 @@
 - A rule that must hold is code, with a test, not a sentence in the prompt. The prompt may ask for the same thing; the guard is what the README promises.
 - The transcript is append-only. Never edit, reorder or drop a stored message, and never put anything that changes between turns in the system prompt or the tool definitions: `test_every_request_repeats_the_one_before_and_adds_to_its_end` fails when a change does.
 - A tool never takes "whose record" as a parameter. The person comes from the channel.
+- The agenda is someone else's system: the contract is `docs/AGENDA.md`, and a change to it is a change for every server that serves it. Tests use `ReferenceAgenda` in memory (the `agenda` fixture); only `tests/test_mcp.py` starts a server.
 - What the person receives without the model writing it (disclosure, handoff, trouble, a subject's reply) comes from `[messages]`, word for word.
 - Everything in this repository is in English. The example business is made up. No real names, paths, phone numbers or email addresses: the publication guard fails on them.

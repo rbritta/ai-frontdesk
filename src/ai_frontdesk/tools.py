@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
+from .agenda import Agenda, AgendaError, Appointment, Person, Slot
 from .config import Config, Field, Subject
 from .knowledge import Knowledge
 from .store import Contact, Store
@@ -30,6 +31,10 @@ class Turn:
     ended: str | None = None
     reason: str = ""
     tools: list[str] = field(default_factory=list)
+    # the conversation the turn belongs to, and the last message on the channel before the turn's own:
+    # what the person agreed to has to have been proposed before that
+    conversation: int = 0
+    before: int = 0
 
     def end(self, why: str, reason: str) -> None:
         if self.ended is None:
@@ -73,13 +78,20 @@ def problem(schema: dict, value) -> str | None:
 
 
 class ToolBox:
-    def __init__(self, config: Config, store: Store, knowledge: Knowledge | None = None):
+    def __init__(self, config: Config, store: Store, knowledge: Knowledge | None = None, agenda: Agenda | None = None):
         self.config = config
         self.store = store
         self.knowledge = knowledge
+        self.agenda = agenda
+        # the subject in which the agenda is worked with: its tools refuse to run in any other
+        self.agenda_subject = config.agenda.subject if config.agenda else "scheduling"
         tools = [self._route(), self._search_info(), self._hand_off()]
         if config.registration:
             tools.append(self._save_registration())
+        if agenda is not None:
+            # asked once: the services are part of the tools' definitions, which a conversation never sees change
+            self.services = {s.name: s for s in agenda.services()}
+            tools += [self._find_times(), self._my_appointments(), self._book(), self._move(), self._cancel(), self._confirm()]
         self.tools = {t.name: t for t in tools}
 
     def definitions(self) -> list[dict]:
@@ -200,6 +212,245 @@ class ToolBox:
             schema=obj({f.name: {"type": "string", "description": f.label + "." + hints.get(f.kind, "")} for f in fields.values()}, []),
             run=run,
         )
+
+    # --- the agenda
+
+    def _person(self, turn: Turn) -> Person:
+        record = turn.contact.registration
+        return Person(turn.contact.channel, turn.contact.address, record.get("full_name") or record.get("name") or turn.contact.name)
+
+    def _not_here(self, turn: Turn, writing: bool = False) -> dict | None:
+        """Why an agenda tool does not run in this turn, or None."""
+        if turn.subject.name != self.agenda_subject:
+            return {"status": "not done", "why": f"Appointments belong to the `{self.agenda_subject}` subject: call `route` with it first."}
+        if writing and turn.subject.mode != "autonomous":
+            return {
+                "status": "not done",
+                "why": "In this subject the team does the booking. Write the reply with what the person wants (the service, the day, the time); "
+                "the team reads it, books, and answers.",
+            }
+        return None
+
+    def _own(self, turn: Turn, appointment: str) -> Appointment | None:
+        """The appointment, if it is one of the writer's own."""
+        wanted = appointment.strip().upper()
+        return next((a for a in self.agenda.appointments(self._person(turn)) if a.id.upper() == wanted), None)
+
+    def _with_yes(self, turn: Turn, action: str, args: dict, summary: str, do: Callable[[], Appointment], done: str) -> dict:
+        """Change the agenda only on the second ask: the first records what is proposed, and the same call in
+        a later turn, after the person has written again, carries it out. Whether what they wrote was a yes is
+        the model's to read; that they were asked first is not."""
+        waiting = self.store.proposal(turn.contact.id, turn.conversation)
+        if waiting and (waiting["action"], waiting["args"]) == (action, args) and waiting["message_id"] <= turn.before:
+            self.store.close_proposal(waiting["id"])
+            try:
+                return {"status": done, "appointment": _shown(do())}
+            except AgendaError as e:
+                return {"status": "refused by the agenda", "why": str(e)}
+        self.store.propose(turn.contact.id, turn.conversation, action, args)
+        return {
+            "status": "waiting for the person's yes",
+            "to_confirm": summary,
+            "next": "Nothing changed yet. Ask the person to confirm exactly this. Call this tool again with the same values only after "
+            "they agree; if they want something else, propose that instead.",
+        }
+
+    def _find_times(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            stop = self._not_here(turn)
+            if stop:
+                return stop
+            service = self.services[args["service"]]
+            try:
+                first, last = date.fromisoformat(args["from_date"]), date.fromisoformat(args.get("to_date") or args["from_date"])
+            except ValueError:
+                return {"status": "not done", "why": "The dates must be in the form YYYY-MM-DD."}
+            if last < first or (last - first).days > 31:
+                return {"status": "not done", "why": "`to_date` must be on or after `from_date`, and at most 31 days later."}
+            try:
+                slots = self.agenda.slots(
+                    service.name, first.isoformat(), last.isoformat(), args.get("professional") or None, args.get("after_time") or None
+                )
+            except AgendaError as e:
+                return {"status": "refused by the agenda", "why": str(e)}
+            self.store.offer(turn.conversation, service.name, [(s.date, s.time, s.professional) for s in slots])
+            found = {"service": service.name, "minutes": service.minutes, "times": [_slot(s) for s in slots]}
+            if not slots:
+                found["note"] = "No free time in that range. Try other days, or another professional."
+            return found
+
+        return Tool(
+            name="find_times",
+            description="Free times in the agenda for a service, earliest first, a dozen at most. The only source of times you may offer: "
+            "look again for another day or another part of the day rather than guess.",
+            schema=obj(
+                {
+                    "service": {"type": "string", "enum": list(self.services)},
+                    "from_date": {"type": "string", "description": "The first day to look at, as YYYY-MM-DD."},
+                    "to_date": {"type": "string", "description": "The last day to look at, as YYYY-MM-DD. Leave out for one day."},
+                    "after_time": {
+                        "type": "string",
+                        "description": "Leave out the times of each day before this one, as HH:MM: 13:00 asks for afternoons.",
+                    },
+                    "professional": {"type": "string", "description": "Only this professional, by the name the agenda uses."},
+                },
+                ["service", "from_date"],
+            ),
+            run=run,
+        )
+
+    def _my_appointments(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            return self._not_here(turn) or {"appointments": [_shown(a) for a in self.agenda.appointments(self._person(turn))]}
+
+        return Tool(
+            name="my_appointments",
+            description="The appointments of the person who is writing, from today on. Their ids are what the other appointment tools take.",
+            schema=obj({}, []),
+            run=run,
+        )
+
+    def _book(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            stop = self._not_here(turn, writing=True)
+            if stop:
+                return stop
+            gaps = missing(self.config.registration, turn.contact.registration)
+            if gaps:
+                return {
+                    "status": "not done",
+                    "why": f"The person's registration is not complete (missing: {', '.join(gaps)}). Collect it with `save_registration` first.",
+                }
+            service, day, at, who = args["service"], args["date"], args["time"], args["professional"]
+            if not self.store.offered(turn.conversation, service, day, at, who):
+                return {
+                    "status": "not done",
+                    "why": "That time did not come from `find_times` in this conversation. Look up the free times first, and offer one of them.",
+                }
+            summary = f"{service} with {who} on {_weekday(day)}, {day}, at {at}"
+            return self._with_yes(
+                turn, "book", args, summary, lambda: self.agenda.book(self._person(turn), service, day, at, who), "booked"
+            )
+
+        return Tool(
+            name="book_appointment",
+            description="Book a time `find_times` returned, for the person who is writing. It takes two calls: the first records the proposal "
+            "and tells you what to ask the person; the same call, after they agree, books.",
+            schema=obj(
+                {
+                    "service": {"type": "string", "enum": list(self.services)},
+                    "date": {"type": "string", "description": "YYYY-MM-DD, as `find_times` returned it."},
+                    "time": {"type": "string", "description": "HH:MM, as `find_times` returned it."},
+                    "professional": {"type": "string", "description": "As `find_times` returned it."},
+                },
+                ["service", "date", "time", "professional"],
+            ),
+            run=run,
+        )
+
+    def _move(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            stop = self._not_here(turn, writing=True)
+            if stop:
+                return stop
+            current = self._own(turn, args["appointment"])
+            if current is None:
+                return {
+                    "status": "not done",
+                    "why": "The person has no appointment with that id. `my_appointments` lists the ones they have.",
+                }
+            day, at, who = args["date"], args["time"], args["professional"]
+            if not self.store.offered(turn.conversation, current.service, day, at, who):
+                return {
+                    "status": "not done",
+                    "why": f"That time did not come from `find_times` for {current.service} in this conversation. Look up the free times first.",
+                }
+            summary = f"move the {current.service} of {current.weekday}, {current.date}, at {current.time} to {_weekday(day)}, {day}, at {at}, with {who}"
+            return self._with_yes(
+                turn, "move", args, summary, lambda: self.agenda.move(self._person(turn), current.id, day, at, who), "moved"
+            )
+
+        return Tool(
+            name="move_appointment",
+            description="Move one of the person's own appointments to a time `find_times` returned. Two calls, like booking: the first proposes, "
+            "the same call after the person agrees moves it.",
+            schema=obj(
+                {
+                    "appointment": {"type": "string", "description": "The id, from `my_appointments`."},
+                    "date": {"type": "string", "description": "YYYY-MM-DD, as `find_times` returned it."},
+                    "time": {"type": "string", "description": "HH:MM, as `find_times` returned it."},
+                    "professional": {"type": "string", "description": "As `find_times` returned it."},
+                },
+                ["appointment", "date", "time", "professional"],
+            ),
+            run=run,
+        )
+
+    def _cancel(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            stop = self._not_here(turn, writing=True)
+            if stop:
+                return stop
+            current = self._own(turn, args["appointment"])
+            if current is None:
+                return {
+                    "status": "not done",
+                    "why": "The person has no appointment with that id. `my_appointments` lists the ones they have.",
+                }
+            summary = f"cancel the {current.service} with {current.professional} on {current.weekday}, {current.date}, at {current.time}"
+            return self._with_yes(turn, "cancel", args, summary, lambda: self.agenda.cancel(self._person(turn), current.id), "cancelled")
+
+        return Tool(
+            name="cancel_appointment",
+            description="Cancel one of the person's own appointments. Two calls, like booking: the first proposes, the same call after the "
+            "person agrees cancels.",
+            schema=obj({"appointment": {"type": "string", "description": "The id, from `my_appointments`."}}, ["appointment"]),
+            run=run,
+        )
+
+    def _confirm(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            stop = self._not_here(turn)
+            if stop:
+                return stop
+            current = self._own(turn, args["appointment"])
+            if current is None:
+                return {
+                    "status": "not done",
+                    "why": "The person has no appointment with that id. `my_appointments` lists the ones they have.",
+                }
+            try:
+                return {"status": "confirmed", "appointment": _shown(self.agenda.confirm(self._person(turn), current.id))}
+            except AgendaError as e:
+                return {"status": "refused by the agenda", "why": str(e)}
+
+        return Tool(
+            name="confirm_appointment",
+            description="Record that the person said they are coming to one of their appointments.",
+            schema=obj({"appointment": {"type": "string", "description": "The id, from `my_appointments`."}}, ["appointment"]),
+            run=run,
+        )
+
+
+def _weekday(day: str) -> str:
+    return Slot(day, "00:00", "", 0).weekday
+
+
+def _slot(s: Slot) -> dict:
+    # the weekday comes from the calendar, not from the model's arithmetic
+    return {"date": s.date, "weekday": s.weekday, "time": s.time, "professional": s.professional}
+
+
+def _shown(a: Appointment) -> dict:
+    return {
+        "id": a.id,
+        "service": a.service,
+        "date": a.date,
+        "weekday": a.weekday,
+        "time": a.time,
+        "professional": a.professional,
+        "status": a.status,
+    }
 
 
 def missing(fields: tuple[Field, ...], record: dict) -> list[str]:

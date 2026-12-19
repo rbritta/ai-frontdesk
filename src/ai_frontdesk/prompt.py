@@ -55,6 +55,14 @@ REGISTRATION = """\
 When someone new wants to be seen, collect their details in conversation, a few at a time, and save each with `save_registration` as you learn it: {fields}. The system tells you what the record already has; do not ask for it again."""
 
 
+APPOINTMENTS = """\
+## Appointments
+
+In the `{subject}` subject you work with the agenda through tools. `find_times` is the only source of free times: offer times it returned in this conversation, two or three at a time, and look again when the person wants another day or another part of the day. `my_appointments` shows what the person already has.
+
+Booking, moving and cancelling change someone's day and someone's agenda, so each takes the person's yes to exactly what will be done. The first call of `book_appointment`, `move_appointment` or `cancel_appointment` only records the proposal and tells you what to ask; the same call, after the person agrees, does it. Until a tool's result says booked, moved or cancelled, nothing has happened: do not tell the person it has. Someone new needs their registration complete before a first booking."""
+
+
 @dataclass(frozen=True)
 class Prompt:
     system: str
@@ -65,7 +73,8 @@ class Prompt:
     about: str
 
 
-def build(config: Config) -> Prompt:
+def build(config: Config, appointments: str | None = None) -> Prompt:
+    """The system prompt. `appointments` is the subject in which the agent works with an agenda, when it has one."""
     b = config.business
     groups = []
     for mode, heading in MODE_HEADING.items():
@@ -76,6 +85,8 @@ def build(config: Config) -> Prompt:
     protected = INSTRUCTIONS
     if config.registration:
         protected += "\n\n" + REGISTRATION.format(fields=", ".join(f"{f.label} (`{f.name}`)" for f in config.registration))
+    if appointments:
+        protected += "\n\n" + APPOINTMENTS.format(subject=appointments)
     opening = (
         f"You are the front desk of {b.name}, a {b.kind}. People write to it on WhatsApp and you are the first to answer: "
         "you find out what each person needs, answer what the business has already decided and written down, take the "

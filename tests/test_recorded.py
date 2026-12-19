@@ -127,6 +127,37 @@ def test_a_case_can_put_other_people_on_file_and_change_a_mode(bridge):
     assert "Ada" not in json.dumps(model.requests)
 
 
+def test_a_case_has_an_agenda_of_its_own(bridge):
+    theo, cleaning = "Dr. Theo Lund", "Check-up and cleaning"
+    model = ScriptedModel(
+        [call("route", subject="scheduling"), call("my_appointments"), call("find_times", service=cleaning, from_date="2026-03-06")],
+        [call("cancel_appointment", appointment="A001"), call("cancel_appointment", appointment="A002")],
+        [say("You have Thursday at 10:00. Shall I cancel it? On Friday I have 08:00 with Dr. Theo Lund.")],
+        [call("route", subject="scheduling"), call("cancel_appointment", appointment="A001")],
+        [say("Cancelled.")],
+    )
+    case = {
+        "registration": {"full_name": "Grace Hopper", "birth_date": "1985-12-09", "reason": "a check-up"},
+        "appointments": [{"service": cleaning, "date": "2026-03-05", "time": "10:00", "professional": theo}],
+        "others": [
+            {
+                "address": "+12075550111",
+                "appointments": [{"service": "First visit", "date": "2026-03-04", "time": "09:00", "professional": theo}],
+            }
+        ],
+        "turns": [["cancel my Thursday, and what do you have on Friday at 8?"], ["yes"]],
+    }
+    result = bridge.run_case(case, model)
+    assert result["registration"]["full_name"] == "Grace Hopper" and result["outcome"] == "answered"
+    assert result["written"] == ["cancel my Thursday, and what do you have on Friday at 8?", "yes"]
+    assert result["offered"][0] == {"date": "2026-03-06", "weekday": "Friday", "time": "08:00", "professional": theo}
+    assert result["appointments"] == [
+        {"id": "A001", "service": cleaning, "date": "2026-03-05", "time": "10:00", "professional": theo, "status": "cancelled"}
+    ]
+    assert [a["status"] for a in result["others"][0]["appointments"]] == ["booked"], "A002 is someone else's: it was not reached"
+    assert '"status": "not done"' in result["calls"][4]["output"]
+
+
 def test_the_bridge_as_a_process_replays_and_refuses_what_is_not_recorded(bridge, tmp_path):
     """Recorded here with a scripted model, replayed by the process the suite starts: no model either way."""
     case = {"turns": [["what time do you open?"]], "model": "scripted", "cassettes": str(tmp_path)}

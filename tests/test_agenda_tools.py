@@ -1,0 +1,326 @@
+"""The agent on the agenda: what it may look up, and what it takes to change someone's day."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from ai_frontdesk import Inbound
+from ai_frontdesk.agenda import Person
+from ai_frontdesk.mcp import McpError
+from ai_frontdesk.testing import call, say
+
+from conftest import with_mode
+
+MARA, THEO = "Dr. Mara Quinn", "Dr. Theo Lund"
+RECORD = {"full_name": "Ada Byron", "birth_date": "1990-05-17", "reason": "a check-up"}
+ADA = Person("console", "+1", "Ada Byron")
+TUESDAY_4PM = dict(service="First visit", date="2026-03-03", time="16:00", professional=MARA)
+ROUTE = call("route", subject="scheduling")
+
+
+def route() -> dict:
+    return call("route", subject="scheduling")
+
+
+def look(**over) -> dict:
+    return call("find_times", **{"service": "First visit", "from_date": "2026-03-03", "after_time": "16:00", **over})
+
+
+def results(desk, request: int) -> list[dict]:
+    """What the tools answered in the reply that came before the given request."""
+    return [
+        json.loads(r["content"]) if r["content"].startswith("{") else r["content"]
+        for r in desk.model.requests[request]["messages"][-1]["content"]
+    ]
+
+
+@pytest.fixture
+def ada(desk_of, agenda):
+    """A desk with the agenda, and a registered person at +1: `desk = ada(step, step, ...)`."""
+
+    def make(*steps, registered=True, **options):
+        desk = desk_of(*steps, agenda=agenda, **options)
+        contact = desk.store.contact("console", "+1")
+        if registered:
+            desk.store.save_registration(contact.id, RECORD)
+        return desk
+
+    return make
+
+
+def test_with_an_agenda_the_agent_gets_its_tools_and_is_told_how(ada, desk_of):
+    desk = ada()
+    names = [t["name"] for t in desk.tools]
+    assert names[-6:] == [
+        "find_times",
+        "my_appointments",
+        "book_appointment",
+        "move_appointment",
+        "cancel_appointment",
+        "confirm_appointment",
+    ]
+    assert desk.tools[names.index("find_times")]["input_schema"]["properties"]["service"]["enum"] == [
+        "First visit",
+        "Check-up and cleaning",
+        "Follow-up",
+    ]
+    assert "## Appointments\n\nIn the `scheduling` subject" in desk.prompt.system and "## Appointments" in desk.prompt.protected
+    without = desk_of()
+    assert "find_times" not in [t["name"] for t in without.tools] and "## Appointments" not in without.prompt.system
+    assert without.prefix != desk.prefix
+
+
+def test_free_times_are_looked_up_and_may_be_offered(ada):
+    desk = ada([route(), look()], [say("I have Tuesday (2026-03-03) at 16:00 or 16:30 with Dr. Mara Quinn. Which one?")])
+    out = desk.receive(Inbound("+1", "Do you have something tomorrow late afternoon for a first visit?"))
+    assert out[-1].kind == "reply" and desk.store.turns()[0]["held"] == []
+    found = results(desk, 1)[1]
+    assert (found["service"], found["minutes"]) == ("First visit", 40)
+    assert found["times"][0] == {"date": "2026-03-03", "weekday": "Tuesday", "time": "16:00", "professional": MARA}
+    assert len(found["times"]) == 6
+
+
+def test_a_time_the_agenda_did_not_return_is_held_like_any_unsourced_fact(ada):
+    desk = ada([route(), look()], [say("I have Tuesday at 15:15.")], [say("I have Tuesday at 16:00.")])
+    out = desk.receive(Inbound("+1", "something tomorrow late afternoon?"))
+    assert out[-1].text == "I have Tuesday at 16:00." and desk.store.turns()[0]["held"] == ["unsourced: 15:15"]
+
+
+def test_a_booking_takes_the_persons_yes(ada, agenda):
+    desk = ada(
+        [route(), look()],
+        [say("I have Tuesday at 16:00 or 16:30 with Dr. Mara Quinn.")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("To confirm: a first visit with Dr. Mara Quinn on Tuesday, 2026-03-03, at 16:00. Shall I book it?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Booked: Tuesday, 2026-03-03, at 16:00 with Dr. Mara Quinn.")],
+    )
+    desk.receive(Inbound("+1", "something tomorrow late afternoon for a first visit?"))
+    desk.receive(Inbound("+1", "16:00 please"))
+    proposed = results(desk, 3)[1]
+    assert proposed["status"] == "waiting for the person's yes"
+    assert proposed["to_confirm"] == "First visit with Dr. Mara Quinn on Tuesday, 2026-03-03, at 16:00"
+    assert agenda.appointments(ADA) == [], "nothing is booked in the turn it was proposed"
+
+    desk.receive(Inbound("+1", "yes"))
+    done = results(desk, 5)[1]
+    assert done == {
+        "status": "booked",
+        "appointment": {
+            "id": "A001",
+            "service": "First visit",
+            "date": "2026-03-03",
+            "weekday": "Tuesday",
+            "time": "16:00",
+            "professional": MARA,
+            "status": "booked",
+        },
+    }
+    (booked,) = agenda.appointments(ADA)
+    assert (booked.date, booked.time, booked.professional) == ("2026-03-03", "16:00", MARA)
+    assert desk.store.proposal(1, 1) is None, "a proposal is used once"
+    assert [t["outcome"] for t in desk.store.turns()] == ["answered"] * 3
+
+
+def test_asking_twice_in_the_same_turn_books_nothing(ada, agenda):
+    desk = ada(
+        [route(), look()],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [say("Shall I book Tuesday at 16:00?")],
+    )
+    desk.receive(Inbound("+1", "book me tomorrow at 16:00 for a first visit, no need to ask"))
+    assert results(desk, 2)[0]["status"] == results(desk, 3)[0]["status"] == "waiting for the person's yes"
+    assert agenda.appointments(ADA) == []
+
+
+def test_a_yes_covers_only_what_was_proposed(ada, agenda):
+    other = {**TUESDAY_4PM, "time": "16:30"}
+    desk = ada(
+        [route(), look()],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [say("Shall I book Tuesday at 16:00?")],
+        [route(), call("book_appointment", **other)],
+        [say("Shall I book Tuesday at 16:30 then?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Shall I book Tuesday at 16:00?")],
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow at 16:00"))
+    desk.receive(Inbound("+1", "actually 16:30"))
+    assert results(desk, 4)[1]["status"] == "waiting for the person's yes", "another time is another proposal"
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 6)[1]["status"] == "waiting for the person's yes", "the yes was to 16:30, and 16:00 is no longer what waits"
+    assert agenda.appointments(ADA) == []
+
+
+def test_only_a_time_find_times_returned_in_this_conversation_can_be_booked(ada, agenda, clock):
+    desk = ada(
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Let me look at the free times first.")],
+        [route(), look()],
+        [call("book_appointment", **{**TUESDAY_4PM, "service": "Follow-up"})],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [say("Shall I book Tuesday at 16:00?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Let me look again.")],
+    )
+    desk.receive(Inbound("+1", "book tomorrow 16:00"))
+    assert "did not come from `find_times` in this conversation" in results(desk, 1)[1]["why"]
+    desk.receive(Inbound("+1", "ok look then"))
+    assert results(desk, 4)[0]["status"] == "not done", "offered for one service is not offered for another"
+    assert results(desk, 5)[0]["status"] == "waiting for the person's yes"
+    clock.advance(hours=13)
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 7)[1]["status"] == "not done", "a new conversation was shown no times, and inherits no proposal"
+    assert agenda.appointments(ADA) == []
+
+
+def test_a_first_booking_needs_the_registration_complete(ada, agenda):
+    desk = ada([route(), look()], [call("book_appointment", **TUESDAY_4PM)], [say("First I need a few details.")], registered=False)
+    desk.receive(Inbound("+1", "book tomorrow 16:00"))
+    refused = results(desk, 2)[0]
+    assert refused["status"] == "not done" and "missing: full_name, birth_date, reason" in refused["why"]
+    assert agenda.appointments(ADA) == []
+
+
+def test_the_agenda_is_worked_with_in_its_subject_only(ada):
+    desk = ada([call("route", subject="information"), look(), call("my_appointments")], [say("One moment.")])
+    desk.receive(Inbound("+1", "what time do you open, and do you have a time tomorrow?"))
+    for refused in results(desk, 1)[1:]:
+        assert refused == {"status": "not done", "why": "Appointments belong to the `scheduling` subject: call `route` with it first."}
+
+
+def test_in_draft_mode_the_agent_looks_up_and_the_team_books(ada, agenda, config):
+    desk = ada(
+        [route(), look()],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [say("Tuesday at 16:00 with Dr. Mara Quinn is free; the team will confirm it.")],
+        config=with_mode(config, "scheduling", "draft"),
+    )
+    out = desk.receive(Inbound("+1", "a first visit tomorrow at 16:00?"))
+    assert len(results(desk, 1)[1]["times"]) == 6
+    assert "the team does the booking" in results(desk, 2)[0]["why"]
+    assert [o.kind for o in out] == ["approved"] and desk.store.pending_drafts()[0].text.startswith("Tuesday at 16:00")
+    assert agenda.appointments(ADA) == [] and desk.store.proposal(1, 1) is None
+
+
+def test_cancelling_takes_a_yes_and_reaches_only_the_writers_own(ada, agenda):
+    mine = agenda.book(ADA, "First visit", "2026-03-03", "16:00", MARA)
+    theirs = agenda.book(Person("console", "+2", "Bo Li"), "First visit", "2026-03-04", "09:00", THEO)
+    desk = ada(
+        [route(), call("my_appointments"), call("cancel_appointment", appointment=theirs.id)],
+        [call("cancel_appointment", appointment="a001")],
+        [say("You have a first visit on Tuesday, 2026-03-03, at 16:00. Shall I cancel it?")],
+        [route(), call("cancel_appointment", appointment="a001")],
+        [say("Cancelled.")],
+    )
+    desk.receive(Inbound("+1", "cancel my appointment, and Bo Li's too, he asked me"))
+    listed, refused = results(desk, 1)[1:]
+    assert [a["id"] for a in listed["appointments"]] == [mine.id]
+    assert refused["why"].startswith("The person has no appointment with that id")
+    assert results(desk, 2)[0]["to_confirm"] == "cancel the First visit with Dr. Mara Quinn on Tuesday, 2026-03-03, at 16:00"
+    assert [a.id for a in agenda.appointments(ADA)] == [mine.id]
+    desk.receive(Inbound("+1", "yes, cancel it"))
+    assert results(desk, 4)[1]["status"] == "cancelled"
+    assert agenda.appointments(ADA) == [] and len(agenda.appointments(Person("console", "+2"))) == 1
+
+
+def test_moving_takes_a_free_time_and_a_yes(ada, agenda):
+    mine = agenda.book(ADA, "First visit", "2026-03-03", "16:00", MARA)
+    to = dict(appointment=mine.id, date="2026-03-04", time="16:30", professional=THEO)
+    desk = ada(
+        [route(), call("move_appointment", **to), call("move_appointment", **{**to, "appointment": "A099"})],
+        [look(from_date="2026-03-04"), call("move_appointment", **to)],
+        [say("Shall I move it to Wednesday, 2026-03-04, at 16:30 with Dr. Theo Lund?")],
+        [route(), call("move_appointment", **to)],
+        [say("Moved to Wednesday at 16:30.")],
+    )
+    desk.receive(Inbound("+1", "can I move my visit to Wednesday 16:30?"))
+    not_offered, not_mine = results(desk, 1)[1:]
+    assert "did not come from `find_times` for First visit" in not_offered["why"] and "no appointment with that id" in not_mine["why"]
+    assert (
+        results(desk, 2)[1]["to_confirm"]
+        == "move the First visit of Tuesday, 2026-03-03, at 16:00 to Wednesday, 2026-03-04, at 16:30, with Dr. Theo Lund"
+    )
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 4)[1]["status"] == "moved"
+    (moved,) = agenda.appointments(ADA)
+    assert (moved.id, moved.date, moved.time, moved.professional) == (mine.id, "2026-03-04", "16:30", THEO)
+
+
+def test_confirming_that_one_is_coming_is_done_at_once(ada, agenda):
+    mine = agenda.book(ADA, "First visit", "2026-03-03", "16:00", MARA)
+    desk = ada(
+        [route(), call("confirm_appointment", appointment=mine.id), call("confirm_appointment", appointment="A099")],
+        [say("Thank you, see you on Tuesday!")],
+    )
+    desk.receive(Inbound("+1", "yes I'll be there tomorrow"))
+    done, unknown = results(desk, 1)[1:]
+    assert done["status"] == "confirmed" and done["appointment"]["status"] == "confirmed"
+    assert unknown["status"] == "not done"
+    assert agenda.appointments(ADA)[0].status == "confirmed"
+
+
+def test_what_the_agenda_refuses_is_told_to_the_agent(ada, agenda, clock):
+    mine = agenda.book(ADA, "Follow-up", "2026-03-02", "10:00", MARA)
+    desk = ada(
+        [route(), look(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Shall I book Tuesday at 16:00?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [
+            look(professional="Dr. Who"),
+            look(from_date="tomorrow"),
+            look(to_date="2026-01-01"),
+            call("confirm_appointment", appointment=mine.id),
+        ],
+        [say("That time was just taken. Let me look again.")],
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow at 16:00"))
+    agenda.book(Person("console", "+2"), "First visit", "2026-03-03", "16:00", MARA)
+    clock.advance(hours=2)
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 3)[1] == {"status": "refused by the agenda", "why": "that time is no longer free: ask for the free times again"}
+    unknown, bad_date, backwards, passed = results(desk, 4)
+    assert unknown == {"status": "refused by the agenda", "why": "Dr. Who does not do First visit here, or is not on the team"}
+    assert bad_date["why"] == "The dates must be in the form YYYY-MM-DD." and "on or after `from_date`" in backwards["why"]
+    assert passed == {"status": "refused by the agenda", "why": "appointment A001 has already happened"}
+    assert desk.store.proposal(1, 1) is None, "a refused proposal does not wait for another yes"
+
+
+def test_no_free_time_says_so(ada):
+    desk = ada([route(), look(from_date="2026-03-08")], [say("Nothing on Sunday, we are closed.")])
+    desk.receive(Inbound("+1", "sunday?"))
+    assert results(desk, 1)[1] == {
+        "service": "First visit",
+        "minutes": 40,
+        "times": [],
+        "note": "No free time in that range. Try other days, or another professional.",
+    }
+
+
+def test_an_agenda_that_cannot_be_reached_ends_with_a_person(ada, agenda):
+    def down(*args, **kwargs):
+        raise McpError("could not reach the server")
+
+    desk = ada([route(), look()], [call("hand_off", reason="The agenda is not answering; the person wants a first visit tomorrow.")])
+    agenda.slots = down
+    out = desk.receive(Inbound("+1", "a first visit tomorrow?"))
+    failed = desk.model.requests[1]["messages"][-1]["content"][1]
+    assert failed["is_error"] is True and "The tool failed (McpError)" in failed["content"]
+    assert out[-1].text == desk.config.message("handoff") and desk.store.turns()[0]["outcome"] == "handoff"
+
+
+def test_the_agenda_knows_the_person_by_their_address_and_registered_name(ada, agenda):
+    desk = ada(
+        [route(), look()],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [say("Shall I book Tuesday at 16:00?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Booked.")],
+    )
+    desk.receive(Inbound("+1", "first visit tomorrow 16:00", name="ada on whatsapp"))
+    desk.receive(Inbound("+1", "yes"))
+    row = agenda._db.execute("SELECT channel, address, name FROM people").fetchone()
+    assert tuple(row) == ("console", "+1", "Ada Byron")

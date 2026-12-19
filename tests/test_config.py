@@ -50,7 +50,6 @@ def test_the_example_clinic_loads():
     config = load_config(CLINIC)
     assert config.business.name == "Harbor Dental" and config.business.zone.key == "America/New_York"
     assert [s.name for s in config.subjects.values() if s.mode == "person"] == [
-        "scheduling",
         "emergency",
         "clinical",
         "prices",
@@ -65,6 +64,9 @@ def test_the_example_clinic_loads():
     ]
     assert config.knowledge == CLINIC / "recall.toml" and config.store == CLINIC / ".frontdesk" / "frontdesk.db"
     assert config.message("disclosure")
+    assert (
+        config.agenda.command == ("{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml") and config.agenda.subject == "scheduling"
+    )
 
 
 def test_the_least_a_deployment_must_say(tmp_path):
@@ -167,6 +169,26 @@ def test_paths_are_read_from_the_configuration_folder(tmp_path):
     assert config.store == tmp_path / "data" / "desk.db" and config.knowledge == tmp_path / "kb" / "recall.toml" and config.passages == 2
     refuses(r"\[store\]: unknown key 'file'", store={"file": "x"})
     refuses(r"`passages` must be a number, 1 or more", knowledge={"passages": 0})
+
+
+def test_the_agenda_is_a_command_or_a_url():
+    at_url = parse_config(
+        parsed(agenda={"url": "https://agenda.example.com/mcp", "token_env": "AGENDA_TOKEN", "subject": "information", "timeout": 5}), "."
+    )
+    assert (at_url.agenda.url, at_url.agenda.token_env, at_url.agenda.subject, at_url.agenda.timeout, at_url.agenda.command) == (
+        "https://agenda.example.com/mcp",
+        "AGENDA_TOKEN",
+        "information",
+        5.0,
+        (),
+    )
+    assert parse_config(parsed(), ".").agenda is None
+    refuses(r"give `command` or `url`, one of them", agenda={})
+    refuses(r"give `command` or `url`, one of them", agenda={"command": ["x"], "url": "https://x.example"})
+    refuses(r"`command` must be a list", agenda={"command": "agenda-server"})
+    refuses(r"`url` must be the http\(s\) address", agenda={"url": "agenda.example.com"})
+    refuses(r"`subject` names 'scheduling', and \[subjects\] has none", agenda={"command": ["x"]})
+    refuses(r"\[agenda\]: unknown key 'cmd'; did you mean 'command'", agenda={"cmd": ["x"]})
 
 
 def test_where_the_configuration_is_looked_for(tmp_path, monkeypatch):

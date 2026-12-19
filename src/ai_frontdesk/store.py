@@ -97,6 +97,24 @@ CREATE TABLE IF NOT EXISTS turns (
   tools TEXT NOT NULL DEFAULT '[]',
   held TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS offers (
+  conversation_id INTEGER NOT NULL,
+  service TEXT NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  professional TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, service, date, time, professional)
+);
+CREATE TABLE IF NOT EXISTS proposals (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  conversation_id INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  args TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  closed_at TEXT
+);
 """
 
 
@@ -392,6 +410,63 @@ class Store:
             rows = self._run("SELECT id, text FROM notes WHERE contact_id = ? AND told_at IS NULL ORDER BY id", contact_id).fetchall()
             self._run("UPDATE notes SET told_at = ? WHERE contact_id = ? AND told_at IS NULL", self._now(), contact_id)
             return [r["text"] for r in rows]
+
+    # --- the agenda: the times the person was shown, and what waits for their yes
+
+    def offer(self, conversation_id: int, service: str, times: list[tuple[str, str, str]]) -> None:
+        """Remember the free times a conversation was shown, as (date, time, professional): only these can be booked in it."""
+        for day, at, professional in times:
+            self._run(
+                "INSERT OR IGNORE INTO offers (conversation_id, service, date, time, professional) VALUES (?, ?, ?, ?, ?)",
+                conversation_id,
+                service,
+                day,
+                at,
+                professional,
+            )
+
+    def offered(self, conversation_id: int, service: str, day: str, at: str, professional: str) -> bool:
+        row = self._one(
+            "SELECT 1 FROM offers WHERE conversation_id = ? AND service = ? AND date = ? AND time = ? AND professional = ?",
+            conversation_id,
+            service,
+            day,
+            at,
+            professional,
+        )
+        return row is not None
+
+    def propose(self, contact_id: int, conversation_id: int, action: str, args: dict) -> None:
+        """Record what the person is about to be asked to confirm. One at a time: a new proposal replaces the last."""
+        with self._lock:
+            now = self._now()
+            self._run("UPDATE proposals SET closed_at = ? WHERE contact_id = ? AND closed_at IS NULL", now, contact_id)
+            self._run(
+                "INSERT INTO proposals (contact_id, conversation_id, action, args, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                contact_id,
+                conversation_id,
+                action,
+                json.dumps(args, sort_keys=True, ensure_ascii=False),
+                # what was on the channel when it was proposed: the yes has to come after this
+                self.last_message(contact_id),
+                now,
+            )
+
+    def proposal(self, contact_id: int, conversation_id: int) -> dict | None:
+        """The proposal still waiting for this person's answer in this conversation."""
+        row = self._one(
+            "SELECT * FROM proposals WHERE contact_id = ? AND conversation_id = ? AND closed_at IS NULL ORDER BY id DESC LIMIT 1",
+            contact_id,
+            conversation_id,
+        )
+        return (
+            None
+            if row is None
+            else {"id": row["id"], "action": row["action"], "args": json.loads(row["args"]), "message_id": row["message_id"]}
+        )
+
+    def close_proposal(self, proposal_id: int) -> None:
+        self._run("UPDATE proposals SET closed_at = ? WHERE id = ?", self._now(), proposal_id)
 
     # --- what a turn cost
 

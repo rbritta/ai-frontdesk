@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from . import guards
+from .agenda import Agenda
 from .config import Config, Subject
 from .knowledge import Knowledge
 from .model import Model, ModelError
@@ -86,6 +87,7 @@ class Frontdesk:
         *,
         store: Store | None = None,
         knowledge: Knowledge | None = None,
+        agenda: Agenda | None = None,
         operator: Operator | None = None,
         clock: Callable[[], datetime] = utcnow,
     ):
@@ -95,8 +97,8 @@ class Frontdesk:
         self._own_store = store is None
         self.store = store or Store(config.store, clock)
         self.operator = operator or Recorder()
-        self.toolbox = ToolBox(config, self.store, knowledge)
-        self.prompt = build(config)
+        self.toolbox = ToolBox(config, self.store, knowledge, agenda)
+        self.prompt = build(config, appointments=self.toolbox.agenda_subject if agenda is not None else None)
         self.tools = self.toolbox.definitions()
         self.prefix = prefix_hash(config, self.prompt, self.tools)
         self._locks: dict[tuple[str, str], threading.Lock] = {}
@@ -197,7 +199,7 @@ class _TurnRun:
         if not fresh:
             return []
         self.text = "\n".join(fresh)
-        self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date())
+        self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date(), before=self.before)
 
         handoff = self.store.handoff(self.contact.id)
         if handoff:
@@ -240,6 +242,7 @@ class _TurnRun:
         else:
             self.conversation = self.store.start_conversation(self.contact.id, self.desk.prefix)
             told = context(self.config, now, contact=self.contact, notes=notes, previous=self.previous())
+        self.turn.conversation = self.conversation.id
         self.append(user(self.text), system(told))
 
     def previous(self) -> str:

@@ -1,0 +1,240 @@
+"""The MCP client, against the reference agenda as a child process and against a stub on 127.0.0.1."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from ai_frontdesk import AgendaError, McpAgenda, open_agenda
+from ai_frontdesk.agenda import Person
+from ai_frontdesk.config import AgendaConfig
+from ai_frontdesk.mcp import HttpTransport, McpClient, McpError, StdioTransport, _events
+
+from conftest import CLINIC
+
+PYTHON = sys.executable
+ADA = Person("whatsapp", "+1", "Ada Byron")
+
+
+def served(tmp_path) -> list[str]:
+    return [PYTHON, "-m", "ai_frontdesk.agenda_server", str(CLINIC / "agenda.toml"), str(tmp_path / "agenda.db")]
+
+
+def test_the_agenda_over_a_child_process(tmp_path):
+    """The whole path a deployment uses: the client, the protocol, the reference server, its SQLite file."""
+    agenda = McpAgenda(McpClient.stdio(served(tmp_path)))
+    try:
+        assert agenda.client.server["name"] == "ai-frontdesk-agenda"
+        assert [s.name for s in agenda.services()] == ["First visit", "Check-up and cleaning", "Follow-up"]
+        with pytest.raises(AgendaError, match="that time has passed"):
+            agenda.book(ADA, "First visit", "2020-01-01", "09:00", "Dr. Mara Quinn")
+        with pytest.raises(AgendaError, match="no service called 'Whitening'"):
+            agenda.slots("Whitening", "2020-01-01", "2020-01-02")
+        assert agenda.slots("First visit", "2020-01-01", "2020-01-02", after="13:00") == []
+        assert agenda.appointments(ADA) == []
+        with pytest.raises(AgendaError, match="this person has no appointment A001"):
+            agenda.cancel(ADA, "A001")
+        for refused in (lambda: agenda.confirm(ADA, "A001"), lambda: agenda.move(ADA, "A001", "2030-01-01", "09:00", "Dr. Mara Quinn")):
+            with pytest.raises(AgendaError):
+                refused()
+    finally:
+        agenda.close()
+    assert (tmp_path / "agenda.db").is_file()
+
+
+def test_a_configured_agenda_is_opened_with_this_python(tmp_path):
+    config = AgendaConfig(command=("{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml", str(tmp_path / "agenda.db")))
+    agenda = open_agenda(config, CLINIC)
+    try:
+        assert len(agenda.services()) == 3
+    finally:
+        agenda.close()
+
+
+def test_a_server_that_cannot_start_or_dies_or_is_silent(tmp_path):
+    with pytest.raises(McpError, match="could not start the server"):
+        McpClient.stdio(["no-such-program-anywhere"])
+    with pytest.raises(McpError, match="stopped before answering initialize"):
+        McpClient.stdio([PYTHON, "-c", "print('hello')"])
+    with pytest.raises(McpError, match="did not answer initialize in 0.5 s"):
+        McpClient.stdio([PYTHON, "-c", "import time; time.sleep(30)"], timeout=0.5)
+
+
+def test_what_is_not_the_answer_is_skipped(tmp_path):
+    """A server may log to stdout by mistake, send notifications, or ask something itself before it answers."""
+    script = (
+        "import sys, json\n"
+        "for line in sys.stdin:\n"
+        "    m = json.loads(line)\n"
+        "    if 'id' not in m: continue\n"
+        "    print('starting up...'); print(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/message'}))\n"
+        "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'method': 'roots/list'}))\n"
+        "    r = {'tools': [{'name': 'echo'}]} if m['method'] == 'tools/list' else {'content': [{'type': 'text', 'text': 'plain words'}]} if m['method'] == 'tools/call' else {}\n"
+        "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)\n"
+    )
+    client = McpClient.stdio([PYTHON, "-c", script])
+    try:
+        assert client.server == {} and client.tools() == [{"name": "echo"}]
+        result = client.call("echo")
+        assert (result.data, result.text, result.is_error) == (None, "plain words", False), "text that is not JSON stays text"
+        with pytest.raises(AgendaError, match="does not offer list_services, find_slots"):
+            McpAgenda(client)
+    finally:
+        client.close()
+
+
+def test_a_server_gone_after_starting(tmp_path):
+    client = McpClient.stdio(served(tmp_path))
+    client.transport._process.kill()
+    client.transport._process.wait()
+    with pytest.raises(McpError, match="the server is gone|stopped before answering"):
+        client.tools()
+    client.close()
+
+
+# --- over HTTP
+
+
+class Stub:
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.mode = "json"
+        self.status = 200
+
+
+@pytest.fixture
+def http():
+    stub = Stub()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            message = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            stub.requests.append({"message": message, "headers": {k.lower(): v for k, v in self.headers.items()}})
+            if stub.status != 200:
+                self.send_response(stub.status)
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return
+            if "id" not in message:
+                self.send_response(202)
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return
+            results = {
+                "initialize": {"protocolVersion": "2025-06-18", "serverInfo": {"name": "stub"}, "capabilities": {}},
+                "tools/list": {"tools": [{"name": "list_services"}]},
+                "tools/call": {
+                    "content": [{"type": "text", "text": '{"services": [{"name": "Cut", "minutes": 30}]}'}],
+                    "isError": message.get("params", {}).get("name") == "fail",
+                },
+            }
+            answer = {"jsonrpc": "2.0", "id": message["id"]}
+            if message["method"] in results:
+                answer["result"] = results[message["method"]]
+            else:
+                answer["error"] = {"code": -32601, "message": "method not found"}
+            if stub.mode == "sse":
+                other = json.dumps({"jsonrpc": "2.0", "method": "notifications/progress"})
+                data = f"event: message\ndata: {other}\n\nevent: message\ndata: {json.dumps(answer)}\n\n".encode()
+                kind = "text/event-stream"
+            elif stub.mode == "wrong":
+                data, kind = json.dumps({"jsonrpc": "2.0", "id": 999, "result": {}}).encode(), "application/json"
+            else:
+                data, kind = json.dumps(answer).encode(), "application/json"
+            self.send_response(200)
+            self.send_header("content-type", kind)
+            self.send_header("content-length", str(len(data)))
+            self.send_header("mcp-session-id", "session-7")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    stub.url = f"http://127.0.0.1:{server.server_address[1]}/mcp"
+    yield stub
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.mark.parametrize("mode", ["json", "sse"])
+def test_a_server_at_a_url_answering_json_or_an_event_stream(http, mode):
+    http.mode = mode
+    client = McpClient.http(http.url, headers={"Authorization": "Bearer t0ken"})
+    assert client.server == {"name": "stub"}
+    result = client.call("list_services")
+    assert result.data == {"services": [{"name": "Cut", "minutes": 30}]} and result.is_error is False
+    assert client.call("fail").is_error is True
+    with pytest.raises(McpError, match=r"resources/list: method not found \(-32601\)"):
+        client._request("resources/list")
+    client.close()
+
+    first, notified, called = http.requests[0], http.requests[1], http.requests[2]
+    assert first["message"]["method"] == "initialize" and first["message"]["params"]["clientInfo"]["name"] == "ai-frontdesk"
+    assert first["headers"]["authorization"] == "Bearer t0ken" and "text/event-stream" in first["headers"]["accept"]
+    assert "mcp-session-id" not in first["headers"]
+    assert notified["message"] == {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    assert (called["headers"]["mcp-session-id"], called["headers"]["mcp-protocol-version"]) == ("session-7", "2025-06-18")
+    assert called["message"]["params"] == {"name": "list_services", "arguments": {}}
+
+
+def test_http_failures_are_mcp_errors(http, monkeypatch):
+    http.mode = "wrong"
+    with pytest.raises(McpError, match="was not the one asked for"):
+        McpClient.http(http.url)
+    http.mode, http.status = "json", 503
+    with pytest.raises(McpError, match="answered initialize with HTTP 503"):
+        McpClient.http(http.url)
+    with pytest.raises(McpError, match="could not reach the server at http://127.0.0.1:9/mcp"):
+        McpClient.http("http://127.0.0.1:9/mcp", timeout=2)
+
+
+def test_a_configured_agenda_at_a_url_sends_the_token(http, monkeypatch):
+    monkeypatch.setenv("AGENDA_TOKEN", "s3cret")
+    with pytest.raises(AgendaError, match="does not offer find_slots"):
+        open_agenda(AgendaConfig(url=http.url, token_env="AGENDA_TOKEN"), ".")
+    assert http.requests[0]["headers"]["authorization"] == "Bearer s3cret"
+    monkeypatch.delenv("AGENDA_TOKEN")
+    with pytest.raises(AgendaError):
+        open_agenda(AgendaConfig(url=http.url, token_env="AGENDA_TOKEN"), ".")
+    assert "authorization" not in http.requests[-3]["headers"]
+
+
+def test_an_agenda_that_answers_nonsense_is_refused(http):
+    client = McpClient.http(http.url)
+    agenda = McpAgenda.__new__(McpAgenda)
+    agenda.client = client
+    http.mode = "json"
+    assert [s.name for s in agenda.services()] == ["Cut"]
+
+    class Odd:
+        def call(self, name, arguments):
+            from ai_frontdesk.mcp import ToolResult
+
+            return ToolResult(data=[1, 2], text="[1, 2]") if name == "list_services" else ToolResult(data=None, text="", is_error=True)
+
+    agenda.client = Odd()
+    with pytest.raises(AgendaError, match="answered list_services with something that is not an object"):
+        agenda.services()
+    with pytest.raises(AgendaError, match="refused, and did not say why"):
+        agenda.appointments(ADA)
+
+
+def test_event_streams_are_read_event_by_event():
+    assert _events('event: message\ndata: {"a":\ndata: 1}\n\n: comment\n\ndata: second') == ['{"a":\n1}', "second"]
+    assert _events("") == []
+
+
+def test_transports_close_quietly(tmp_path):
+    transport = StdioTransport(served(tmp_path))
+    transport.close()
+    transport.close()
+    HttpTransport("http://127.0.0.1:9").close()

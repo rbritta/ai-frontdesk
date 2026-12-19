@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from ai_frontdesk import Frontdesk, Recorder, Store, load_config
+from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
 from ai_frontdesk.knowledge import Passage
 from ai_frontdesk.testing import ScriptedModel, call
 
@@ -66,12 +67,20 @@ def config():
 
 
 @pytest.fixture
+def agenda(clock):
+    """The example clinic's agenda, empty, in memory, on the tests' clock: it is Monday, 09:00 there."""
+    reference = ReferenceAgenda(load_settings(CLINIC / "agenda.toml"), ":memory:", clock)
+    yield reference
+    reference.close()
+
+
+@pytest.fixture
 def desk_of(config, clock):
     """A front desk whose model follows the given script: `desk_of(step, step, ..., knowledge=Shelf(...))`."""
     stores = []
     default = config
 
-    def make(*steps, knowledge=None, config=None, store=None, **model_options) -> Frontdesk:
+    def make(*steps, knowledge=None, config=None, store=None, agenda=None, **model_options) -> Frontdesk:
         store = store or Store(":memory:", clock)
         stores.append(store)
         desk = Frontdesk(
@@ -79,6 +88,7 @@ def desk_of(config, clock):
             ScriptedModel(*steps, **model_options),
             store=store,
             knowledge=knowledge if knowledge is not None else Shelf(HOURS),
+            agenda=agenda,
             operator=Recorder(),
             clock=clock,
         )

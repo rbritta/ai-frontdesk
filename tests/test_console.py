@@ -159,3 +159,47 @@ def test_chat_runs_the_console_over_the_deployment(tmp_path, monkeypatch, capsys
     assert "desk: We open at 8:00 on weekdays." in out
     assert made[0].name == "claude-opus-5-5"
     assert (clinic / ".frontdesk" / "frontdesk.db").is_file() and (clinic / ".recall").is_dir()
+
+
+def test_check_shows_the_appointments_part_when_an_agenda_is_configured(capsys):
+    assert main(["check", "--config", str(CLINIC)]) == 0
+    out = capsys.readouterr().out
+    assert "## Appointments\n\nIn the `scheduling` subject" in out and "scheduling: autonomous" in out
+
+
+def test_chat_opens_the_configured_agenda(tmp_path, monkeypatch, capsys):
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    monkeypatch.setattr(
+        "ai_frontdesk.model.AnthropicModel",
+        lambda config: ScriptedModel(
+            [call("route", subject="scheduling"), call("find_times", service="Follow-up", from_date="2099-01-01")],
+            [say("Nothing that far ahead.")],
+        ),
+    )
+    typed_lines = iter(["a follow-up in 2099?", "/quit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed_lines))
+    assert main(["chat", "--config", str(clinic), "--as", "+1"]) == 0
+    assert "desk: Nothing that far ahead." in capsys.readouterr().out
+    assert (clinic / ".frontdesk" / "agenda.db").is_file(), "the reference agenda ran from the deployment's folder"
+
+
+def test_an_agenda_that_does_not_start_is_one_line_and_exit_1(tmp_path, monkeypatch, capsys):
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    text = (clinic / "frontdesk.toml").read_text(encoding="utf-8")
+    (clinic / "frontdesk.toml").write_text(
+        text.replace('"ai_frontdesk.agenda_server", "agenda.toml"', '"ai_frontdesk.agenda_server"'), "utf-8"
+    )
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
+    assert main(["chat", "--config", str(clinic)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("ai-frontdesk: the agenda: ") and len(err.strip().splitlines()) == 1
+
+
+def test_the_agenda_server_command_serves_the_reference_agenda(monkeypatch):
+    asked = []
+    monkeypatch.setattr("ai_frontdesk.agenda_server.main", lambda argv: asked.append(argv) or 0)
+    assert main(["agenda-server", "--config", "agenda.toml"]) == 0
+    assert main(["agenda-server", "--config", "agenda.toml", "--database", "x.db"]) == 0
+    assert asked == [["agenda.toml"], ["agenda.toml", "x.db"]]

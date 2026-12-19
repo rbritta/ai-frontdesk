@@ -18,6 +18,14 @@ effort = "medium"
 [knowledge]
 config = "recall.toml"
 
+# The agenda, over MCP. Here it is the reference agenda, started as a child process ({python} is the Python
+# that runs the front desk). A real deployment points this at its scheduling system instead:
+#   url = "https://agenda.example.com/mcp"
+#   token_env = "AGENDA_TOKEN"
+[agenda]
+command = ["{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml"]
+subject = "scheduling"
+
 # What a new person is asked. The agent collects it in conversation; the code checks each value.
 [[registration]]
 name = "full_name"
@@ -40,6 +48,8 @@ label = "What brings them in"
 
 # The subjects, and how far the agent goes in each: autonomous (it answers), draft (it writes, the team
 # sends) or person (it only calls someone). Start a subject at draft; move it up when the numbers say so.
+# In `scheduling`, draft means the agent looks up free times and the team books; person means the agent
+# does not touch the agenda at all.
 
 [subjects.information]
 mode = "autonomous"
@@ -50,9 +60,9 @@ mode = "autonomous"
 about = "Someone new who wants to be seen, or someone updating their details."
 
 [subjects.scheduling]
-mode = "person"
+mode = "autonomous"
 reply = "scheduling"
-about = "Booking, moving or cancelling an appointment, or asking when one is."
+about = "Booking, moving, cancelling or confirming an appointment, or asking when one is."
 
 [subjects.emergency]
 mode = "person"
@@ -85,7 +95,7 @@ about = "A greeting, a thank-you, and anything that fits no subject above. If it
 
 # Said by the system, word for word, never written by the model.
 [messages]
-disclosure = "Hi! You've reached Harbor Dental. I'm the clinic's virtual assistant: I can help with information and with your registration, and I bring in someone from the team for everything else."
+disclosure = "Hi! You've reached Harbor Dental. I'm the clinic's virtual assistant: I can help with information, your registration and your appointments, and I bring in someone from the team for everything else."
 handoff = "I'm passing this to someone from the team. They'll reply right here."
 trouble = "Sorry, I couldn't finish that on my side. Someone from the team will pick it up and reply right here."
 scheduling = "Appointments are handled by our team. I've let them know, and they'll reply right here with the available times."

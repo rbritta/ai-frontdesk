@@ -1,8 +1,8 @@
 # ai-frontdesk
 
-The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
+The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the handoff to the team and the guards work and are tested. The [evals](evals) have 22 cases and checked graders, and no recorded answers yet, so there are no numbers here. The agenda, messages the desk starts, documents, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
+**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the handoff to the team and the guards work and are tested. The [evals](evals) have 30 cases and checked graders, and no recorded answers yet, so there are no numbers here. Messages the desk starts, documents, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
 
 ## Try it
 
@@ -14,7 +14,7 @@ ai-frontdesk check --config examples/clinic     # what the agent is told, and th
 ai-frontdesk chat  --config examples/clinic     # talk to it; "/team" shows the team's side
 ```
 
-`check` reads the configuration and calls nothing. `chat` calls Claude through the Anthropic SDK, with the credentials the SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). The example is Harbor Dental, a made-up clinic.
+`check` reads the configuration and calls nothing. `chat` calls Claude through the Anthropic SDK, with the credentials the SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
 
 ## A deployment is one file
 
@@ -50,6 +50,19 @@ The third mode is `draft`: the agent writes the reply and someone from the team 
 
 What the agent may state about the business comes from a folder of documents, searched by [ai-recall](https://github.com/rbritta/ai-recall) in the same process ([`examples/clinic/knowledge`](examples/clinic/knowledge)). A key the configuration does not know is refused with the closest one it does, so a typo cannot turn a subject a person must handle into one the agent answers.
 
+## The agenda
+
+The front desk keeps no agenda: it talks to the business's own over [MCP](https://modelcontextprotocol.io), through seven tools any scheduling system can serve ([the contract](docs/AGENDA.md)).
+
+```toml
+[agenda]
+url = "https://agenda.example.com/mcp"     # or: command = [...], a server started as a child process
+token_env = "AGENDA_TOKEN"
+subject = "scheduling"
+```
+
+The mode of that subject says how far the agent goes: in `autonomous` it books, in `draft` it looks up the free times and the team books, in `person` it does not touch the agenda. The repository has a reference server over SQLite (`ai-frontdesk agenda-server`), which is what the example and the tests use.
+
 ## What code decides
 
 The prompt asks for the right behavior. These do not depend on it:
@@ -60,6 +73,7 @@ The prompt asks for the right behavior. These do not depend on it:
 4. **No tool takes "whose record".** Every call runs for whoever wrote the message, and that comes from the channel. There is no parameter to name someone else in.
 5. **A reply states only sourced facts.** Every price, time, date, percentage and phone number in a reply must appear in something the conversation holds: a search result, a tool result, the business's own description, an approved message, what the person wrote. A reply that repeats a run of the instructions is held too. A held reply is not sent; the agent is told why and writes once more, and a second failure goes to a person.
 6. **The mode decides send or draft.**
+7. **The agenda changes only after the person was asked.** The first call to book, move or cancel records what is proposed; the same call is carried out only in a later turn, after the person has written again. A time can be booked only if the agenda returned it in this conversation, a first booking needs the registration complete, and a person reaches only their own appointments.
 
 Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error, a declined request, a reply cut short or a turn past its limit of model calls all end the same way: the fixed message, and a person.
 
@@ -109,6 +123,8 @@ The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Req
 - Not released, and not yet measured against a model: the tests script the model, so they prove what the harness does with a reply, not what a model replies. The eval cases are written; their answers are not recorded.
 - The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3.
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
+- That the person was asked before a booking is enforced; that their next message was a yes is the model's reading. A "no, the other one" followed by the same call would book.
+- The agenda contract has no notion of two people writing from one address, and the reference server is an example, not scheduling software.
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.

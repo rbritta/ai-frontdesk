@@ -19,10 +19,17 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument("--name", help="the name the channel would show for them")
     check = commands.add_parser("check", help="read the configuration and say what the agent would be told")
     check.add_argument("--config")
+    served = commands.add_parser("agenda-server", help="serve the reference agenda over MCP, on stdin and stdout")
+    served.add_argument("--config", required=True, help="the agenda's settings (agenda.toml)")
+    served.add_argument("--database", help="the SQLite file (default: the one the settings name)")
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
+    if args.command == "agenda-server":
+        from . import agenda_server
+
+        return agenda_server.main([args.config, *([args.database] if args.database else [])])
     try:
         config = load_config(args.config)
     except ConfigError as e:
@@ -37,7 +44,7 @@ def show(config) -> int:
     """What the model is sent before any conversation: the way to read a configuration as the agent will."""
     from .prompt import build
 
-    print(build(config).system)
+    print(build(config, appointments=config.agenda.subject if config.agenda else None).system)
     print()
     for subject in config.subjects.values():
         print(f"{subject.name}: {subject.mode}" + (f", signals: {', '.join(subject.signals)}" if subject.signals else ""))
@@ -45,18 +52,27 @@ def show(config) -> int:
 
 
 def talk(config, address: str, name: str | None) -> int:
+    from .agenda import AgendaError, open_agenda
     from .agent import Frontdesk
     from .console import Console
+    from .mcp import McpError
     from .knowledge import RecallKnowledge
     from .model import AnthropicModel
 
     knowledge = RecallKnowledge(config.knowledge) if config.knowledge else None
+    agenda = None
     try:
-        with Frontdesk(config, AnthropicModel(config.model), knowledge=knowledge) as desk:
+        agenda = open_agenda(config.agenda, config.root) if config.agenda else None
+        with Frontdesk(config, AnthropicModel(config.model), knowledge=knowledge, agenda=agenda) as desk:
             Console(desk, address, name).run()
+    except (McpError, AgendaError) as e:
+        print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)
+        return 1
     finally:
         if knowledge:
             knowledge.close()
+        if agenda:
+            agenda.close()
     return 0
 
 

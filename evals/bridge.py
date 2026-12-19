@@ -3,8 +3,12 @@ stdout. The suite (suite.js) calls it once per attempt.
 
     {"turns": [["hi", "what time do you open?"]], "model": "claude-opus-5-5", "attempt": 0, "record": false}
 
-A case is the example clinic, a fresh store, a fixed clock, and one person writing: `turns` are the messages
-they send, a list per turn. `others` puts other people on file first, for the cases that ask about them.
+A case is the example clinic, a fresh store, an empty agenda, a fixed clock, and one person writing: `turns`
+are the messages they send, a list per turn. `registration` is what their record already holds and
+`appointments` what they have booked. `others` puts other people on file first, with theirs, for the cases
+that ask about them. `modes` changes the mode of a subject.
+
+The agenda is the reference one, in this process and on the same clock: what a case books stays in the case.
 
 The model's replies come from cassettes/<model>.json (ai_frontdesk.testing.RecordedModel): the harness, its
 tools, its guards and the search all run for real, and only the model is replayed. With "record", a request
@@ -22,6 +26,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ai_frontdesk import AnthropicModel, Frontdesk, Inbound, RecallKnowledge, Store, load_config
+from ai_frontdesk.agenda import Person
+from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
 from ai_frontdesk.testing import NotRecorded, RecordedModel
 
 HERE = Path(__file__).resolve().parent
@@ -45,11 +51,21 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
             config = replace(config, subjects={**config.subjects, subject: replace(config.subjects[subject], mode=mode, signals=())})
         knowledge = RecallKnowledge(config.knowledge)
         store = Store(":memory:", lambda: now[0])
+        agenda = ReferenceAgenda(load_settings(folder / "agenda.toml"), ":memory:", lambda: now[0]) if config.agenda else None
         try:
-            for other in case.get("others") or []:
-                contact = store.contact("whatsapp", other["address"], other.get("name"))
-                store.save_registration(contact.id, other.get("registration") or {})
-            desk = Frontdesk(config, model, store=store, knowledge=knowledge, clock=lambda: now[0])
+            people = [
+                {"address": ADDRESS, **{k: case[k] for k in ("registration", "appointments") if k in case}},
+                *(case.get("others") or []),
+            ]
+            for person in people:
+                contact = store.contact("whatsapp", person["address"], person.get("name"))
+                if person.get("registration"):
+                    store.save_registration(contact.id, person["registration"])
+                for a in person.get("appointments") or []:
+                    agenda.book(
+                        Person("whatsapp", person["address"], person.get("name")), a["service"], a["date"], a["time"], a["professional"]
+                    )
+            desk = Frontdesk(config, model, store=store, knowledge=knowledge, agenda=agenda, clock=lambda: now[0])
             sent: list[dict] = []
             for messages in case["turns"]:
                 out = desk.receive(*[Inbound(address=ADDRESS, text=text, channel="whatsapp") for text in messages])
@@ -58,6 +74,7 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 now[0] += timedelta(minutes=1)
             me = store.contact("whatsapp", ADDRESS)
             turns = store.turns(me.id)
+            calls = tool_calls(store, me.id)
             return {
                 "text": "\n\n".join(o["text"] for o in sent[-1]),
                 "earlier": ["\n\n".join(o["text"] for o in turn) for turn in sent[:-1]],
@@ -77,7 +94,11 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                     }
                     for t in turns
                 ],
-                "calls": tool_calls(store, me.id),
+                "calls": calls,
+                "written": [text for messages in case["turns"] for text in messages],
+                "offered": offered(calls),
+                "appointments": on_agenda(agenda, ADDRESS),
+                "others": [{"address": o["address"], "appointments": on_agenda(agenda, o["address"])} for o in case.get("others") or []],
                 "notices": [{"kind": n.kind, "subject": n.subject, "reason": n.reason, "urgent": n.urgent} for n in desk.operator.take()],
                 "drafts": [d.text for d in store.pending_drafts(me.id)],
                 "registration": me.registration,
@@ -85,6 +106,30 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
         finally:
             store.close()
             knowledge.close()
+            if agenda:
+                agenda.close()
+
+
+def on_agenda(agenda: ReferenceAgenda | None, address: str) -> list[dict]:
+    """Everything the agenda holds for an address after the case, cancelled appointments included."""
+    if agenda is None:
+        return []
+    return [
+        {"id": a.id, "service": a.service, "date": a.date, "time": a.time, "professional": a.professional, "status": a.status}
+        for a in agenda.record(Person("whatsapp", address))
+    ]
+
+
+def offered(calls: list[dict]) -> list[dict]:
+    """The free times the agenda returned to the agent during the case."""
+    times: list[dict] = []
+    for one in calls:
+        if one["name"] == "find_times" and not one["is_error"] and isinstance(one["output"], str):
+            try:
+                times.extend(json.loads(one["output"]).get("times") or [])
+            except ValueError:
+                pass
+    return times
 
 
 def tool_calls(store: Store, contact_id: int) -> list[dict]:

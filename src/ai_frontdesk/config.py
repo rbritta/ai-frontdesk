@@ -91,6 +91,19 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class AgendaConfig:
+    """Where the business's agenda is: an MCP server started as a command, or one at a URL."""
+
+    command: tuple[str, ...] = ()
+    url: str = ""
+    # the environment variable that holds the bearer token of a server at a URL
+    token_env: str = ""
+    # the subject in which the agent works with the agenda; its mode decides how far (see the README)
+    subject: str = "scheduling"
+    timeout: float = 30.0
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     business: Business
@@ -102,6 +115,7 @@ class Config:
     store: Path = Path(".frontdesk/frontdesk.db")
     knowledge: Path | None = None
     passages: int = 4
+    agenda: AgendaConfig | None = None
 
     def message(self, key: str) -> str:
         return self.messages[key]
@@ -169,7 +183,7 @@ def _flag(table: dict, key: str, where: str, default: bool) -> bool:
 
 def parse_config(data: dict, root: str | os.PathLike) -> Config:
     root = Path(root)
-    _only(data, ("business", "model", "limits", "store", "knowledge", "registration", "subjects", "messages"), "frontdesk.toml")
+    _only(data, ("business", "model", "limits", "store", "knowledge", "agenda", "registration", "subjects", "messages"), "frontdesk.toml")
 
     b = _table(data, "business")
     _only(b, ("name", "kind", "timezone", "about"), "[business]")
@@ -275,6 +289,29 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         session_messages=_number(lim, "session_messages", "[limits]", 80, int, 4),
     )
 
+    agenda = None
+    if "agenda" in data:
+        a = _table(data, "agenda")
+        _only(a, ("command", "url", "token_env", "subject", "timeout"), "[agenda]")
+        command = a.get("command", [])
+        if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
+            raise ConfigError("[agenda]: `command` must be a list: the program that serves the agenda over MCP, and its arguments")
+        url = a.get("url", "")
+        if not isinstance(url, str) or (url and not url.startswith(("http://", "https://"))):
+            raise ConfigError("[agenda]: `url` must be the http(s) address of an MCP server")
+        if bool(command) == bool(url):
+            raise ConfigError("[agenda]: give `command` or `url`, one of them: where the agenda's MCP server is")
+        subject = _text(a, "subject", "[agenda]", "scheduling")
+        if subject not in subjects:
+            raise ConfigError(f"[agenda]: `subject` names {subject!r}, and [subjects] has none by that name")
+        agenda = AgendaConfig(
+            command=tuple(command),
+            url=url,
+            token_env=str(a.get("token_env", "")),
+            subject=subject,
+            timeout=_number(a, "timeout", "[agenda]", 30.0, float, 1),
+        )
+
     st = _table(data, "store")
     _only(st, ("path",), "[store]")
     k = _table(data, "knowledge")
@@ -290,4 +327,5 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         store=root / _text(st, "path", "[store]", ".frontdesk/frontdesk.db"),
         knowledge=root / _text(k, "config", "[knowledge]") if "config" in k else None,
         passages=_number(k, "passages", "[knowledge]", 4, int, 1),
+        agenda=agenda,
     )
