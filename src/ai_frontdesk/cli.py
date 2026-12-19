@@ -50,6 +50,11 @@ def show(config) -> int:
         print(f"{subject.name}: {subject.mode}" + (f", signals: {', '.join(subject.signals)}" if subject.signals else ""))
     for rule in config.outreach.rules if config.outreach else ():
         print(f"the desk starts: {rule.when} ({rule.mode}), with the message `{rule.message}`")
+    if config.documents:
+        from .files import takes
+
+        asked = f"; it asks for: {', '.join(k.name for k in config.documents.kinds)}" if config.documents.kinds else ""
+        print(f"files are kept under {config.documents.folder}: {takes(config.documents)}{asked}")
     return 0
 
 

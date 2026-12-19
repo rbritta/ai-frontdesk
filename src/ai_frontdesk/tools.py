@@ -14,6 +14,7 @@ from typing import Callable
 
 from .agenda import Agenda, AgendaError, Appointment, Person, Slot
 from .config import Config, Field, Subject
+from .files import takes
 from .knowledge import Knowledge
 from .store import Contact, Store
 
@@ -88,6 +89,9 @@ class ToolBox:
         tools = [self._route(), self._search_info(), self._hand_off()]
         if config.registration:
             tools.append(self._save_registration())
+        if config.documents and config.documents.kinds:
+            self.documents = {k.name: k for k in config.documents.kinds}
+            tools += [self._request_document(), self._file_document()]
         if agenda is not None:
             # asked once: the services are part of the tools' definitions, which a conversation never sees change
             self.services = {s.name: s for s in agenda.services()}
@@ -212,6 +216,54 @@ class ToolBox:
             description="Save details the person gave about themselves, as you learn them: send only the fields you have just "
             "learned. The result says what was saved, what was refused and why, and what is still missing.",
             schema=obj({f.name: {"type": "string", "description": f.label + "." + hints.get(f.kind, "")} for f in fields.values()}, []),
+            run=run,
+        )
+
+    # --- documents
+
+    def _waiting(self, turn: Turn) -> list[str]:
+        return [self.documents[kind].label for kind in self.store.waiting(turn.contact.id) if kind in self.documents]
+
+    def _request_document(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            self.store.request_document(turn.contact.id, args["document"])
+            return {
+                "status": "recorded",
+                "waiting_for": self._waiting(turn),
+                "next": f"Ask the person to send it here. The business takes {takes(self.config.documents)}.",
+            }
+
+        return Tool(
+            name="request_document",
+            description="Record that the business is waiting for a document from the person, before you ask them for it.",
+            schema=obj({"document": {"type": "string", "enum": list(self.documents)}}, ["document"]),
+            run=run,
+        )
+
+    def _file_document(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            digits = re.sub(r"\D", "", args["file"])
+            # only a file this person sent: the number of someone else's file names nothing here
+            if not digits or not self.store.label_file(turn.contact.id, int(digits), args["document"]):
+                return {"status": "not done", "why": "The person has sent no file with that number."}
+            return {
+                "status": "filed",
+                "file": int(digits),
+                "document": self.documents[args["document"]].label,
+                "still_waiting_for": self._waiting(turn),
+            }
+
+        return Tool(
+            name="file_document",
+            description="Record which of the business's documents a file the person sent is. You say what it is from what the person "
+            "told you, never from the file: you cannot open it.",
+            schema=obj(
+                {
+                    "file": {"type": "string", "description": "The file's number, as the system gave it."},
+                    "document": {"type": "string", "enum": list(self.documents)},
+                },
+                ["file", "document"],
+            ),
             run=run,
         )
 

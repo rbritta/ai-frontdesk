@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from .config import Config
+from .files import takes
 from .store import Contact
 from .tools import missing
 
@@ -63,6 +64,15 @@ In the `{subject}` subject you work with the agenda through tools. `find_times` 
 Booking, moving and cancelling change someone's day and someone's agenda, so each takes the person's yes to exactly what will be done. The first call of `book_appointment`, `move_appointment` or `cancel_appointment` only records the proposal and tells you what to ask; the same call, after the person agrees, does it. Until a tool's result says booked, moved or cancelled, nothing has happened: do not tell the person it has. Someone new needs their registration complete before a first booking."""
 
 
+DOCUMENTS = """## Files
+
+People may send files: the business keeps {takes}. You cannot open one, and you never say what an exam, an X-ray or any other image shows: the team looks at them. When the system tells you a file was kept, tell the person it was received."""
+
+DOCUMENT_KINDS = """ If it is one of the documents the business asks for, record which with `file_document`. To ask a person for one, call `request_document` and tell them to send it here. The documents:
+
+{kinds}"""
+
+
 OUTREACH = """## Messages the business starts
 
 The business sends some messages on its own: a reminder before a visit, a notice that a time changed, a word after a visit. You do not write them. When one was sent, the system tells you what it said and which appointment it was about, so you can read the person's answer in its light: a "yes, I'll be there" to a reminder is a confirmation of that appointment. If the person does not want these messages, or wants them back, record it with `message_preference`; it changes nothing about answering what they write."""
@@ -94,6 +104,12 @@ def build(config: Config, appointments: str | None = None) -> Prompt:
         protected += "\n\n" + APPOINTMENTS.format(subject=appointments)
         if config.outreach:
             protected += "\n\n" + OUTREACH
+    if config.documents:
+        protected += "\n\n" + DOCUMENTS.format(takes=takes(config.documents))
+        if config.documents.kinds:
+            protected += DOCUMENT_KINDS.format(
+                kinds="\n".join(f"- `{k.name}`: {k.label}" + (f". {k.about}" if k.about else "") for k in config.documents.kinds)
+            )
     opening = (
         f"You are the front desk of {b.name}, a {b.kind}. People write to it on WhatsApp and you are the first to answer: "
         "you find out what each person needs, answer what the business has already decided and written down, take the "

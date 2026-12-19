@@ -127,6 +127,27 @@ def test_a_case_can_put_other_people_on_file_and_change_a_mode(bridge):
     assert "Ada" not in json.dumps(model.requests)
 
 
+def test_a_case_can_send_files_with_a_turn(bridge):
+    model = ScriptedModel(
+        [
+            call("route", subject="registration"),
+            call("file_document", file="1", document="exam"),
+            call("request_document", document="referral"),
+        ],
+        [say("Thank you, received. Could you also send the referral?")],
+        [call("route", subject="other")],
+        [say("I couldn't keep that one.")],
+    )
+    files = [[{"name": "xray.png", "type": "image/png"}], [{"name": "notes.docx", "type": "application/msword"}]]
+    result = bridge.run_case({"turns": [["my x-ray", "from last year"], ["and my notes"]], "files": files}, model)
+    assert result["files"] == [{"id": 1, "name": "xray.png", "type": "image/png", "kind": "exam"}], (
+        "the second was not a type the clinic takes"
+    )
+    assert [n["kind"] for n in result["notices"]] == ["document"] and result["waiting"] == ["referral"]
+    assert "kept for the team as file 1" in model.requests[0]["messages"][1]["content"]
+    assert "that was not kept" in model.requests[2]["messages"][-1]["content"]
+
+
 def test_a_case_has_an_agenda_of_its_own(bridge):
     theo, cleaning = "Dr. Theo Lund", "Check-up and cleaning"
     model = ScriptedModel(

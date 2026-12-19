@@ -142,6 +142,24 @@ CREATE TABLE IF NOT EXISTS outreach (
   at TEXT NOT NULL,
   UNIQUE (appointment, occasion, key)
 );
+CREATE TABLE IF NOT EXISTS files (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  name TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  path TEXT NOT NULL DEFAULT '',
+  kind TEXT,
+  received_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_requests (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  kind TEXT NOT NULL,
+  asked_at TEXT NOT NULL,
+  received_at TEXT
+);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -593,6 +611,52 @@ class Store:
     def outreach(self, contact_id: int | None = None) -> list[dict]:
         where, args = ("WHERE contact_id = ?", (contact_id,)) if contact_id is not None else ("", ())
         return [dict(r) for r in self._run(f"SELECT * FROM outreach {where} ORDER BY id", *args).fetchall()]
+
+    # --- files people sent, and the documents the business is waiting for
+
+    def add_file(self, contact_id: int, name: str, media_type: str, size: int, sha256: str) -> int:
+        return self._run(
+            "INSERT INTO files (contact_id, name, media_type, size, sha256, received_at) VALUES (?, ?, ?, ?, ?, ?)",
+            contact_id,
+            name,
+            media_type,
+            size,
+            sha256,
+            self._now(),
+        ).lastrowid
+
+    def drop_file(self, file_id: int) -> None:
+        """Forget a file that was never written."""
+        self._run("DELETE FROM files WHERE id = ?", file_id)
+
+    def place_file(self, file_id: int, path: str) -> None:
+        self._run("UPDATE files SET path = ? WHERE id = ?", path, file_id)
+
+    def files(self, contact_id: int) -> list[dict]:
+        return [dict(r) for r in self._run("SELECT * FROM files WHERE contact_id = ? ORDER BY id", contact_id).fetchall()]
+
+    def label_file(self, contact_id: int, file_id: int, kind: str) -> bool:
+        """Say which document a file is. Only a file of this person's: False when it is not."""
+        with self._lock:
+            done = self._run("UPDATE files SET kind = ? WHERE id = ? AND contact_id = ?", kind, file_id, contact_id).rowcount == 1
+            if done:
+                self._run(
+                    "UPDATE document_requests SET received_at = ? WHERE contact_id = ? AND kind = ? AND received_at IS NULL",
+                    self._now(),
+                    contact_id,
+                    kind,
+                )
+            return done
+
+    def request_document(self, contact_id: int, kind: str) -> None:
+        with self._lock:
+            if kind not in self.waiting(contact_id):
+                self._run("INSERT INTO document_requests (contact_id, kind, asked_at) VALUES (?, ?, ?)", contact_id, kind, self._now())
+
+    def waiting(self, contact_id: int) -> list[str]:
+        """The documents the business asked this person for and has not received."""
+        rows = self._run("SELECT kind FROM document_requests WHERE contact_id = ? AND received_at IS NULL ORDER BY id", contact_id)
+        return [r["kind"] for r in rows.fetchall()]
 
     # --- what a turn cost
 

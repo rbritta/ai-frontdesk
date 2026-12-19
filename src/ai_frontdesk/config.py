@@ -115,6 +115,24 @@ class AgendaConfig:
 
 
 @dataclass(frozen=True)
+class DocumentKind:
+    """A document the business asks people for: its name in code, what the team calls it, what it is."""
+
+    name: str
+    label: str
+    about: str = ""
+
+
+@dataclass(frozen=True)
+class DocumentsConfig:
+    # where the files people send are written, one folder per person
+    folder: Path
+    kinds: tuple[DocumentKind, ...] = ()
+    types: tuple[str, ...] = ("image/jpeg", "image/png", "application/pdf")
+    max_mb: float = 20.0
+
+
+@dataclass(frozen=True)
 class OutreachRule:
     """One message the desk starts: on what occasion, which approved text, and how far it goes on its own."""
 
@@ -160,6 +178,7 @@ class Config:
     passages: int = 4
     agenda: AgendaConfig | None = None
     outreach: OutreachConfig | None = None
+    documents: DocumentsConfig | None = None
 
     def message(self, key: str) -> str:
         return self.messages[key]
@@ -229,7 +248,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     root = Path(root)
     _only(
         data,
-        ("business", "model", "limits", "store", "knowledge", "agenda", "outreach", "registration", "subjects", "messages"),
+        ("business", "model", "limits", "store", "knowledge", "agenda", "outreach", "documents", "registration", "subjects", "messages"),
         "frontdesk.toml",
     )
 
@@ -379,6 +398,34 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         passages=_number(k, "passages", "[knowledge]", 4, int, 1),
         agenda=agenda,
         outreach=outreach,
+        documents=_documents(data, root) if "documents" in data else None,
+    )
+
+
+def _documents(data: dict, root: Path) -> DocumentsConfig:
+    """[documents]: the files the business takes from people, and the documents it asks them for."""
+    d = _table(data, "documents")
+    _only(d, ("folder", "types", "max_mb", "kinds"), "[documents]")
+    kinds = []
+    raw = d.get("kinds", [])
+    if not isinstance(raw, list):
+        raise ConfigError("[[documents.kinds]] must be a list")
+    for i, k in enumerate(raw, 1):
+        where = f"[[documents.kinds]] #{i}"
+        if not isinstance(k, dict):
+            raise ConfigError(f"{where} must be a table")
+        _only(k, ("name", "label", "about"), where)
+        name = _text(k, "name", where)
+        if not NAME.match(name):
+            raise ConfigError(f"{where}: `name` is lowercase letters, digits and _, starting with a letter")
+        if name in {x.name for x in kinds}:
+            raise ConfigError(f"{where}: the document {name!r} is defined twice")
+        kinds.append(DocumentKind(name=name, label=_text(k, "label", where, name), about=str(k.get("about", "")).strip()))
+    return DocumentsConfig(
+        folder=root / _text(d, "folder", "[documents]", ".frontdesk/files"),
+        kinds=tuple(kinds),
+        types=_phrases(d, "types", "[documents]") or DocumentsConfig.types,
+        max_mb=_number(d, "max_mb", "[documents]", 20.0, float, 0.01),
     )
 
 

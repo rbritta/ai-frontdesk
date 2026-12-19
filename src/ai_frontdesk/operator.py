@@ -20,7 +20,8 @@ class Notice:
       message the desk would start (`reason` says about what);
     - `message`: the person wrote while a person has the conversation;
     - `alert`: something the team should know that nobody is waiting on (`reason`): a reminder still
-      unanswered, a message that could not be sent and is theirs to pass on, the agenda out of reach.
+      unanswered, a message that could not be sent and is theirs to pass on, the agenda out of reach;
+    - `document`: the person sent a file, and it was kept (`text` names it, `reason` says where and as what).
 
     `about` is what the agenda knows of the person when someone is called: their next appointment, their last."""
 

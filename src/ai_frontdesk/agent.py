@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Callable
 
+from . import files as filing
 from . import guards, outreach
 from .agenda import CANCELLED, Agenda, AgendaError, Person
 from .config import Config, Subject
+from .files import Attachment
 from .knowledge import Knowledge
 from .mcp import McpError
 from .model import Model, ModelError
@@ -35,6 +37,8 @@ from .tools import ToolBox, Turn
 
 # a turn the harness reopens has to start with a user message; this is the one that carries no one's words
 NOBODY = "(no new message from the person)"
+# and this is the one for a file sent with nothing written
+NO_WORDS = "(the person sent a file, and wrote nothing with it)"
 # every message that tells the model a reply was held starts like this: they quote the reply, so they are
 # left out of what a later reply may cite as a source
 HELD = "The system did not send your last reply"
@@ -57,6 +61,8 @@ class Inbound:
     id: str | None = None
     # the name the channel shows for the sender
     name: str | None = None
+    # what they attached, already downloaded by the channel
+    files: tuple[Attachment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -230,15 +236,30 @@ class _TurnRun:
         self.tokens = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
         self.served = ""
         self.held: list[str] = []
+        self.file_notes: list[str] = []
+        self.kept: list[int] = []
 
     def run(self) -> list[Outbound]:
         first = self.inbound[0]
         self.contact = self.store.contact(first.channel, first.address, first.name)
         self.before = self.store.last_message(self.contact.id)
-        fresh = [m.text.strip() for m in self.inbound if m.text.strip() and self.store.log(self.contact.id, "in", m.text.strip(), m.id)]
-        if not fresh:
+        fresh, arrived = [], []
+        for m in self.inbound:
+            text = m.text.strip()
+            if not text and not m.files:
+                continue
+            sent = f"[sent {len(m.files)} file(s)]" if m.files else ""
+            if not self.store.log(self.contact.id, "in", " ".join(x for x in (text, sent) if x), m.id):
+                continue  # the channel delivered this one before
+            fresh.extend([text] if text else [])
+            arrived.extend(m.files)
+        if not fresh and not arrived:
             return []
-        self.text = "\n".join(fresh)
+        self.text = "\n".join(fresh) or NO_WORDS
+        # kept before anything else is decided: whoever answers, the file is not lost
+        self.file_notes, self.kept, lost = filing.receive(self.config.documents, self.store, self.contact, arrived)
+        for why in lost:
+            self.desk.operator.notify(Notice("alert", self.contact, reason=why))
         self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date(), before=self.before)
 
         handoff = self.store.handoff(self.contact.id)
@@ -254,9 +275,11 @@ class _TurnRun:
             if handoff:
                 self.desk.operator.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject))
             self.say(self.config.message(reach.stopped), "approved")
+            self.later()
             return self.done("stopped")
         if handoff:
             self.desk.operator.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
+            self.later()
             return self.done("quiet")
 
         if not self.contact.disclosed:
@@ -264,7 +287,7 @@ class _TurnRun:
             self.store.set_disclosed(self.contact.id)
 
         hit = guards.signal(self.text, self.config.subjects)
-        notes = self.store.take_notes(self.contact.id)
+        notes = [*self.store.take_notes(self.contact.id), *self.file_notes]
         if self.store.pending_drafts(self.contact.id, origin="reply"):
             notes.append("An earlier reply of yours is still waiting for the team to read it: the person has not received it.")
         if hit:
@@ -276,6 +299,11 @@ class _TurnRun:
             self.turn.subject = hit[0]
             return self.to_person("signal", f'the person wrote "{hit[1]}"', hit[0].reply)
         return self.loop()
+
+    def later(self) -> None:
+        """The agent is not asked in this turn: what it must know of the files waits for the turn in which it is."""
+        for note in self.file_notes:
+            self.store.add_note(self.contact.id, note)
 
     def open(self, notes: list[str]) -> None:
         """Find the conversation this message continues, or start one, and append the turn's first messages."""
@@ -294,6 +322,10 @@ class _TurnRun:
             told = context(self.config, now, notes=notes)
         else:
             self.conversation = self.store.start_conversation(self.contact.id, self.desk.prefix)
+            kinds = {k.name: k.label for k in self.config.documents.kinds} if self.config.documents else {}
+            waiting = [kinds[k] for k in self.store.waiting(self.contact.id) if k in kinds]
+            if waiting:
+                notes = [f"The business is waiting for these documents from them: {', '.join(waiting)}.", *notes]
             told = context(self.config, now, contact=self.contact, notes=notes, previous=self.previous())
         self.turn.conversation = self.conversation.id
         self.append(user(self.text), system(told))
@@ -418,6 +450,21 @@ class _TurnRun:
 
     def done(self, outcome: str) -> list[Outbound]:
         subject = self.turn.subject.name if self.turn.subject else None
+        if self.kept:
+            # told to the team at the end of the turn, so that it carries what the agent filed the file as
+            kinds = {k.name: k.label for k in self.config.documents.kinds}
+            for f in self.store.files(self.contact.id):
+                if f["id"] in self.kept:
+                    filed = f", filed as {kinds.get(f['kind'], f['kind'])}" if f["kind"] else ""
+                    self.desk.operator.notify(
+                        Notice(
+                            "document",
+                            self.contact,
+                            text=f'"{f["name"]}" ({f["media_type"]}, {filing.size(f["size"])})',
+                            subject=subject,
+                            reason=f"file {f['id']}{filed}, kept at {f['path']}",
+                        )
+                    )
         if self.conversation is not None:
             self.store.mark(self.conversation.id, subject, outcome)
         self.store.record_turn(

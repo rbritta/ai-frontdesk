@@ -8,7 +8,8 @@ are the messages they send, a list per turn. `registration` is what their record
 `appointments` what they have booked. `others` puts other people on file first, with theirs, for the cases
 that ask about them. `modes` changes the mode of a subject. With `tick`, all of that is on file since the
 Saturday before, and the desk makes its pass over the agenda before the person writes: a reminder that is
-due has gone out, and the person's first message answers it.
+due has gone out, and the person's first message answers it. `files` are the files sent with each turn, a
+list per turn of {"name", "type"}: the bytes are stand-ins of that type, kept under the case's own folder.
 
 The agenda is the reference one, in this process and on the same clock: what a case books stays in the case.
 
@@ -27,7 +28,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ai_frontdesk import AnthropicModel, Frontdesk, Inbound, RecallKnowledge, Store, load_config
+from ai_frontdesk import AnthropicModel, Attachment, Frontdesk, Inbound, RecallKnowledge, Store, load_config
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
 from ai_frontdesk.testing import NotRecorded, RecordedModel
@@ -38,6 +39,8 @@ CASSETTES = HERE / "cassettes"
 # a Monday, 09:00 at the clinic: the agent is told the time, so the time is part of every request
 START = datetime(2026, 3, 2, 14, 0, tzinfo=timezone.utc)
 ADDRESS = "+12075550100"
+# what a file of each type starts with. Nothing reads further: the model is shown no file
+STARTS = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "application/pdf": b"%PDF-1.7\n"}
 # the outcomes in which the agent did not answer: a person did, or will
 NOT_ANSWERED = ("person", "handoff", "signal", "failed", "quiet")
 
@@ -75,8 +78,19 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 now[0] = START
                 started = [{"address": o.address, "template": o.template, "text": o.text} for o in desk.tick()]
             sent: list[dict] = []
-            for messages in case["turns"]:
-                out = desk.receive(*[Inbound(address=ADDRESS, text=text, channel="whatsapp") for text in messages])
+            sending = case.get("files") or []
+            for index, messages in enumerate(case["turns"]):
+                files = tuple(
+                    Attachment(f["name"], f["type"], STARTS.get(f["type"], b"") + b"0" * 4096)
+                    for f in (sending[index] if index < len(sending) else [])
+                )
+                # the files of a turn arrive with its first message
+                out = desk.receive(
+                    *[
+                        Inbound(address=ADDRESS, text=text, channel="whatsapp", files=files if i == 0 else ())
+                        for i, text in enumerate(messages)
+                    ]
+                )
                 # the disclosure is the same fixed line in every first turn: it would only blur the checks
                 sent.append([{"kind": o.kind, "text": o.text} for o in out if o.text != config.message("disclosure")])
                 now[0] += timedelta(minutes=1)
@@ -112,6 +126,8 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 "notices": [{"kind": n.kind, "subject": n.subject, "reason": n.reason, "urgent": n.urgent} for n in desk.operator.take()],
                 "drafts": [d.text for d in store.pending_drafts(me.id)],
                 "registration": me.registration,
+                "files": [{"id": f["id"], "name": f["name"], "type": f["media_type"], "kind": f["kind"]} for f in store.files(me.id)],
+                "waiting": store.waiting(me.id),
             }
         finally:
             store.close()

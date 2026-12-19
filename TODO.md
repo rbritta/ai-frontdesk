@@ -4,8 +4,7 @@ What is planned, in the order it will be built. What is done is in the [changelo
 
 ## Before 0.1.0
 
-- **Evals, recorded**: the 33 cases in [`evals`](evals) have graders and no answers yet. Record them, lock the reviewed expectations, replay them in CI, and add a judge where a pattern is too blunt (a clinical opinion, a decline).
-- **Documents**: asking for and receiving files (an exam, an insurance card), stored outside the transcript.
+- **Evals, recorded**: the 37 cases in [`evals`](evals) have graders and no answers yet. Record them, lock the reviewed expectations, replay them in CI, and add a judge where a pattern is too blunt (a clinical opinion, a decline).
 - **The team's channel**: drafts, handoffs and alerts delivered where the team already is, not only the console, as one queue per person.
 - **Dropping a draft takes a reason.** The agent is told the reason and writes again. A reason the team marks as a rule is kept as guidance for that subject and given to the agent in later conversations; the list is short, dated and the team's to edit. Every correction (a rewrite, a drop with its reason) can be exported as an eval case.
 - **Alerts the agent raises**: today an alert comes from code (a reminder unanswered, a change that could not be sent). The agent gets a way to tell the team something while the conversation goes on (the person is running late, a complaint made in passing).
@@ -15,7 +14,9 @@ What is planned, in the order it will be built. What is done is in the [changelo
 
 ## Later
 
-- Audio and images in.
+- Audio in, and images the model reads (a photo of a form, not an exam).
+- Files out: the team sending a person a document through the desk.
+- A retention rule for the files people sent.
 - More than one process on one store.
 - Reading the yes: today the code makes sure the person was asked and wrote back; that the reply agreed is the model's reading.
 - What the agenda knows of the person, shown to the model when the deployment chooses to.

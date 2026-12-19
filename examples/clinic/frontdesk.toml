@@ -63,6 +63,26 @@ hours = 2
 message = "missed"
 mode = "draft"
 
+# Files people send (a photo, a PDF) are kept for the team under this folder, and the agent never opens
+# one. `kinds` are the documents the business asks for: the agent can ask for one and file what arrives.
+[documents]
+folder = ".frontdesk/files"
+
+[[documents.kinds]]
+name = "exam"
+label = "Exams and X-rays"
+about = "Earlier exams or X-rays, for the dentist to see before the visit."
+
+[[documents.kinds]]
+name = "insurance_card"
+label = "Insurance card"
+about = "A photo of the front of the card."
+
+[[documents.kinds]]
+name = "referral"
+label = "Referral"
+about = "A letter from the professional who referred them."
+
 # What a new person is asked. The agent collects it in conversation; the code checks each value.
 [[registration]]
 name = "full_name"

@@ -8,14 +8,18 @@ Lines are what the person writes. A line that starts with a slash is the team:
     /say text        a person from the team writes to the person
     /back            the team gives the conversation back to the agent
     /tick            one pass over the agenda for the messages the desk starts
+    /file path [text]  the person sends a file, with or without a message
     /quit
 """
 
 from __future__ import annotations
 
+import mimetypes
+from pathlib import Path
 from typing import Callable
 
 from .agent import Frontdesk, Inbound, Outbound
+from .files import Attachment
 from .operator import Notice, Recorder
 
 HELP = __doc__.split("\n\n", 1)[1].rstrip()
@@ -62,6 +66,11 @@ class Console:
                 self.out(f"team: draft {rest} dropped")
             elif command == "say" and rest:
                 self.show([self.desk.say(self.address, rest)])
+            elif command == "file" and rest:
+                path, _, text = rest.partition(" ")
+                kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                sent = Attachment(Path(path).name, kind, Path(path).read_bytes())
+                self.show(self.desk.receive(Inbound(address=self.address, text=text.strip(), name=self.name, files=(sent,))))
             elif command == "tick":
                 if not self.show(self.desk.tick()):
                     self.out("team: nothing to send now")
@@ -69,7 +78,7 @@ class Console:
                 self.out("team: the agent has the conversation again" if self.desk.release(self.address) else "team: no one had taken it")
             else:
                 self.out(HELP)
-        except (ValueError, LookupError) as e:
+        except (ValueError, LookupError, OSError) as e:
             self.out(f"team: {e}")
         return True
 
@@ -94,6 +103,8 @@ class Console:
             self.out(f"team: a person has the conversation ({handoff.reason}); /back returns it to the agent")
         for draft in drafts:
             self.out(f"team: draft {draft.id} [{draft.subject or 'a message the desk starts'}]: {draft.text}")
+        for f in store.files(contact.id):
+            self.out(f'team: file {f["id"]} [{f["kind"] or "not filed"}] "{f["name"]}" at {f["path"]}')
         if not handoff and not drafts:
             self.out("team: nothing is waiting")
 
@@ -107,6 +118,8 @@ def describe(notice: Notice) -> str:
     if notice.kind == "handoff":
         known = "".join(f"\n      {line}" for line in notice.about)
         return f"team: {'URGENT, ' if notice.urgent else ''}a person is needed [{notice.subject or 'no subject'}]: {notice.reason}{known}"
+    if notice.kind == "document":
+        return f"team: a file arrived{who}: {notice.text}: {notice.reason}"
     if notice.kind == "alert":
         return f"team: note{who}: {notice.reason}" + (f": {notice.text}" if notice.text else "")
     return f"team: the person wrote while a person has the conversation: {notice.text}"

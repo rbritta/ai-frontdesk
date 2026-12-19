@@ -43,7 +43,7 @@ def test_the_input_check_that_does_not_depend_on_strict_tool_use():
 
 def test_the_tools_a_deployment_gets(box, config):
     names = [t["name"] for t in box.definitions()]
-    assert names == ["route", "search_info", "hand_off", "save_registration"]
+    assert names == ["route", "search_info", "hand_off", "save_registration", "request_document", "file_document"]
     assert box.definitions()[0]["input_schema"]["properties"]["subject"]["enum"] == list(config.subjects)
     assert set(box.definitions()[3]["input_schema"]["properties"]) == {f.name for f in config.registration}
     assert box.definitions()[3]["input_schema"]["required"] == []
