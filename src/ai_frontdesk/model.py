@@ -82,6 +82,15 @@ class Model(Protocol):
     def prices(self, model: str | None = None) -> Prices | None: ...
 
 
+def open_model(config: ModelConfig) -> Model:
+    """The model a configuration names, from the provider it names."""
+    if config.provider == "codex":
+        from .codex import CodexModel
+
+        return CodexModel(config, home=config.home, command=config.command)
+    return AnthropicModel(config)
+
+
 def echoable(content: list[dict]) -> list[dict]:
     """A reply's blocks as the next request must send them back. They go back as they came, with one rule
     the API sets: when a declined attempt handed over to another model mid-reply, the reasoning and tool

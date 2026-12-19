@@ -186,13 +186,13 @@ def with_desk(config, use) -> int:
     from .agent import Frontdesk
     from .mcp import McpError
     from .knowledge import RecallKnowledge
-    from .model import AnthropicModel
+    from .model import open_model
 
     knowledge = RecallKnowledge(config.knowledge) if config.knowledge else None
     agenda = None
     try:
         agenda = open_agenda(config.agenda, config.root) if config.agenda else None
-        with Frontdesk(config, AnthropicModel(config.model), knowledge=knowledge, agenda=agenda) as desk:
+        with Frontdesk(config, open_model(config.model), knowledge=knowledge, agenda=agenda) as desk:
             use(desk)
     except (McpError, AgendaError) as e:
         print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)

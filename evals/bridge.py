@@ -19,11 +19,16 @@ The agenda is the reference one, in this process and on the same clock: what a c
 The model's replies come from cassettes/<model>.json (ai_frontdesk.testing.RecordedModel): the harness, its
 tools, its guards and the search all run for real, and only the model is replayed. With "record", a request
 the cassette does not hold is sent to the model and saved; without it, such a request is exit 3: record again.
+
+"provider" says who serves the model when recording: Claude through the Anthropic SDK (the default), or, with
+"codex", a GPT model through the Codex CLI (ai_frontdesk.codex). FRONTDESK_CODEX names the CLI to run, and
+FRONTDESK_CODEX_HOME the folder it is logged in at: one of its own, by default .local/codex in this repository.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -31,7 +36,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ai_frontdesk import AnthropicModel, Attachment, Frontdesk, Inbound, RecallKnowledge, Store, load_config
+from ai_frontdesk import AnthropicModel, Attachment, CodexModel, Frontdesk, Inbound, RecallKnowledge, Store, load_config
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
 from ai_frontdesk.testing import NotRecorded, RecordedModel
@@ -194,11 +199,22 @@ def tool_calls(store: Store, contact_id: int) -> list[dict]:
     return list(calls.values())
 
 
+def asked(config, name: str, provider: str):
+    """The model a recording asks."""
+    if provider == "codex":
+        return CodexModel(
+            replace(config.model, name=name, provider="codex"),
+            home=os.environ.get("FRONTDESK_CODEX_HOME") or HERE.parent / ".local" / "codex",
+            command=os.environ.get("FRONTDESK_CODEX") or "codex",
+        )
+    return AnthropicModel(replace(config.model, name=name))
+
+
 def main() -> int:
     case = json.load(sys.stdin)
     name = case.get("model") or "claude-opus-5-5"
     config = load_config(CLINIC)
-    inner = AnthropicModel(replace(config.model, name=name)) if case.get("record") else None
+    inner = asked(config, name, case.get("provider") or "anthropic") if case.get("record") else None
     cassettes = Path(case.get("cassettes") or CASSETTES)
     model = RecordedModel(cassettes / f"{name}.json", inner, name=name, salt=str(case.get("attempt") or ""))
     try:

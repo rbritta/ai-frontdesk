@@ -7,7 +7,8 @@ from .agent import Frontdesk, Inbound, Outbound  # noqa: E402
 from .config import Config, ConfigError, load_config, parse_config  # noqa: E402
 from .files import Attachment  # noqa: E402
 from .knowledge import Knowledge, Passage, RecallKnowledge  # noqa: E402
-from .model import AnthropicModel, Model, ModelError, ModelReply, Usage  # noqa: E402
+from .codex import CodexModel  # noqa: E402
+from .model import AnthropicModel, Model, ModelError, ModelReply, Usage, open_model  # noqa: E402
 from .operator import Notice, Operator, Recorder, Waiting  # noqa: E402
 from .store import Store  # noqa: E402
 
@@ -16,6 +17,7 @@ __all__ = [
     "AgendaError",
     "AnthropicModel",
     "Attachment",
+    "CodexModel",
     "Config",
     "ConfigError",
     "Frontdesk",
@@ -36,5 +38,6 @@ __all__ = [
     "Waiting",
     "load_config",
     "open_agenda",
+    "open_model",
     "parse_config",
 ]

@@ -337,3 +337,30 @@ def test_what_the_team_table_refuses():
     refuses("`away` is said outside the team's hours, and there is no \\[team.hours\\]", team__away="handoff")
     refuses("`person_minutes` must be a number, 0 or more", team__person_minutes=-5)
     refuses("unknown key 'sla'", team__sla=30)
+
+
+# --- who serves the model
+
+
+def test_a_configuration_names_who_serves_the_model(tmp_path):
+    from ai_frontdesk import CodexModel, open_model
+
+    plain = parse_config(parsed(), tmp_path).model
+    assert (plain.provider, plain.home) == ("anthropic", None)
+    codex = parse_config(parsed(model__provider="codex", model__name="gpt-6.2-sol", model__effort="low"), tmp_path).model
+    # Codex keeps its login in a folder of its own, next to the rest of what the deployment keeps
+    assert (codex.provider, codex.command, codex.home) == ("codex", "codex", tmp_path / ".frontdesk" / "codex")
+    model = open_model(codex)
+    assert isinstance(model, CodexModel) and (model.name, model.home, model.command) == ("gpt-6.2-sol", codex.home, ["codex"])
+    own = parse_config(
+        parsed(model__provider="codex", model__name="gpt-6-luna", model__command="/opt/codex/bin/codex", model__home="state/codex"),
+        tmp_path,
+    ).model
+    assert (own.command, own.home) == ("/opt/codex/bin/codex", tmp_path / "state" / "codex")
+
+
+def test_what_the_model_table_refuses_about_providers():
+    refuses("`provider` must be one of anthropic, codex", model__provider="openai")
+    refuses('`command` and `home` are for `provider = "codex"`', model__home="x")
+    refuses('`command` and `home` are for `provider = "codex"`', model__command="codex")
+    refuses('`provider = "codex"` needs `name`', model__provider="codex")

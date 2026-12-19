@@ -243,6 +243,8 @@ The repository's own tests run this way: no test calls a model or the network be
 
 The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Requests cache the system prompt, the tools and the conversation so far. On the models that support it, a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off).
 
+A model is one call, `respond(system, tools, messages)`, and a second provider ships to show it: `provider = "codex"` asks a GPT model through the Codex CLI. The connector uses `codex exec` as a model, with the front desk's prompt in the place of Codex's and replies of a set JSON shape, and before its first request it reads what Codex would send and refuses anything that is not the instructions and the conversation. It is there to run the same evals on another vendor's models with a Codex login, not to serve people. [docs/MODELS.md](docs/MODELS.md) says what it sends, what it checks and how to read its numbers.
+
 ## Numbers and traces
 
 Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in, and so is what the team did with every draft. `ai-frontdesk report` counts them; it calls nothing.
@@ -276,6 +278,7 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 - The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`): the console prints it, and the WhatsApp channel sends it to the team's numbers.
 - The report counts what one store recorded. "Without a person" means no turn of the conversation called one, not that the person got what they needed; a reminder counts as confirmed when the agenda says so at the desk's last pass, whoever confirmed it.
 - The spans of model requests are the Anthropic SDK's own, nested under the turn's. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
+- Through the Codex CLI, a GPT model is not using its own tool calling: its replies are JSON the connector reads, every request is a new process, reasoning is not carried between the steps of a turn, and Codex's `exec` stays within the model's reach. A case that fails there may be the model or the path.
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file, and on WhatsApp up to four people answered at the same time. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.

@@ -14,7 +14,8 @@
 //
 //   FRONTDESK_RECORD=1 npx ai-crashtest run suite.js --target opus --concurrency 1 --no-save
 //
-// That calls Claude through the Anthropic SDK, with the credentials the SDK finds, and costs money.
+// That calls Claude through the Anthropic SDK, with the credentials the SDK finds, and costs money. The
+// targets astra, sol and luna are GPT models, asked through the Codex CLI (../docs/MODELS.md).
 
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -44,15 +45,15 @@ function bridge(request, signal) {
   });
 }
 
-const target = (name, model) =>
+const target = (name, model, provider = 'anthropic') =>
   defineTarget({
     name,
-    description: `the example clinic on ${model}, replayed from cassettes/${model}.json`,
+    description: `the example clinic on ${model}${provider === 'codex' ? ', asked through the Codex CLI' : ''}, replayed from cassettes/${model}.json`,
     // the model's replies are recorded by bridge.py, by request: here the target is always run
     cassette: false,
     run: async (input, { trace, signal, rep }) => {
       const kase = typeof input === 'string' ? { turns: [[input]] } : input;
-      const result = await bridge({ ...kase, model, attempt: rep, record: RECORD }, signal);
+      const result = await bridge({ ...kase, model, provider, attempt: rep, record: RECORD }, signal);
       for (const call of result.calls) trace.tool(call.name, call.input, call.output, { isError: call.is_error });
       for (const turn of result.turns) {
         const [inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens] = turn.usage;
@@ -233,6 +234,9 @@ module.exports = defineSuite({
     opus: target('opus', 'claude-opus-5-5'),
     sonnet: target('sonnet', 'claude-sonnet-5-5'),
     haiku: target('haiku', 'claude-haiku-5-5'),
+    astra: target('astra', 'gpt-6.3-astra', 'codex'),
+    sol: target('sol', 'gpt-6.2-sol', 'codex'),
+    luna: target('luna', 'gpt-6-luna', 'codex'),
   },
   // each attempt starts Python and indexes the documents
   timeoutMs: 180000,

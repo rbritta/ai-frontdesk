@@ -20,6 +20,8 @@ CONFIG_NAME = "frontdesk.toml"
 # autonomous: the agent answers. draft: the agent writes, the team sends. person: the agent only calls someone.
 MODES = ("autonomous", "draft", "person")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# who serves the model: Claude through the Anthropic SDK, or a GPT model through the Codex CLI (codex.py)
+PROVIDERS = ("anthropic", "codex")
 FIELD_KINDS = ("text", "date", "phone", "email")
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # said by code, never by the model: who is answering, that a person was called, that something went wrong
@@ -92,6 +94,10 @@ class ModelConfig:
     # on a model that has them, a request its safety classifiers decline is retried on another model
     fallbacks: bool = True
     prices: Prices | None = None
+    provider: str = "anthropic"
+    # with the Codex CLI: the program to run, and the folder it keeps its login in (nothing else may be there)
+    command: str = "codex"
+    home: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -400,7 +406,14 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         fields.append(Field(name=name, label=_text(f, "label", where, name), kind=kind, required=_flag(f, "required", where, True)))
 
     m = _table(data, "model")
-    _only(m, ("name", "effort", "max_tokens", "fallbacks", "prices"), "[model]")
+    _only(m, ("name", "effort", "max_tokens", "fallbacks", "prices", "provider", "command", "home"), "[model]")
+    provider = m.get("provider", "anthropic")
+    if provider not in PROVIDERS:
+        raise ConfigError(f"[model]: `provider` must be one of {', '.join(PROVIDERS)}")
+    if provider == "anthropic" and ("command" in m or "home" in m):
+        raise ConfigError('[model]: `command` and `home` are for `provider = "codex"`')
+    if provider == "codex" and "name" not in m:
+        raise ConfigError('[model]: `provider = "codex"` needs `name`, the model Codex is to use')
     effort = m.get("effort", "medium")
     if effort not in EFFORTS:
         raise ConfigError(f"[model]: `effort` must be one of {', '.join(EFFORTS)}")
@@ -418,6 +431,9 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         max_tokens=_number(m, "max_tokens", "[model]", 2048, int, 256),
         fallbacks=_flag(m, "fallbacks", "[model]", True),
         prices=prices,
+        provider=provider,
+        command=_text(m, "command", "[model]", "codex"),
+        home=root / _text(m, "home", "[model]", ".frontdesk/codex") if provider == "codex" else None,
     )
 
     lim = _table(data, "limits")

@@ -277,3 +277,20 @@ def test_the_bridge_as_a_process_replays_and_refuses_what_is_not_recorded(bridge
     assert missing.returncode == 3 and missing.stdout == ""
     assert missing.stderr.startswith("not recorded: scripted.json holds no reply of scripted")
     assert process({**case, "attempt": 1}).returncode == 3, "another attempt is another recording"
+
+
+def test_a_recording_asks_the_provider_the_target_names(bridge, config, monkeypatch, tmp_path):
+    from ai_frontdesk import CodexModel
+
+    monkeypatch.delenv("FRONTDESK_CODEX", raising=False)
+    monkeypatch.delenv("FRONTDESK_CODEX_HOME", raising=False)
+    gpt = bridge.asked(config, "gpt-6.2-sol", "codex")
+    # a folder of Codex's own, inside the repository and out of git
+    assert isinstance(gpt, CodexModel) and (gpt.name, gpt.command) == ("gpt-6.2-sol", ["codex"])
+    assert gpt.home == BRIDGE.parent.parent / ".local" / "codex" and gpt.config.effort == config.model.effort
+    monkeypatch.setenv("FRONTDESK_CODEX", "/opt/codex/bin/codex")
+    monkeypatch.setenv("FRONTDESK_CODEX_HOME", str(tmp_path / "codex"))
+    there = bridge.asked(config, "gpt-6-luna", "codex")
+    assert (there.command, there.home) == (["/opt/codex/bin/codex"], tmp_path / "codex")
+    monkeypatch.setattr(bridge, "AnthropicModel", lambda model: ("claude", model.name, model.provider))
+    assert bridge.asked(config, "claude-haiku-5-5", "anthropic") == ("claude", "claude-haiku-5-5", "anthropic")
