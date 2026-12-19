@@ -109,12 +109,12 @@ Everything the desk leaves for the team is recorded before it is delivered, and 
 
 ```python
 for waiting in desk.queue():
-    for notice in waiting.items:                # handoff | draft | message | alert | document
+    for notice in waiting.items:  # handoff | draft | message | alert | document
         ...
-desk.approve(draft_id)                          # send it as written
-desk.approve(draft_id, "We open at 8:00.")      # or rewritten
-desk.discard(draft_id, "Too long: one line.")   # not this one: the agent writes it again
-desk.keep(draft_id)                             # and that reason is guidance for the subject from now on
+desk.approve(draft_id)  # send it as written
+desk.approve(draft_id, "We open at 8:00.")  # or rewritten
+desk.discard(draft_id, "Too long: one line.")  # not this one: the agent writes it again
+desk.keep(draft_id)  # and that reason is guidance for the subject from now on
 ```
 
 Dropping a reply takes a reason. The agent is told it, in the team's words, and writes the reply again in the same conversation; the new one waits for the team like the first. `keep`, or `guide(subject, text)`, turns a correction into guidance for a subject: a short, dated list the agent is given after `route` in every conversation, which the team reads with `guidance()` and shortens with `forget()`. Nothing is trained. The agent follows the list because the list is in front of it, and when the list changes it is told so.
