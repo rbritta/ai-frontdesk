@@ -26,6 +26,14 @@ def main(argv: list[str] | None = None) -> int:
     counted.add_argument("--config")
     counted.add_argument("--since", help="only what was recorded on or after this date (YYYY-MM-DD)")
     counted.add_argument("--json", action="store_true", help="the numbers as JSON")
+    whatsapp = commands.add_parser(
+        "serve", help="run the front desk on WhatsApp: the Cloud API's webhook, and the messages the desk starts"
+    )
+    whatsapp.add_argument("--config")
+    whatsapp.add_argument(
+        "--host", default="127.0.0.1", help="where to listen (default: 127.0.0.1, behind a proxy or a tunnel that speaks TLS)"
+    )
+    whatsapp.add_argument("--port", type=int, default=8090)
     served = commands.add_parser("agenda-server", help="serve the reference agenda over MCP, on stdin and stdout")
     served.add_argument("--config", required=True, help="the agenda's settings (agenda.toml)")
     served.add_argument("--database", help="the SQLite file (default: the one the settings name)")
@@ -48,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         return corrections(config, args.since)
     if args.command == "report":
         return numbers(config, args.since, args.json)
+    if args.command == "serve":
+        return serve(config, args.host, args.port)
     return talk(config, args.address, args.name)
 
 
@@ -66,6 +76,13 @@ def show(config) -> int:
 
         asked = f"; it asks for: {', '.join(k.name for k in config.documents.kinds)}" if config.documents.kinds else ""
         print(f"files are kept under {config.documents.folder}: {takes(config.documents)}{asked}")
+    if config.whatsapp:
+        channel = config.whatsapp
+        print(f"on WhatsApp: number {channel.phone_number_id}; the team's numbers end in {', '.join(n[-4:] for n in channel.team)}")
+        for key in dict.fromkeys(rule.message for rule in (config.outreach.rules if config.outreach else ())):
+            template = channel.templates.get(key)
+            how = f"goes as the template `{template}`" if template else "has no template: it reaches only who wrote in the last 24 hours"
+            print(f"  the message `{key}` {how}")
     return 0
 
 
@@ -96,9 +113,50 @@ def numbers(config, since: str | None, as_json: bool) -> int:
 
 
 def talk(config, address: str, name: str | None) -> int:
+    from .console import Console
+
+    return with_desk(config, lambda desk: Console(desk, address, name).run())
+
+
+def serve(config, host: str, port: int) -> int:
+    """The front desk on WhatsApp, until interrupted."""
+    import logging
+    import os
+
+    from . import whatsapp
+
+    settings = config.whatsapp
+    if settings is None:
+        print("ai-frontdesk: the configuration has no [whatsapp]", file=sys.stderr)
+        return 2
+    secrets = {name: os.environ.get(name, "").strip() for name in (settings.token_env, settings.secret_env, settings.verify_env)}
+    missing = [name for name, value in secrets.items() if not value]
+    if missing:
+        print(f"ai-frontdesk: [whatsapp] reads its secrets from the environment, and {', '.join(missing)} is not set", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    def run(desk) -> None:
+        cloud = whatsapp.Cloud(settings, secrets[settings.token_env])
+        channel = whatsapp.WhatsApp(desk, cloud, secret=secrets[settings.secret_env], verify=secrets[settings.verify_env])
+        http = whatsapp.server(channel, host, port)
+        channel.start()
+        print(f"ai-frontdesk: the webhook is at http://{host}:{http.server_address[1]}{whatsapp.PATH}", file=sys.stderr)
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            http.server_close()
+            channel.close()
+
+    return with_desk(config, run)
+
+
+def with_desk(config, use) -> int:
+    """Open the deployment (its knowledge, its agenda, the model), hand its front desk to `use`, and close it."""
     from .agenda import AgendaError, open_agenda
     from .agent import Frontdesk
-    from .console import Console
     from .mcp import McpError
     from .knowledge import RecallKnowledge
     from .model import AnthropicModel
@@ -108,7 +166,7 @@ def talk(config, address: str, name: str | None) -> int:
     try:
         agenda = open_agenda(config.agenda, config.root) if config.agenda else None
         with Frontdesk(config, AnthropicModel(config.model), knowledge=knowledge, agenda=agenda) as desk:
-            Console(desk, address, name).run()
+            use(desk)
     except (McpError, AgendaError) as e:
         print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)
         return 1

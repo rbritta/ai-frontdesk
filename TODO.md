@@ -5,12 +5,12 @@ What is planned, in the order it will be built. What is done is in the [changelo
 ## Before 0.1.0
 
 - **Evals, recorded**: the 40 cases in [`evals`](evals) have graders and no answers yet. Record them, lock the reviewed expectations, replay them in CI, and add a judge where a pattern is too blunt (a clinical opinion, a decline).
-- **The team's channel**: the queue, drafts and notes delivered where the team already is (a group chat, an inbox), and the team's replies there read as what the console's commands do.
-- **WhatsApp**: the Cloud API as a channel (webhook in, messages and templates out), tested against a fake, with the pass for the messages the desk starts on a timer.
+- **WhatsApp, against Meta**: the channel is tested against a stand-in. Run it on a real number, and correct what the documentation did not say.
 - **The same suite on three models**, with the table of what each costs and gets right.
 
 ## Later
 
+- On WhatsApp: a template for the team's notices, so that they arrive after 24 hours of silence; a file a person sent, forwarded to the team's chat; the messages the team sends from the WhatsApp Business app, read by the desk; what arrived and was not answered yet, kept across a restart.
 - Audio in, and images the model reads (a photo of a form, not an exam).
 - Files out: the team sending a person a document through the desk.
 - A retention rule for the files people sent.

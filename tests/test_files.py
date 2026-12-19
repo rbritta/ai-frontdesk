@@ -195,6 +195,20 @@ def test_a_file_that_cannot_be_written_is_not_on_record_and_the_team_is_told(des
     assert desk.store.files(1) == []
 
 
+def test_a_file_the_channel_could_not_get_is_a_fault_too(desk_of, filing, tmp_path):
+    desk = desk_of([call("route", subject="other")], [say("Sorry, your file did not arrive.")], config=filing)
+    gone = Attachment("exam.pdf", "application/pdf", b"", lost="could not be fetched from the channel: it expired")
+    never = Attachment("clip.mp4", "video/mp4", b"", lost="could not be fetched from the channel: it expired")
+    desk.receive(Inbound("+1", "my exam", files=(gone, never)))
+    assert "The person sent a PDF, and the system failed to keep it: a fault on the business's side" in told(desk)
+    assert "that was not kept: not a kind of file the business receives here" in told(desk), (
+        "what it would not take anyway is refused as ever"
+    )
+    (alert,) = desk.operator.take()
+    assert (alert.kind, alert.reason) == ("alert", "a file the person sent could not be fetched from the channel: it expired")
+    assert desk.store.files(1) == [] and not (tmp_path / "files").exists()
+
+
 def test_the_console_sends_and_lists_files(desk_of, filing, tmp_path):
     desk = desk_of([call("route", subject="other")], [say("Received, thank you.")], config=filing)
     lines: list[str] = []

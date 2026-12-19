@@ -41,8 +41,9 @@ from .tools import ToolBox, Turn
 
 # a turn the harness reopens has to start with a user message; this is the one that carries no one's words
 NOBODY = "(no new message from the person)"
-# and this is the one for a file sent with nothing written
+# and these are the ones for a turn with nothing written
 NO_WORDS = "(the person sent a file, and wrote nothing with it)"
+NOT_READ = "(the person sent something that is not text, and wrote nothing with it)"
 # every message that tells the model a reply was held starts like this: they quote the reply, so they are
 # left out of what a later reply may cite as a source
 HELD = "The system did not send your last reply"
@@ -76,6 +77,8 @@ class Inbound:
     name: str | None = None
     # what they attached, already downloaded by the channel
     files: tuple[Attachment, ...] = ()
+    # what they sent that the channel cannot hand over as words or as a file: "a voice message", "a location"
+    unread: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -360,23 +363,30 @@ class _TurnRun:
         first = self.inbound[0]
         self.contact = self.store.contact(first.channel, first.address, first.name)
         self.before = self.store.last_message(self.contact.id)
-        fresh, arrived = [], []
+        fresh, arrived, unread = [], [], []
         for m in self.inbound:
             text = m.text.strip()
-            if not text and not m.files:
+            if not text and not m.files and not m.unread:
                 continue
-            sent = f"[sent {len(m.files)} file(s)]" if m.files else ""
-            if not self.store.log(self.contact.id, "in", " ".join(x for x in (text, sent) if x), m.id):
+            sent = [f"[sent {len(m.files)} file(s)]"] if m.files else []
+            sent += [f"[sent {what}]" for what in m.unread]
+            if not self.store.log(self.contact.id, "in", " ".join(x for x in (text, *sent) if x), m.id):
                 continue  # the channel delivered this one before
             fresh.extend([text] if text else [])
             arrived.extend(m.files)
-        if not fresh and not arrived:
+            unread.extend(m.unread)
+        if not fresh and not arrived and not unread:
             return []
-        self.text = "\n".join(fresh) or NO_WORDS
+        self.text = "\n".join(fresh) or (NO_WORDS if arrived else NOT_READ)
         # kept before anything else is decided: whoever answers, the file is not lost
         self.file_notes, self.kept, lost = filing.receive(self.config.documents, self.store, self.contact, arrived)
         for why in lost:
             self.desk.notify(Notice("alert", self.contact, reason=why))
+        if unread:
+            self.file_notes.append(
+                f"The person sent {', '.join(unread)}. This channel cannot pass that on to you or to the team: tell them, and ask "
+                "them to write it instead."
+            )
         self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date(), before=self.before)
 
         handoff = self.store.handoff(self.contact.id)

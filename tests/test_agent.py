@@ -5,7 +5,7 @@ import dataclasses
 import pytest
 
 from ai_frontdesk import Inbound, ModelError, ModelReply, Store, Usage
-from ai_frontdesk.agent import HELD, NOBODY
+from ai_frontdesk.agent import HELD, NOBODY, NOT_READ
 from ai_frontdesk.config import Prices
 from ai_frontdesk.testing import call, say, thought
 
@@ -472,3 +472,24 @@ def test_no_tool_takes_whose_record_as_an_argument(desk_of):
     for tool in desk.tools:
         assert tool["strict"] is True and tool["input_schema"]["additionalProperties"] is False
         assert not {"contact", "contact_id", "address", "phone", "patient", "person"} & set(tool["input_schema"]["properties"])
+
+
+def test_what_a_channel_cannot_hand_over_is_said_and_not_guessed(desk_of):
+    desk = desk_of(
+        [call("route", subject="other")],
+        [say("I can't listen to voice messages here. Could you write it?")],
+        [call("route", subject="prices")],
+    )
+    out = desk.receive(Inbound("+1", "", unread=("a voice message", "a location")))
+    assert out[-1].text == "I can't listen to voice messages here. Could you write it?"
+    first = desk.model.requests[0]["messages"]
+    assert first[0]["content"][0]["text"] == NOT_READ, "the turn happens, with no words of theirs to read"
+    assert "The person sent a voice message, a location. This channel cannot pass that on to you or to the team" in first[1]["content"]
+    assert desk.store.messages(1)[0]["text"] == "[sent a voice message] [sent a location]", "and the record says what came"
+
+    desk.receive(Inbound("+1", "how much is an implant?"))
+    desk.receive(Inbound("+1", "listen to this", unread=("a voice message",)))
+    assert len(desk.model.requests) == 3, "a person has the conversation: the agent is not asked"
+    assert desk.store.messages(1)[-1]["text"] == "listen to this [sent a voice message]"
+    assert desk.store.take_notes(1)[-1].startswith("The person sent a voice message."), "it is told when the conversation is its own again"
+    assert desk.receive(Inbound("+1", "")) == [], "nothing at all is not a turn"

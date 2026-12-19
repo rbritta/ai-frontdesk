@@ -367,6 +367,11 @@ class Store:
     def last_message(self, contact_id: int) -> int:
         return self._one("SELECT COALESCE(MAX(id), 0) AS n FROM messages WHERE contact_id = ?", contact_id)["n"]
 
+    def last_from(self, contact_id: int) -> datetime | None:
+        """When the person last wrote."""
+        at = self._one("SELECT MAX(at) AS at FROM messages WHERE contact_id = ? AND direction = 'in'", contact_id)["at"]
+        return parse_stamp(at) if at else None
+
     def messages(self, contact_id: int, since_id: int = 0) -> list[dict]:
         rows = self._run("SELECT * FROM messages WHERE contact_id = ? AND id > ? ORDER BY id", contact_id, since_id).fetchall()
         return [dict(r) for r in rows]

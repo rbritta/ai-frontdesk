@@ -125,3 +125,14 @@ def test_what_was_stored_is_there_after_reopening(tmp_path, clock):
         ada = store.contact("console", "+1")
         assert ada.name == "Ada" and store.handoff(ada.id).reason == "why"
         assert store.transcript(store.conversation(ada.id).id) == [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
+
+
+def test_when_a_person_last_wrote(store, clock):
+    ada = store.contact("whatsapp", "+1")
+    assert store.last_from(ada.id) is None
+    store.log(ada.id, "in", "hi")
+    wrote = clock.now
+    clock.advance(hours=3)
+    store.log(ada.id, "out", "hello!")
+    store.log(ada.id, "team", "a person here")
+    assert store.last_from(ada.id) == wrote, "what the desk and the team sent does not count"

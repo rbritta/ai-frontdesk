@@ -2,7 +2,7 @@
 
 The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, keeps the files people send for the team, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue and its corrections, the report, the traces and the guards work and are tested. The [evals](evals) have 40 cases and checked graders, and no recorded answers yet, so there are no numbers here. A channel for the team other than the console and the WhatsApp channel are not written: see the [roadmap](TODO.md).
+**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue and its corrections, the report, the traces and the guards work and are tested. The WhatsApp channel is written to the shapes Meta documents and tested against a stand-in for its API: it has not run against Meta yet. The [evals](evals) have 40 cases and checked graders, and no recorded answers yet, so there are no numbers here. What is left before the first release is in the [roadmap](TODO.md).
 
 ## Try it
 
@@ -123,6 +123,33 @@ The agent can also leave the team a note without calling anyone (`tell_team`: "w
 
 `ai-frontdesk corrections` writes every reply the team rewrote or dropped as an eval case still to confirm, in the JSONL that [ai-crashtest](https://github.com/rbritta/ai-crashtest) reads: the person's messages, what the team sent as the known-good answer or what the agent wrote as the known-bad one, and the team's reason. These are real conversations: they are for the deployment's own suite, and to be read before they go anywhere else.
 
+## On WhatsApp
+
+`ai-frontdesk serve` runs the desk on Meta's [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api): a webhook for what people write, the Graph API for what the desk sends, and the pass over the agenda on a timer.
+
+```toml
+[whatsapp]
+phone_number_id = "106540352242922"
+team = ["+1 207 555 0199"]          # the team's own numbers
+wait_seconds = 8                    # messages one person sends this close together are one turn
+
+[whatsapp.templates]                # the approved messages Meta knows as templates
+reminder = "appointment_reminder"
+```
+
+```sh
+export WHATSAPP_TOKEN=... WHATSAPP_APP_SECRET=... WHATSAPP_VERIFY_TOKEN=...
+ai-frontdesk serve --config examples/clinic      # listens on 127.0.0.1:8090, at /webhook
+```
+
+- A delivery is read only when Meta signed it with the app's secret, and one delivered twice is answered once.
+- A photo or a PDF is fetched and kept as any file is. A voice message, a video or a location is not read: the agent is told what arrived, so that it can say so.
+- A message the desk starts goes as plain text to someone who wrote in the last 24 hours and as its template to anyone else, with the fields the approved text uses, by name. `ai-frontdesk check` lists the started messages that have no template.
+- The team works from its own WhatsApp. Each notice arrives there with the desk's number for the person and what can be written back, and a line written back is a command: `queue`, `send 12`, `drop 12 too long`, `say #5 ...`, `back #5`.
+- A message that does not go out, refused by the API or reported undelivered later, becomes a note for the team with WhatsApp's reason.
+
+The setup, the template format and every command are in [docs/WHATSAPP.md](docs/WHATSAPP.md).
+
 ## What code decides
 
 The prompt asks for the right behavior. These do not depend on it:
@@ -159,7 +186,7 @@ with Frontdesk(config, AnthropicModel(config.model), knowledge=RecallKnowledge(c
         send(message.address, message.text)  # your channel
 ```
 
-`desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), and alerts nobody is waiting on. `queue`, `approve`, `discard`, `keep`, `guide`, `clear`, `say` and `release` are the team's side, and `tick` is the pass for the messages the desk starts.
+`desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), and alerts nobody is waiting on. `queue`, `approve`, `discard`, `keep`, `guide`, `clear`, `say` and `release` are the team's side, and `tick` is the pass for the messages the desk starts. `ai_frontdesk.whatsapp.WhatsApp` is a channel and an operator built on these, and `ai_frontdesk.team.TeamDesk` reads the team's lines for any channel that is a chat.
 
 ## Testing a deployment without a model
 
@@ -203,14 +230,16 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 - That the person was asked before a booking is enforced; that their next message was a yes is the model's reading. A "no, the other one" followed by the same call would book.
 - The agenda contract has no notion of two people writing from one address, and the reference server is an example, not scheduling software.
 - The messages the desk starts come from polling: one read of the agenda per pass, and a change is seen at the next pass. A message after a visit needs the agenda to say the visit happened. There is one reminder per appointment time, and none for an appointment booked with less time to go than the reminder's notice.
-- Sending a started message as a WhatsApp template is the channel's job, and the WhatsApp channel is not written: `Outbound.template` and `Outbound.fields` are there for it.
+- The WhatsApp channel has not run against Meta. Its requests, the deliveries it reads, the error codes it explains and the template format follow Meta's documentation as of December 2026, and the tests run against a stand-in on 127.0.0.1.
+- On WhatsApp a template stands for an approved text, and nothing compares the two: the store records the text, the person receives the template. Notices to the team are plain messages, which reach a team number only within 24 hours of it last writing to the desk; a file a person sends stays on the server, and the team's chat gets its name. More in [docs/WHATSAPP.md](docs/WHATSAPP.md).
+- A message Meta delivered and the process had not answered yet is lost if the process is killed: the wait before a turn is in memory.
 - Files are kept, not read: nothing extracts text from them, no model looks at an image, and nothing scans them for malware. JPEG, PNG and PDF are checked by their first bytes; any other type you list is taken on the channel's word. They are plain files under the deployment's folder, with no encryption and nothing that deletes them: who can read that folder, its backup and how long a file stays are the deployment's to decide.
 - Guidance is a list the agent reads, not training, and no code checks a reply against it: whether a piece of guidance was followed is what the team sees in the next draft, and what an eval case can measure.
-- The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`), and the only operator written is the console.
+- The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`): the console prints it, and the WhatsApp channel sends it to the team's numbers.
 - The report counts what one store recorded. "Without a person" means no turn of the conversation called one, not that the person got what they needed; a reminder counts as confirmed when the agenda says so at the desk's last pass, whoever confirmed it.
 - The spans of model requests are the Anthropic SDK's own, nested under the turn's. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
 - Signal phrases are literal phrases, in the languages you list them in.
-- One process, one SQLite file. Nothing here is a queue.
+- One process, one SQLite file, and on WhatsApp up to four people answered at the same time. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.
 
 ## Background

@@ -6,6 +6,7 @@ deployment. By words it needs no model at all; point its embedder at one to sear
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -29,16 +30,20 @@ class RecallKnowledge:
         from ai_recall import Recall, load_config
 
         self._recall = Recall(load_config(config), log=log.info)
+        # a channel answers several people at once, and the index is one connection
+        self._lock = threading.Lock()
         self.sync()
 
     def sync(self) -> None:
         """Index what changed in the documents. A source that fails is logged, and the others are searched."""
-        report = self._recall.sync()
+        with self._lock:
+            report = self._recall.sync()
         for error in report.errors:
             log.warning("knowledge: %s", error)
 
     def search(self, query: str, k: int = 4) -> list[Passage]:
-        hits, warnings = self._recall.search(query, k=k)
+        with self._lock:
+            hits, warnings = self._recall.search(query, k=k)
         for warning in warnings:
             log.warning("knowledge: %s", warning)
         return [Passage(ref=h.ref, title=" > ".join(x for x in (h.title, h.heading) if x), text=h.text) for h in hits]

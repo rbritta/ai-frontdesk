@@ -167,6 +167,29 @@ class OutreachConfig:
 
 
 @dataclass(frozen=True)
+class WhatsAppConfig:
+    """The WhatsApp Cloud API as a channel. The secrets are named, not written: each is read from the
+    environment variable the configuration points at."""
+
+    phone_number_id: str
+    token_env: str = "WHATSAPP_TOKEN"
+    # signs every webhook: a request without a valid signature is refused
+    secret_env: str = "WHATSAPP_APP_SECRET"
+    # what Meta sends back when it checks the webhook's address
+    verify_env: str = "WHATSAPP_VERIFY_TOKEN"
+    api: str = "https://graph.facebook.com/v26.0"
+    # the team's own numbers: what they write is a command, and they are sent the notices
+    team: tuple[str, ...] = ()
+    # messages one person sends within this many seconds of each other are one turn
+    wait_seconds: float = 8.0
+    # how often the desk makes its pass over the agenda, for the messages it starts
+    tick_minutes: float = 5.0
+    # the approved messages Meta knows as templates: the key in [messages] -> the template's name
+    templates: dict[str, str] = field(default_factory=dict)
+    language: str = "en_US"
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     business: Business
@@ -181,6 +204,7 @@ class Config:
     agenda: AgendaConfig | None = None
     outreach: OutreachConfig | None = None
     documents: DocumentsConfig | None = None
+    whatsapp: WhatsAppConfig | None = None
 
     def message(self, key: str) -> str:
         return self.messages[key]
@@ -250,7 +274,20 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     root = Path(root)
     _only(
         data,
-        ("business", "model", "limits", "store", "knowledge", "agenda", "outreach", "documents", "registration", "subjects", "messages"),
+        (
+            "business",
+            "model",
+            "limits",
+            "store",
+            "knowledge",
+            "agenda",
+            "outreach",
+            "documents",
+            "whatsapp",
+            "registration",
+            "subjects",
+            "messages",
+        ),
         "frontdesk.toml",
     )
 
@@ -402,6 +439,54 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         agenda=agenda,
         outreach=outreach,
         documents=_documents(data, root) if "documents" in data else None,
+        whatsapp=_whatsapp(data, messages) if "whatsapp" in data else None,
+    )
+
+
+def digits(number: str) -> str:
+    """A phone number as WhatsApp writes it: the digits, with the country code and no plus sign."""
+    return "".join(c for c in number if c.isdigit())
+
+
+def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
+    """[whatsapp]: the Cloud API's phone number, where its secrets are, the team's numbers, the templates."""
+    w = _table(data, "whatsapp")
+    keys = (
+        "phone_number_id",
+        "token_env",
+        "secret_env",
+        "verify_env",
+        "api",
+        "team",
+        "wait_seconds",
+        "tick_minutes",
+        "templates",
+        "language",
+    )
+    _only(w, keys, "[whatsapp]")
+    templates = w.get("templates", {})
+    if not isinstance(templates, dict) or not all(isinstance(v, str) and v.strip() for v in templates.values()):
+        raise ConfigError("[whatsapp.templates] maps a key of [messages] to the name of the template Meta approved for it")
+    for key in templates:
+        if key not in messages:
+            raise ConfigError(f"[whatsapp.templates]: [messages] has no {key!r}")
+    team = tuple(digits(n) for n in _phrases(w, "team", "[whatsapp]"))
+    if not team or not all(team):
+        raise ConfigError(
+            "[whatsapp]: `team` lists the team's own phone numbers, with the country code: drafts and calls for a person go to them"
+        )
+    defaults = WhatsAppConfig(phone_number_id="")
+    return WhatsAppConfig(
+        phone_number_id=_text(w, "phone_number_id", "[whatsapp]"),
+        token_env=_text(w, "token_env", "[whatsapp]", defaults.token_env),
+        secret_env=_text(w, "secret_env", "[whatsapp]", defaults.secret_env),
+        verify_env=_text(w, "verify_env", "[whatsapp]", defaults.verify_env),
+        api=_text(w, "api", "[whatsapp]", defaults.api).rstrip("/"),
+        team=team,
+        wait_seconds=_number(w, "wait_seconds", "[whatsapp]", defaults.wait_seconds, float, 0),
+        tick_minutes=_number(w, "tick_minutes", "[whatsapp]", defaults.tick_minutes, float, 0.1),
+        templates={k: v.strip() for k, v in templates.items()},
+        language=_text(w, "language", "[whatsapp]", defaults.language),
     )
 
 

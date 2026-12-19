@@ -63,6 +63,15 @@ hours = 2
 message = "missed"
 mode = "draft"
 
+# On WhatsApp (ai-frontdesk serve): uncomment and fill in. The token, the app secret and the verify token are
+# read from the environment (WHATSAPP_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN). See docs/WHATSAPP.md.
+# [whatsapp]
+# phone_number_id = "106540352242922"
+# team = ["+1 207 555 0199"]
+#
+# [whatsapp.templates]
+# reminder = "appointment_reminder"
+
 # Files people send (a photo, a PDF) are kept for the team under this folder, and the agent never opens
 # one. `kinds` are the documents the business asks for: the agent can ask for one and file what arrives.
 [documents]

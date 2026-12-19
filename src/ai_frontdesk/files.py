@@ -33,6 +33,8 @@ class Attachment:
     name: str
     media_type: str
     data: bytes
+    # set by a channel that could not get the bytes: why, as the team is told ("could not be fetched from ...")
+    lost: str = ""
 
 
 def size(n: int) -> str:
@@ -50,6 +52,12 @@ def takes(config: DocumentsConfig) -> str:
     names = [NAMES.get(t, t) for t in config.types]
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     return f"{listed} files up to {config.max_mb:g} MB"
+
+
+FAULT = (
+    "The person sent {sort}, and the system failed to keep it: a fault on the business's side, not theirs. Tell them it did not "
+    "arrive and that the team was told; they can send it again later."
+)
 
 
 def refusal(config: DocumentsConfig, file: Attachment) -> str | None:
@@ -78,6 +86,10 @@ def receive(
     notes, kept, lost = [], [], []
     for file in files:
         sort = SORTS.get(file.media_type, "a file")
+        if file.lost and file.media_type in config.types:
+            lost.append(f"a file the person sent {file.lost}")
+            notes.append(FAULT.format(sort=sort))
+            continue
         why = refusal(config, file)
         if why:
             notes.append(f"The person sent {sort} that was not kept: {why}. Tell them so. The business takes {takes(config)}.")
@@ -93,10 +105,7 @@ def receive(
             # the record goes with the file: a row without a file would be a document nobody can open
             store.drop_file(file_id)
             lost.append(f"a file the person sent could not be written under {folder}: {e}")
-            notes.append(
-                f"The person sent {sort}, and the system failed to keep it: a fault on the business's side, not theirs. Tell them it did "
-                "not arrive and that the team was told; they can send it again later."
-            )
+            notes.append(FAULT.format(sort=sort))
             continue
         store.place_file(file_id, str(path))
         kept.append(file_id)
