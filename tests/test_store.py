@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import pytest
+
+from ai_frontdesk import Store
+
+
+@pytest.fixture
+def store(clock):
+    with Store(":memory:", clock) as s:
+        yield s
+
+
+def test_a_person_is_an_address_on_a_channel(store):
+    ada = store.contact("whatsapp", "+1", "Ada")
+    assert (ada.id, ada.name, ada.registration, ada.disclosed) == (1, "Ada", {}, False)
+    assert store.contact("whatsapp", "+1", "Someone else").name == "Ada", "the first name the channel gave is kept"
+    assert store.contact("console", "+1").id == 2, "the same address on another channel is another person"
+    assert store.contact("whatsapp", "+2").name is None and store.contact("whatsapp", "+2", "Bo").name == "Bo"
+    assert store.contact_by_id(1).address == "+1"
+    with pytest.raises(LookupError, match="no contact 9"):
+        store.contact_by_id(9)
+
+
+def test_disclosure_and_registration_are_kept(store):
+    ada = store.contact("console", "+1")
+    store.set_disclosed(ada.id)
+    assert store.save_registration(ada.id, {"full_name": "Ada"}) == {"full_name": "Ada"}
+    assert store.save_registration(ada.id, {"reason": "cleaning", "full_name": "Ada Byron"}) == {
+        "full_name": "Ada Byron",
+        "reason": "cleaning",
+    }
+    again = store.contact("console", "+1")
+    assert again.disclosed and again.registration == {"full_name": "Ada Byron", "reason": "cleaning"}
+
+
+def test_a_message_the_channel_repeats_is_logged_once(store):
+    ada, bo = store.contact("console", "+1"), store.contact("console", "+2")
+    assert store.log(ada.id, "in", "hi", "id-1") is True
+    assert store.log(ada.id, "in", "hi", "id-1") is False
+    assert store.log(bo.id, "in", "hi", "id-1") is True, "ids are the channel's, per person"
+    assert store.log(ada.id, "out", "hello") and store.log(ada.id, "team", "Nell here")
+    assert [(m["direction"], m["text"]) for m in store.messages(ada.id)] == [("in", "hi"), ("out", "hello"), ("team", "Nell here")]
+    assert [m["text"] for m in store.messages(ada.id, since_id=store.messages(ada.id)[0]["id"])] == ["hello", "Nell here"]
+    assert store.last_message(ada.id) == store.messages(ada.id)[-1]["id"] and store.last_message(99) == 0
+
+
+def test_a_conversation_is_a_transcript_that_only_grows(store, clock):
+    ada = store.contact("console", "+1")
+    assert store.conversation(ada.id) is None and store.last_closed(ada.id) is None
+    first = store.start_conversation(ada.id, "prefix-a")
+    store.append(first.id, {"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello, how are you?"})
+    clock.advance(minutes=5)
+    store.append(first.id, {"role": "user", "content": "bye"})
+    current = store.conversation(ada.id)
+    assert (current.id, current.prefix, current.size, current.subject, current.outcome) == (first.id, "prefix-a", 3, None, None)
+    assert (current.last_at - current.started_at).total_seconds() == 300
+    assert [m["content"] for m in store.transcript(first.id)] == ["hi", "hello, how are you?", "bye"]
+    store.mark(first.id, "information", "answered")
+    store.mark(first.id, None, "quiet")
+    assert (store.conversation(ada.id).subject, store.conversation(ada.id).outcome) == ("information", "quiet"), (
+        "a turn with no subject keeps the last one"
+    )
+
+    second = store.start_conversation(ada.id, "prefix-b")
+    assert store.conversation(ada.id).id == second.id and second.size == 0
+    assert store.last_closed(ada.id).id == first.id
+    assert store.transcript(second.id) == []
+
+
+def test_one_open_handoff_per_person(store):
+    ada = store.contact("console", "+1")
+    store.log(ada.id, "in", "how much?")
+    first = store.open_handoff(ada.id, "prices", "subject: prices")
+    again = store.open_handoff(ada.id, "emergency", "another reason", urgent=True)
+    assert again.id == first.id and (again.subject, again.reason, again.urgent) == ("prices", "subject: prices", False)
+    assert first.after_message == store.last_message(ada.id)
+    assert store.handoff(ada.id).id == first.id and store.handoff(99) is None
+    assert store.release(ada.id).id == first.id
+    assert store.handoff(ada.id) is None and store.release(ada.id) is None
+    assert store.open_handoff(ada.id, "emergency", "bleeding", urgent=True).urgent is True
+
+
+def test_drafts_wait_until_the_team_decides(store):
+    ada, bo = store.contact("console", "+1"), store.contact("console", "+2")
+    one = store.add_draft(ada.id, "information", "We open at 8:00.")
+    two = store.add_draft(bo.id, None, "Hello!")
+    assert (one.status, one.sent_text) == ("pending", None)
+    assert [d.id for d in store.pending_drafts()] == [one.id, two.id] and [d.id for d in store.pending_drafts(bo.id)] == [two.id]
+    edited = store.resolve_draft(one.id, "edited", "We open at 8:30 this week.")
+    assert (edited.status, edited.sent_text, edited.text) == ("edited", "We open at 8:30 this week.", "We open at 8:00.")
+    assert [d.id for d in store.pending_drafts()] == [two.id]
+    with pytest.raises(LookupError, match="no draft 9"):
+        store.draft(9)
+
+
+def test_a_note_is_told_once(store):
+    ada = store.contact("console", "+1")
+    store.add_note(ada.id, "first")
+    store.add_note(ada.id, "second")
+    assert store.take_notes(ada.id) == ["first", "second"]
+    assert store.take_notes(ada.id) == []
+
+
+def test_turns_are_the_record_metrics_are_computed_from(store):
+    ada = store.contact("console", "+1")
+    conversation = store.start_conversation(ada.id, "p")
+    turn = dict(contact_id=ada.id, conversation_id=conversation.id, subject="information", outcome="answered", model="m", model_calls=2)
+    store.record_turn(**turn, input_tokens=10, output_tokens=5, cost_usd=0.01, seconds=1.5, tools=["route"], held=["unsourced: $95"])
+    store.record_turn(**{**turn, "outcome": "quiet", "subject": None})
+    first, second = store.turns()
+    assert (first["tools"], first["held"], first["cost_usd"], first["seconds"]) == (["route"], ["unsourced: $95"], 0.01, 1.5)
+    assert (second["tools"], second["held"], second["subject"], second["input_tokens"]) == ([], [], None, 0)
+    assert len(store.turns(ada.id)) == 2 and store.turns(99) == []
+
+
+def test_what_was_stored_is_there_after_reopening(tmp_path, clock):
+    path = tmp_path / "data" / "desk.db"
+    with Store(path, clock) as store:
+        ada = store.contact("console", "+1", "Ada")
+        conversation = store.start_conversation(ada.id, "p")
+        store.append(conversation.id, {"role": "user", "content": [{"type": "text", "text": "hi"}]})
+        store.open_handoff(ada.id, None, "why")
+    with Store(path, clock) as store:
+        ada = store.contact("console", "+1")
+        assert ada.name == "Ada" and store.handoff(ada.id).reason == "why"
+        assert store.transcript(store.conversation(ada.id).id) == [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]

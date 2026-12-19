@@ -1,0 +1,46 @@
+"""The team's side: where the agent says "someone is needed here" and leaves what it wrote for review.
+
+It is a port. The console prints the notices; a deployment sends them to wherever its people already look
+(a group chat, an inbox). The agent never waits on it: a notice is sent and the turn ends."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from .store import Contact
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Something for the team. `kind` is one of:
+
+    - `handoff`: a person must take this conversation (`urgent` when a signal phrase said so);
+    - `draft`: the agent wrote `text` for the team to send, edit or drop (`draft_id`);
+    - `message`: the person wrote while a person has the conversation."""
+
+    kind: str
+    contact: Contact
+    text: str = ""
+    subject: str | None = None
+    reason: str = ""
+    urgent: bool = False
+    draft_id: int | None = None
+
+
+class Operator(Protocol):
+    def notify(self, notice: Notice) -> None: ...
+
+
+@dataclass
+class Recorder:
+    """Keeps the notices in a list: for tests, and for a channel that shows them itself."""
+
+    notices: list[Notice] = field(default_factory=list)
+
+    def notify(self, notice: Notice) -> None:
+        self.notices.append(notice)
+
+    def take(self) -> list[Notice]:
+        taken, self.notices = self.notices, []
+        return taken

@@ -1,0 +1,405 @@
+"""Everything the front desk keeps, in one SQLite file: who wrote, what was said on the channel, what the
+model was sent, who was called, what each turn cost.
+
+Two records of a conversation live side by side on purpose. `messages` is what people saw: what the person
+wrote, what they received, what the team said. `transcript` is what the model is sent, block for block,
+and it is only ever appended to: the next request repeats the last one and adds to its end, which is what
+keeps the prompt cache warm and what models that sign their reasoning against the conversation require."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY,
+  channel TEXT NOT NULL,
+  address TEXT NOT NULL,
+  name TEXT,
+  registration TEXT NOT NULL DEFAULT '{}',
+  disclosed_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (channel, address)
+);
+CREATE TABLE IF NOT EXISTS conversations (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  prefix TEXT NOT NULL,
+  subject TEXT,
+  outcome TEXT,
+  started_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  closed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS transcript (
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+  seq INTEGER NOT NULL,
+  message TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, seq)
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  direction TEXT NOT NULL,
+  text TEXT NOT NULL,
+  channel_id TEXT,
+  at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_channel_id ON messages (contact_id, channel_id) WHERE channel_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS handoffs (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  subject TEXT,
+  reason TEXT NOT NULL,
+  urgent INTEGER NOT NULL DEFAULT 0,
+  after_message INTEGER NOT NULL DEFAULT 0,
+  opened_at TEXT NOT NULL,
+  released_at TEXT
+);
+CREATE TABLE IF NOT EXISTS drafts (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  subject TEXT,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  sent_text TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  told_at TEXT
+);
+CREATE TABLE IF NOT EXISTS turns (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  conversation_id INTEGER,
+  at TEXT NOT NULL,
+  subject TEXT,
+  outcome TEXT NOT NULL,
+  model TEXT,
+  model_calls INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  seconds REAL NOT NULL DEFAULT 0,
+  tools TEXT NOT NULL DEFAULT '[]',
+  held TEXT NOT NULL DEFAULT '[]'
+);
+"""
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def stamp(t: datetime) -> str:
+    return t.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def parse_stamp(s: str) -> datetime:
+    return datetime.fromisoformat(s)
+
+
+@dataclass
+class Contact:
+    id: int
+    channel: str
+    address: str
+    name: str | None = None
+    registration: dict = field(default_factory=dict)
+    disclosed: bool = False
+
+
+@dataclass
+class Conversation:
+    id: int
+    contact_id: int
+    prefix: str
+    subject: str | None
+    outcome: str | None
+    started_at: datetime
+    last_at: datetime
+    size: int = 0
+
+
+@dataclass
+class Handoff:
+    id: int
+    contact_id: int
+    subject: str | None
+    reason: str
+    urgent: bool
+    opened_at: datetime
+    # the last message on the channel when the person took over: what came after is theirs
+    after_message: int = 0
+
+
+@dataclass
+class Draft:
+    id: int
+    contact_id: int
+    subject: str | None
+    text: str
+    status: str
+    sent_text: str | None = None
+
+
+class Store:
+    def __init__(self, path: str | Path, clock: Callable[[], datetime] = utcnow):
+        self.clock = clock
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        # one connection, one lock: a turn is a handful of small writes, and a webhook's threads take turns
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self._db.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.executescript(SCHEMA)
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def _now(self) -> str:
+        return stamp(self.clock())
+
+    def _run(self, sql: str, *args) -> sqlite3.Cursor:
+        with self._lock:
+            return self._db.execute(sql, args)
+
+    def _one(self, sql: str, *args):
+        return self._run(sql, *args).fetchone()
+
+    # --- who
+
+    def contact(self, channel: str, address: str, name: str | None = None) -> Contact:
+        """The person behind an address, created the first time they write."""
+        with self._lock:
+            self._run(
+                "INSERT INTO contacts (channel, address, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (channel, address) DO NOTHING",
+                channel,
+                address,
+                name,
+                self._now(),
+            )
+            if name:
+                self._run("UPDATE contacts SET name = ? WHERE channel = ? AND address = ? AND name IS NULL", name, channel, address)
+            return self._contact(self._one("SELECT * FROM contacts WHERE channel = ? AND address = ?", channel, address))
+
+    def contact_by_id(self, contact_id: int) -> Contact:
+        row = self._one("SELECT * FROM contacts WHERE id = ?", contact_id)
+        if row is None:
+            raise LookupError(f"no contact {contact_id}")
+        return self._contact(row)
+
+    @staticmethod
+    def _contact(row) -> Contact:
+        return Contact(
+            id=row["id"],
+            channel=row["channel"],
+            address=row["address"],
+            name=row["name"],
+            registration=json.loads(row["registration"]),
+            disclosed=row["disclosed_at"] is not None,
+        )
+
+    def set_disclosed(self, contact_id: int) -> None:
+        self._run("UPDATE contacts SET disclosed_at = ? WHERE id = ? AND disclosed_at IS NULL", self._now(), contact_id)
+
+    def save_registration(self, contact_id: int, fields: dict) -> dict:
+        with self._lock:
+            merged = {**self.contact_by_id(contact_id).registration, **fields}
+            self._run(
+                "UPDATE contacts SET registration = ? WHERE id = ?", json.dumps(merged, ensure_ascii=False, sort_keys=True), contact_id
+            )
+            return merged
+
+    # --- what was said on the channel
+
+    def log(self, contact_id: int, direction: str, text: str, channel_id: str | None = None) -> bool:
+        """Record a message people saw. False when the channel already delivered this one (a webhook retry)."""
+        try:
+            self._run(
+                "INSERT INTO messages (contact_id, direction, text, channel_id, at) VALUES (?, ?, ?, ?, ?)",
+                contact_id,
+                direction,
+                text,
+                channel_id,
+                self._now(),
+            )
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def last_message(self, contact_id: int) -> int:
+        return self._one("SELECT COALESCE(MAX(id), 0) AS n FROM messages WHERE contact_id = ?", contact_id)["n"]
+
+    def messages(self, contact_id: int, since_id: int = 0) -> list[dict]:
+        rows = self._run("SELECT * FROM messages WHERE contact_id = ? AND id > ? ORDER BY id", contact_id, since_id).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- what the model is sent
+
+    def conversation(self, contact_id: int) -> Conversation | None:
+        row = self._one(
+            "SELECT c.*, (SELECT COUNT(*) FROM transcript t WHERE t.conversation_id = c.id) AS size"
+            " FROM conversations c WHERE contact_id = ? AND closed_at IS NULL ORDER BY id DESC LIMIT 1",
+            contact_id,
+        )
+        return self._conversation(row) if row else None
+
+    def last_closed(self, contact_id: int) -> Conversation | None:
+        row = self._one(
+            "SELECT c.*, 0 AS size FROM conversations c WHERE contact_id = ? AND closed_at IS NOT NULL ORDER BY id DESC LIMIT 1", contact_id
+        )
+        return self._conversation(row) if row else None
+
+    @staticmethod
+    def _conversation(row) -> Conversation:
+        return Conversation(
+            id=row["id"],
+            contact_id=row["contact_id"],
+            prefix=row["prefix"],
+            subject=row["subject"],
+            outcome=row["outcome"],
+            started_at=parse_stamp(row["started_at"]),
+            last_at=parse_stamp(row["last_at"]),
+            size=row["size"],
+        )
+
+    def start_conversation(self, contact_id: int, prefix: str) -> Conversation:
+        with self._lock:
+            now = self._now()
+            self._run("UPDATE conversations SET closed_at = ? WHERE contact_id = ? AND closed_at IS NULL", now, contact_id)
+            self._run(
+                "INSERT INTO conversations (contact_id, prefix, started_at, last_at) VALUES (?, ?, ?, ?)", contact_id, prefix, now, now
+            )
+            return self.conversation(contact_id)
+
+    def append(self, conversation_id: int, *messages: dict) -> None:
+        with self._lock:
+            row = self._one("SELECT COALESCE(MAX(seq), 0) AS n FROM transcript WHERE conversation_id = ?", conversation_id)
+            for i, message in enumerate(messages, row["n"] + 1):
+                self._run(
+                    "INSERT INTO transcript (conversation_id, seq, message) VALUES (?, ?, ?)",
+                    conversation_id,
+                    i,
+                    json.dumps(message, ensure_ascii=False),
+                )
+            self._run("UPDATE conversations SET last_at = ? WHERE id = ?", self._now(), conversation_id)
+
+    def transcript(self, conversation_id: int) -> list[dict]:
+        rows = self._run("SELECT message FROM transcript WHERE conversation_id = ? ORDER BY seq", conversation_id).fetchall()
+        return [json.loads(r["message"]) for r in rows]
+
+    def mark(self, conversation_id: int, subject: str | None, outcome: str) -> None:
+        self._run("UPDATE conversations SET subject = COALESCE(?, subject), outcome = ? WHERE id = ?", subject, outcome, conversation_id)
+
+    # --- a person takes over
+
+    def open_handoff(self, contact_id: int, subject: str | None, reason: str, urgent: bool = False) -> Handoff:
+        with self._lock:
+            current = self.handoff(contact_id)
+            if current:
+                return current
+            last = self.last_message(contact_id)
+            self._run(
+                "INSERT INTO handoffs (contact_id, subject, reason, urgent, after_message, opened_at) VALUES (?, ?, ?, ?, ?, ?)",
+                contact_id,
+                subject,
+                reason,
+                int(urgent),
+                last,
+                self._now(),
+            )
+            return self.handoff(contact_id)
+
+    def handoff(self, contact_id: int) -> Handoff | None:
+        """The handoff still open for this person: while there is one, the agent stays quiet."""
+        row = self._one("SELECT * FROM handoffs WHERE contact_id = ? AND released_at IS NULL ORDER BY id DESC LIMIT 1", contact_id)
+        if row is None:
+            return None
+        return Handoff(
+            row["id"],
+            row["contact_id"],
+            row["subject"],
+            row["reason"],
+            bool(row["urgent"]),
+            parse_stamp(row["opened_at"]),
+            row["after_message"],
+        )
+
+    def release(self, contact_id: int) -> Handoff | None:
+        with self._lock:
+            current = self.handoff(contact_id)
+            if current:
+                self._run("UPDATE handoffs SET released_at = ? WHERE id = ?", self._now(), current.id)
+            return current
+
+    # --- what the agent wrote for the team to send
+
+    def add_draft(self, contact_id: int, subject: str | None, text: str) -> Draft:
+        cur = self._run(
+            "INSERT INTO drafts (contact_id, subject, text, created_at) VALUES (?, ?, ?, ?)", contact_id, subject, text, self._now()
+        )
+        return self.draft(cur.lastrowid)
+
+    def draft(self, draft_id: int) -> Draft:
+        row = self._one("SELECT * FROM drafts WHERE id = ?", draft_id)
+        if row is None:
+            raise LookupError(f"no draft {draft_id}")
+        return Draft(row["id"], row["contact_id"], row["subject"], row["text"], row["status"], row["sent_text"])
+
+    def pending_drafts(self, contact_id: int | None = None) -> list[Draft]:
+        where, args = ("AND contact_id = ?", (contact_id,)) if contact_id is not None else ("", ())
+        rows = self._run(f"SELECT id FROM drafts WHERE status = 'pending' {where} ORDER BY id", *args).fetchall()
+        return [self.draft(r["id"]) for r in rows]
+
+    def resolve_draft(self, draft_id: int, status: str, sent_text: str | None = None) -> Draft:
+        self._run("UPDATE drafts SET status = ?, sent_text = ?, resolved_at = ? WHERE id = ?", status, sent_text, self._now(), draft_id)
+        return self.draft(draft_id)
+
+    # --- what the model must be told at its next turn about things that happened outside its sight
+
+    def add_note(self, contact_id: int, text: str) -> None:
+        self._run("INSERT INTO notes (contact_id, text, created_at) VALUES (?, ?, ?)", contact_id, text, self._now())
+
+    def take_notes(self, contact_id: int) -> list[str]:
+        with self._lock:
+            rows = self._run("SELECT id, text FROM notes WHERE contact_id = ? AND told_at IS NULL ORDER BY id", contact_id).fetchall()
+            self._run("UPDATE notes SET told_at = ? WHERE contact_id = ? AND told_at IS NULL", self._now(), contact_id)
+            return [r["text"] for r in rows]
+
+    # --- what a turn cost
+
+    def record_turn(self, **turn) -> int:
+        turn = {**turn, "at": self._now()}
+        for key in ("tools", "held"):
+            turn[key] = json.dumps(turn.get(key) or [])
+        keys = ", ".join(turn)
+        marks = ", ".join("?" for _ in turn)
+        return self._run(f"INSERT INTO turns ({keys}) VALUES ({marks})", *turn.values()).lastrowid
+
+    def turns(self, contact_id: int | None = None) -> list[dict]:
+        where, args = ("WHERE contact_id = ?", (contact_id,)) if contact_id is not None else ("", ())
+        rows = self._run(f"SELECT * FROM turns {where} ORDER BY id", *args).fetchall()
+        return [{**dict(r), "tools": json.loads(r["tools"]), "held": json.loads(r["held"])} for r in rows]

@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+coverage.xml
+.ruff_cache/
+.local/
+# a deployment's data: the store, the files people sent, the knowledge index
+.frontdesk/
+.recall/
+*.lock

@@ -1,0 +1,11 @@
+# What the front desk may state about the clinic: the documents in knowledge/, searched by ai-recall.
+# By words, no model is needed. To search by meaning too, point [embedder] at an embeddings endpoint.
+index = ".recall/index.db"
+
+[embedder]
+kind = "none"
+
+[[sources]]
+name = "clinic"
+kind = "folder"
+path = "knowledge"

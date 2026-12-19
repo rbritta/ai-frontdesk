@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import shutil
+
+import pytest
+
+import ai_frontdesk
+from ai_frontdesk import Frontdesk, Store
+from ai_frontdesk.cli import main
+from ai_frontdesk.console import Console
+from ai_frontdesk.testing import ScriptedModel, call, say
+
+from conftest import CLINIC, lookup, with_mode
+
+ANSWER = "We're open Monday to Friday, 8:00 to 18:00."
+
+
+@pytest.fixture
+def typed(desk_of, config):
+    """A console over a scripted desk: `lines = typed(steps...)(line, line, ...)`."""
+
+    def start(*steps, **options):
+        lines: list[str] = []
+        console = Console(desk_of(*steps, **options), address="+1", name="Ada", out=lines.append)
+
+        def type_(*typed_lines: str) -> list[str]:
+            del lines[:]
+            for line in typed_lines:
+                assert console.handle(line) is True
+            return list(lines)
+
+        type_.console = console
+        return type_
+
+    return start
+
+
+def test_a_line_is_the_person_and_the_reply_is_shown(typed):
+    type_ = typed(lookup(), [say(ANSWER)])
+    shown = type_("", "what time do you open?")
+    assert shown == [f"desk (fixed message): {type_.console.desk.config.message('disclosure')}", f"desk: {ANSWER}"]
+    assert type_("/team") == ["team: nothing is waiting"]
+
+
+def test_the_teams_side_of_a_handoff(typed):
+    type_ = typed([call("route", subject="prices")], lookup(), [say(ANSWER)])
+    desk = type_.console.desk
+    shown = type_("how much is an implant?")
+    assert shown[1] == f"desk (fixed message): {desk.config.message('prices')}"
+    assert shown[2] == "team: a person is needed [prices]: subject: prices"
+    assert type_("hello?") == ["team: the person wrote while a person has the conversation: hello?"]
+    assert type_("/team") == ["team: a person has the conversation (subject: prices); /back returns it to the agent"]
+    assert type_("/say Hi, Nell here.") == ["desk (a person): Hi, Nell here."]
+    assert type_("/back", "/back") == ["team: the agent has the conversation again", "team: no one had taken it"]
+    assert type_("and the hours?") == [f"desk: {ANSWER}"]
+
+
+def test_an_urgent_handoff_says_so(typed):
+    assert 'team: URGENT, a person is needed [emergency]: the person wrote "bleeding"' in typed()("my gum is bleeding")
+
+
+def test_the_teams_side_of_a_draft(typed, config):
+    type_ = typed(
+        lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], config=with_mode(config, "information", "draft")
+    )
+    shown = type_("hours?")
+    assert shown[-1] == f"team: draft 1 [information] waits for /send 1 or /drop 1: {ANSWER}"
+    assert type_("/team") == [f"team: draft 1 [information]: {ANSWER}"]
+    assert type_("/send 1") == [f"desk: {ANSWER}"]
+    type_("hours again?")
+    assert type_("/send 2 We open at 8:00 sharp.") == ["desk (a person): We open at 8:00 sharp."]
+    type_("and again?")
+    assert type_("/drop 3") == ["team: draft 3 dropped"]
+    assert type_("/send 3") == ["team: draft 3 was already discarded"]
+    assert type_("/send 9") == ["team: no draft 9"]
+    assert type_("/send x") == ["team: invalid literal for int() with base 10: 'x'"]
+
+
+def test_anything_else_with_a_slash_shows_the_commands(typed):
+    shown = typed()("/what", "/say")
+    assert len(shown) == 2 and all("/team" in text and "/quit" in text for text in shown)
+
+
+def test_leaving(typed, desk_of):
+    console = typed().console
+    assert console.handle("/quit") is False and console.handle(" /q ") is False
+
+    fed = iter(["/team", "/quit", "never read"])
+    out: list[str] = []
+    Console(desk_of(), out=out.append).run(read=lambda prompt: next(fed))
+    assert out[0].startswith("Type as the person") and out[1] == "team: nothing is waiting" and next(fed) == "never read"
+
+    def closed(prompt):
+        raise EOFError
+
+    Console(desk_of(), out=out.append).run(read=closed)
+
+
+def test_an_operator_that_is_not_the_recorder_gets_the_notices_itself(config, clock):
+    class Pager:
+        def __init__(self):
+            self.pages = []
+
+        def notify(self, notice):
+            self.pages.append(notice)
+
+    pager = Pager()
+    out: list[str] = []
+    with Frontdesk(config, ScriptedModel(), store=Store(":memory:", clock), operator=pager, clock=clock) as desk:
+        Console(desk, out=out.append).handle("my gum is bleeding")
+        desk.store.close()
+    assert [n.kind for n in pager.pages] == ["handoff"] and not any(line.startswith("team:") for line in out)
+
+
+# --- the command
+
+
+def test_the_version(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--version"])
+    assert stop.value.code == 0 and capsys.readouterr().out.strip() == f"ai-frontdesk {ai_frontdesk.__version__}"
+
+
+def test_no_command_shows_the_help(capsys):
+    assert main([]) == 0
+    assert "chat" in capsys.readouterr().out
+
+
+def test_check_prints_what_the_agent_is_told(capsys):
+    assert main(["check", "--config", str(CLINIC)]) == 0
+    out = capsys.readouterr().out
+    assert "Harbor Dental" in out and "You answer these:" in out
+    assert "emergency: person, signals: bleeding" in out and "information: autonomous" in out
+
+
+def test_a_configuration_problem_is_one_line_and_exit_2(tmp_path, capsys):
+    (tmp_path / "frontdesk.toml").write_text('[business]\nname = "x"\n', encoding="utf-8")
+    assert main(["check", "--config", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("ai-frontdesk: [business]: `kind` must be text") and captured.out == ""
+
+
+def test_chat_runs_the_console_over_the_deployment(tmp_path, monkeypatch, capsys):
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    made = []
+
+    def scripted(config):
+        made.append(config)
+        return ScriptedModel(
+            [call("route", subject="information"), call("search_info", query="opening hours")], [say("We open at 8:00 on weekdays.")]
+        )
+
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", scripted)
+    typed_lines = iter(["what time do you open?", "/quit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed_lines))
+    assert main(["chat", "--config", str(clinic), "--as", "+1", "--name", "Ada"]) == 0
+    out = capsys.readouterr().out
+    assert "desk: We open at 8:00 on weekdays." in out
+    assert made[0].name == "claude-opus-5-5"
+    assert (clinic / ".frontdesk" / "frontdesk.db").is_file() and (clinic / ".recall").is_dir()

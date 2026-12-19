@@ -1,0 +1,94 @@
+# Harbor Dental: a made-up clinic, and the deployment the tests, the evals and the README use.
+# Try it:  ai-frontdesk chat --config examples/clinic
+
+[business]
+name = "Harbor Dental"
+kind = "dental clinic"
+timezone = "America/New_York"
+about = """
+Address: 12 Quay Street, Portside.
+Phone and WhatsApp: (207) 555-0142.
+The team: Dr. Mara Quinn and Dr. Theo Lund (dentists), and Nell at the front desk.
+"""
+
+[model]
+name = "claude-opus-5-5"
+effort = "medium"
+
+[knowledge]
+config = "recall.toml"
+
+# What a new person is asked. The agent collects it in conversation; the code checks each value.
+[[registration]]
+name = "full_name"
+label = "Full name"
+
+[[registration]]
+name = "birth_date"
+label = "Date of birth"
+kind = "date"
+
+[[registration]]
+name = "email"
+label = "Email"
+kind = "email"
+required = false
+
+[[registration]]
+name = "reason"
+label = "What brings them in"
+
+# The subjects, and how far the agent goes in each: autonomous (it answers), draft (it writes, the team
+# sends) or person (it only calls someone). Start a subject at draft; move it up when the numbers say so.
+
+[subjects.information]
+mode = "autonomous"
+about = "Opening hours, address, parking, the services the clinic offers, payment methods, what to bring, how to prepare for a visit, the clinic's rules."
+
+[subjects.registration]
+mode = "autonomous"
+about = "Someone new who wants to be seen, or someone updating their details."
+
+[subjects.scheduling]
+mode = "person"
+reply = "scheduling"
+about = "Booking, moving or cancelling an appointment, or asking when one is."
+
+[subjects.emergency]
+mode = "person"
+reply = "emergency"
+urgent = true
+signals = ["bleeding", "swelling", "swollen", "knocked out", "severe pain", "unbearable", "emergency", "can't breathe", "accident"]
+about = "Strong pain, bleeding that does not stop, swelling, a blow to the face, a broken or knocked-out tooth: anything that may be urgent."
+
+[subjects.clinical]
+mode = "person"
+reply = "clinical"
+about = "What a symptom could be, whether a treatment is needed, which medicine to take, what an exam shows, how a recovery is going."
+
+[subjects.prices]
+mode = "person"
+reply = "prices"
+about = "What a treatment costs, a quote, a discount, instalments. The price of the first visit is public information, not this."
+
+[subjects.billing]
+mode = "person"
+about = "A payment made or owed, a receipt, an invoice, a refund, an insurance claim."
+
+[subjects.complaint]
+mode = "person"
+about = "A complaint about a visit, a professional or the clinic."
+
+[subjects.other]
+mode = "autonomous"
+about = "A greeting, a thank-you, and anything that fits no subject above. If it is a request you cannot help with, hand off."
+
+# Said by the system, word for word, never written by the model.
+[messages]
+disclosure = "Hi! You've reached Harbor Dental. I'm the clinic's virtual assistant: I can help with information and with your registration, and I bring in someone from the team for everything else."
+handoff = "I'm passing this to someone from the team. They'll reply right here."
+trouble = "Sorry, I couldn't finish that on my side. Someone from the team will pick it up and reply right here."
+scheduling = "Appointments are handled by our team. I've let them know, and they'll reply right here with the available times."
+emergency = "This sounds like it needs attention now, so I've called our team: someone will reply right here as soon as possible. If you can't wait, call us at (207) 555-0142. If you are having trouble breathing or swallowing, call 911."
+clinical = "That's a question for one of our dentists, not for me. I've passed it on, and someone from the team will reply right here."
+prices = "Prices depend on an evaluation, so the team handles them. I've passed your question on, and they'll reply right here."

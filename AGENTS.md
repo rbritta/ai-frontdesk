@@ -1,0 +1,11 @@
+# Instructions for AI agents working on ai-frontdesk
+
+- Read `README.md` (what it does, what code decides) and `src/ai_frontdesk/agent.py` (one turn, from the message to what is sent) first.
+- Run `pytest`, `ruff check .`, `ruff format --check .` and `python scripts/check_public.py` before you say a change is done.
+- Tests never call a model or the network: the model is `ScriptedModel` (`ai_frontdesk.testing`), the Anthropic adapter runs against the stub server in `tests/test_model.py`, the store is in memory, the clock is a fixture.
+- Running the agent against a real model (the console, an eval recording) costs money: ask first, and say how many calls.
+- A rule that must hold is code, with a test, not a sentence in the prompt. The prompt may ask for the same thing; the guard is what the README promises.
+- The transcript is append-only. Never edit, reorder or drop a stored message, and never put anything that changes between turns in the system prompt or the tool definitions: `test_every_request_repeats_the_one_before_and_adds_to_its_end` fails when a change does.
+- A tool never takes "whose record" as a parameter. The person comes from the channel.
+- What the person receives without the model writing it (disclosure, handoff, trouble, a subject's reply) comes from `[messages]`, word for word.
+- Everything in this repository is in English. The example business is made up. No real names, paths, phone numbers or email addresses: the publication guard fails on them.
