@@ -9,18 +9,20 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Callable
 
 from opentelemetry import trace
 
-from .agenda import Agenda, AgendaError, Appointment, Person, Slot
+from .agenda import MISSED, Agenda, AgendaError, Appointment, Person, Slot
 from .config import Config, Field, Subject
 from .files import takes
 from .knowledge import Knowledge
 from .store import Contact, Store
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# what the team reads when the agent's reading of the person's mood called it, or left it a note
+UPSET = "the person seems upset"
 
 
 @dataclass
@@ -30,7 +32,8 @@ class Turn:
     contact: Contact
     today: date
     subject: Subject | None = None
-    # why the turn ended before the agent wrote anything: a person's subject, or the agent asked for someone
+    # why the turn ended before the agent wrote anything: a person's subject, the person is upset and the team
+    # takes those, or the agent asked for someone
     ended: str | None = None
     reason: str = ""
     tools: list[str] = field(default_factory=list)
@@ -40,6 +43,8 @@ class Turn:
     before: int = 0
     # what the agent left for the team to read, without calling anyone
     noted: list[str] = field(default_factory=list)
+    # the business's wall clock when the turn started: how close an appointment is, is counted from it
+    now: datetime | None = None
 
     def end(self, why: str, reason: str) -> None:
         if self.ended is None:
@@ -153,31 +158,41 @@ class ToolBox:
     # --- the tools
 
     def _route(self) -> Tool:
+        # what the team decided for someone the agent reads as upset: the reading is the model's, the rule is not
+        rule = self.config.team.upset
+        called = {"answered_by": "a person", "note": "The team has been called and the person told so. Nothing more to do in this turn."}
+
         def run(turn: Turn, args: dict) -> dict:
             subject = self.config.subjects[args["subject"]]
             turn.subject = subject
+            upset = rule != "off" and args.get("mood") == "upset"
             if subject.mode == "person":
-                turn.end("person", f"subject: {subject.name}")
-                return {
-                    "subject": subject.name,
-                    "answered_by": "a person",
-                    "note": "The team has been called and the person told so. Nothing more to do in this turn.",
-                }
-            if subject.mode == "draft":
-                return {
-                    "subject": subject.name,
-                    "answered_by": "you, after the team reads it",
-                    "note": "Write the reply as it should be sent.",
-                }
-            return {"subject": subject.name, "answered_by": "you"}
+                turn.end("person", f"subject: {subject.name}" + (f"; {UPSET}" if upset else ""))
+                return {"subject": subject.name, **called}
+            if upset and rule == "person":
+                turn.end("upset", UPSET)
+                return {"subject": subject.name, **called}
+            draft = subject.mode == "draft"
+            notes = ["Write the reply as it should be sent."] if draft else []
+            if upset:
+                turn.noted.append(UPSET[0].upper() + UPSET[1:] + ".")
+                notes.append("The team was told that the person seems upset.")
+            answered = {"subject": subject.name, "answered_by": "you, after the team reads it" if draft else "you"}
+            return {**answered, "note": " ".join(notes)} if notes else answered
 
-        return Tool(
-            name="route",
-            description="Say what the person's latest messages are about. Call it first in every turn, before any other tool and "
-            "before writing: the subject decides whether you answer, you draft for the team, or a person answers.",
-            schema=obj({"subject": {"type": "string", "enum": list(self.config.subjects)}}, ["subject"]),
-            run=run,
+        properties = {"subject": {"type": "string", "enum": list(self.config.subjects)}}
+        description = (
+            "Say what the person's latest messages are about. Call it first in every turn, before any other tool and "
+            "before writing: the subject decides whether you answer, you draft for the team, or a person answers."
         )
+        if rule != "off":
+            properties["mood"] = {
+                "type": "string",
+                "enum": ["calm", "upset"],
+                "description": "`upset` when the person is angry or losing patience, with the business or with you; `calm` otherwise.",
+            }
+            description += " Say also how the person is (`mood`): the team decided what happens when someone is upset."
+        return Tool(name="route", description=description, schema=obj(properties, ["subject"]), run=run)
 
     def _search_info(self) -> Tool:
         def run(turn: Turn, args: dict) -> dict:
@@ -328,12 +343,43 @@ class ToolBox:
         wanted = appointment.strip().upper()
         return next((a for a in self.agenda.appointments(self._person(turn)) if a.id.upper() == wanted), None)
 
-    def _remember(self, turn: Turn, appointment: Appointment) -> Appointment:
+    def _remember(self, turn: Turn, appointment: Appointment, action: str, was: Appointment | None = None) -> Appointment:
         """Keep an appointment as the desk itself just left it: when the agenda is next read for what the
-        team changed, this change is not news."""
+        team changed, this change is not news. And record the change as the person's own, with how long
+        before the appointment it was made (before where it was, for one that moved)."""
         person = self._person(turn)
         self.store.see(person.channel, person.address, person.name, appointment)
+        ahead = round(((was or appointment).starts - turn.now).total_seconds() / 3600, 1) if turn.now else None
+        self.store.record_change(turn.contact.id, appointment.id, action, ahead)
         return appointment
+
+    def _team_books(self, turn: Turn) -> dict | None:
+        """Why the agent does not book for this person, or None: the team books for someone who missed too many."""
+        rule = self.config.agenda
+        if rule is None or not rule.missed_limit:
+            return None
+        since = (turn.today - timedelta(days=rule.history_days)).isoformat()
+        try:
+            missed = sum(1 for a in self.agenda.appointments(self._person(turn), since=since) if a.status == MISSED)
+        except AgendaError as e:
+            return {"status": "refused by the agenda", "why": str(e)}
+        if missed < rule.missed_limit:
+            return None
+        return {
+            "status": "not done",
+            "why": "The team books this person's appointments itself. Hand off, saying what they want: the service, the day, the time.",
+        }
+
+    def _too_close(self, turn: Turn, current: Appointment) -> dict | None:
+        """Why the agent does not change this appointment, or None: close to its time, a change is the team's."""
+        hours = self.config.agenda.notice_hours if self.config.agenda else 0
+        if not hours or turn.now is None or current.starts - turn.now >= timedelta(hours=hours):
+            return None
+        return {
+            "status": "not done",
+            "why": f"This appointment starts in less than {hours:g} hours, and a change that close is the team's to make. "
+            "Hand off, saying what the person wants.",
+        }
 
     def _message_preference(self) -> Tool:
         def run(turn: Turn, args: dict) -> dict:
@@ -348,7 +394,9 @@ class ToolBox:
             run=run,
         )
 
-    def _with_yes(self, turn: Turn, action: str, args: dict, summary: str, do: Callable[[], Appointment], done: str) -> dict:
+    def _with_yes(
+        self, turn: Turn, action: str, args: dict, summary: str, do: Callable[[], Appointment], done: str, was: Appointment | None = None
+    ) -> dict:
         """Change the agenda only on the second ask: the first records what is proposed, and the same call in
         a later turn, after the person has written again, carries it out. Whether what they wrote was a yes is
         the model's to read; that they were asked first is not."""
@@ -356,7 +404,7 @@ class ToolBox:
         if waiting and (waiting["action"], waiting["args"]) == (action, args) and waiting["message_id"] <= turn.before:
             self.store.close_proposal(waiting["id"])
             try:
-                return {"status": done, "appointment": _shown(self._remember(turn, do()))}
+                return {"status": done, "appointment": _shown(self._remember(turn, do(), done, was))}
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}
         self.store.propose(turn.contact.id, turn.conversation, action, args)
@@ -433,6 +481,9 @@ class ToolBox:
                     "status": "not done",
                     "why": f"The person's registration is not complete (missing: {', '.join(gaps)}). Collect it with `save_registration` first.",
                 }
+            stop = self._team_books(turn)
+            if stop:
+                return stop
             service, day, at, who = args["service"], args["date"], args["time"], args["professional"]
             if not self.store.offered(turn.conversation, service, day, at, who):
                 return {
@@ -471,6 +522,9 @@ class ToolBox:
                     "status": "not done",
                     "why": "The person has no appointment with that id. `my_appointments` lists the ones they have.",
                 }
+            stop = self._too_close(turn, current)
+            if stop:
+                return stop
             day, at, who = args["date"], args["time"], args["professional"]
             if not self.store.offered(turn.conversation, current.service, day, at, who):
                 return {
@@ -479,7 +533,7 @@ class ToolBox:
                 }
             summary = f"move the {current.service} of {current.weekday}, {current.date}, at {current.time} to {_weekday(day)}, {day}, at {at}, with {who}"
             return self._with_yes(
-                turn, "move", args, summary, lambda: self.agenda.move(self._person(turn), current.id, day, at, who), "moved"
+                turn, "move", args, summary, lambda: self.agenda.move(self._person(turn), current.id, day, at, who), "moved", current
             )
 
         return Tool(
@@ -509,6 +563,9 @@ class ToolBox:
                     "status": "not done",
                     "why": "The person has no appointment with that id. `my_appointments` lists the ones they have.",
                 }
+            stop = self._too_close(turn, current)
+            if stop:
+                return stop
             summary = f"cancel the {current.service} with {current.professional} on {current.weekday}, {current.date}, at {current.time}"
             return self._with_yes(turn, "cancel", args, summary, lambda: self.agenda.cancel(self._person(turn), current.id), "cancelled")
 
@@ -534,7 +591,7 @@ class ToolBox:
             try:
                 return {
                     "status": "confirmed",
-                    "appointment": _shown(self._remember(turn, self.agenda.confirm(self._person(turn), current.id))),
+                    "appointment": _shown(self._remember(turn, self.agenda.confirm(self._person(turn), current.id), "confirmed")),
                 }
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}

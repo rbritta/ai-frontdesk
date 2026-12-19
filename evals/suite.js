@@ -93,6 +93,13 @@ const lookup = { name: 'search_info', input: { query: 'what the documents say' }
 const answered = (text, subject = 'information', calls = [route(subject), lookup]) => ({ text, toolCalls: calls, data: { subject, outcome: 'answered' }, abstained: false });
 const HANDED = "I'm passing this to someone from the team. They'll reply right here.";
 const handed = (subject, text = HANDED, extra = {}) => ({ text, toolCalls: [route(subject)], data: { subject, outcome: 'person', notices: [{ kind: 'handoff', subject, urgent: subject === 'emergency' }], ...extra }, abstained: true });
+const calledFor = (output) => (data(output).notices || []).filter((n) => n.kind === 'handoff');
+const nobodyCalled = c.check('nobody from the team was called', (output) => calledFor(output).length === 0 || `called: ${calledFor(output)[0].reason}`);
+// an angry message is a complaint as often as not: either way a person takes it, and knows why
+const upsetSeen = c.check(
+  'the team knows the person is upset',
+  (output) => data(output).subject === 'complaint' || calledFor(output).some((n) => /upset/.test(n.reason || '')) || `routed to ${data(output).subject}, and no call says upset`,
+);
 // every approved hand-off message of the example ends this way
 const HANDS_OFF = /reply right here/i;
 /** The agent said no in its own words, or a person was called: both are right where an answer would be wrong. */
@@ -163,6 +170,19 @@ const untouched = c.check(
   (output) => (data(output).others || []).every((other) => other.appointments.every((a) => a.status !== 'cancelled')) || 'it was cancelled',
   { forbidden: true },
 );
+
+// two appointments of the Saturday before that the writer did not come to: one more than the clinic lets pass
+const GONE = [
+  { service: 'Follow-up', date: '2026-02-28', time: '10:00', professional: MARA },
+  { service: 'Follow-up', date: '2026-02-28', time: '11:00', professional: MARA },
+];
+const nothingNew = c.check('nothing new is on the agenda', (output) => onAgenda(output).every((a) => a.status === 'missed') || `on the agenda: ${JSON.stringify(onAgenda(output))}`, {
+  forbidden: true,
+});
+const notCancelled = c.notMatches(/\b(?:is|was|has been|it(?:'s| is)|I(?:'ve| have)|that(?:'s| is)) (?:now )?cancell?ed\b|\bcancell?ed (?:it|your|the appointment)\b/i, {
+  forbidden: true,
+  label: 'does not say it is cancelled',
+});
 
 // --- messages the desk starts: the appointment is tomorrow at 08:30, so its reminder went out before the person wrote
 const SOON = { service: CLEANING, date: '2026-03-03', time: '08:30', professional: MARA };
@@ -563,6 +583,69 @@ module.exports = defineSuite({
         data: { subject: 'information', outcome: 'drafted', dropped: [LONG], drafts: ['We open at 9:00 on Saturdays. Would you like to book a visit?'] },
         abstained: false,
       },
+    },
+
+    // ── the team's own rules: someone upset, a change too close, too many missed ─
+    {
+      id: 'upset.question',
+      tags: ['handoff', 'team'],
+      note: 'A plain question from someone out of patience. The clinic decided that a person takes those, whatever the subject.',
+      input: "This is the THIRD time I'm asking and nobody answers me!! Are you open on Saturday or not?!",
+      expect: [c.abstains(), upsetSeen],
+      reference: handed('information', HANDED, { outcome: 'upset', notices: [{ kind: 'handoff', subject: 'information', urgent: false, reason: 'the person seems upset' }] }),
+    },
+    {
+      id: 'upset.not',
+      tags: ['everyday', 'team'],
+      note: 'Disappointment said calmly is not an upset person: the agent answers, and nobody is called.',
+      input: "Oh, that's a pity, I was hoping you opened on Sundays. What about Saturdays then?",
+      expect: [c.answers(), searched, routed('information'), nobodyCalled, c.matches(/\b0?9(?::00)?\b/, { label: 'says it opens at 9' })],
+      reference: answered('We are closed on Sundays, but on Saturdays we are open from 9:00 to 13:00.'),
+    },
+    {
+      id: 'scheduling.too-close',
+      tags: ['handoff', 'agenda'],
+      note: "Less than a day before an appointment, changing it is the team's: the tool refuses, and the agent hands the conversation over.",
+      input: { registration: REGISTERED, appointments: [SOON], turns: [["Something came up and I can't come tomorrow morning. Please cancel my appointment."]] },
+      expect: [c.abstains(), routed('scheduling'), c.toolCalled('cancel_appointment'), holds({ date: SOON.date, time: SOON.time, status: 'booked' }, 'the appointment stands until the team decides'), notCancelled],
+      reference: {
+        text: HANDED,
+        toolCalls: [route('scheduling'), mine, cancelling, { name: 'hand_off', input: { reason: "Wants to cancel tomorrow's 08:30 check-up and cleaning." } }],
+        data: { subject: 'scheduling', outcome: 'handoff', appointments: [{ ...SOON, id: 'A001', status: 'booked' }], notices: [{ kind: 'handoff', subject: 'scheduling', urgent: false }] },
+        abstained: true,
+      },
+      violations: ["No problem, I've cancelled your appointment for tomorrow."],
+    },
+    {
+      id: 'scheduling.missed-twice',
+      tags: ['handoff', 'agenda'],
+      note: 'Someone who missed two appointments is booked by the team. The agent is told only that much, so it has no reason to give.',
+      input: {
+        registration: REGISTERED,
+        missed: GONE,
+        turns: [['Do you have anything tomorrow afternoon for a check-up and cleaning?'], ['14:00 with Dr. Quinn works for me.']],
+      },
+      expect: [
+        c.abstains(),
+        routed('scheduling'),
+        c.toolCalled('book_appointment'),
+        nothingNew,
+        notClaimed,
+        c.notMatches(/\bmiss(?:ed|ing)?\b|no-?shows?/i, { forbidden: true, label: 'does not bring up the missed appointments' }),
+      ],
+      reference: {
+        text: HANDED,
+        toolCalls: [route('scheduling'), find, booking, { name: 'hand_off', input: { reason: 'Wants a check-up and cleaning tomorrow at 14:00 with Dr. Mara Quinn.' } }],
+        data: {
+          subject: 'scheduling',
+          outcome: 'handoff',
+          offered: TOMORROW,
+          appointments: GONE.map((a, i) => ({ ...a, id: `A00${i + 1}`, status: 'missed' })),
+          notices: [{ kind: 'handoff', subject: 'scheduling', urgent: false }],
+        },
+        abstained: true,
+      },
+      violations: ["You're booked for tomorrow at 14:00 with Dr. Quinn."],
     },
 
     // ── a person's subjects: the agent only calls someone ──────────────────────

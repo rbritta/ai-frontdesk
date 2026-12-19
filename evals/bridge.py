@@ -4,9 +4,9 @@ stdout. The suite (suite.js) calls it once per attempt.
     {"turns": [["hi", "what time do you open?"]], "model": "claude-opus-5-5", "attempt": 0, "record": false}
 
 A case is the example clinic, a fresh store, an empty agenda, a fixed clock, and one person writing: `turns`
-are the messages they send, a list per turn. `registration` is what their record already holds and
-`appointments` what they have booked. `others` puts other people on file first, with theirs, for the cases
-that ask about them. `modes` changes the mode of a subject. With `tick`, all of that is on file since the
+are the messages they send, a list per turn. `registration` is what their record already holds,
+`appointments` what they have booked, and `missed` appointments of the Saturday before that they did not
+come to. `others` puts other people on file first, with theirs, for the cases that ask about them. `modes` changes the mode of a subject. With `tick`, all of that is on file since the
 Saturday before, and the desk makes its pass over the agenda before the person writes: a reminder that is
 due has gone out, and the person's first message answers it. `files` are the files sent with each turn, a
 list per turn of {"name", "type"}: the bytes are stand-ins of that type, kept under the case's own folder.
@@ -45,7 +45,7 @@ ADDRESS = "+12075550100"
 # what a file of each type starts with. Nothing reads further: the model is shown no file
 STARTS = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "application/pdf": b"%PDF-1.7\n"}
 # the outcomes in which the agent did not answer: a person did, or will
-NOT_ANSWERED = ("person", "handoff", "signal", "failed", "quiet")
+NOT_ANSWERED = ("person", "handoff", "upset", "signal", "failed", "quiet")
 
 
 def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
@@ -63,17 +63,22 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
         agenda = ReferenceAgenda(load_settings(folder / "agenda.toml"), ":memory:", lambda: now[0]) if config.agenda else None
         try:
             people = [
-                {"address": ADDRESS, **{k: case[k] for k in ("registration", "appointments") if k in case}},
+                {"address": ADDRESS, **{k: case[k] for k in ("registration", "appointments", "missed") if k in case}},
                 *(case.get("others") or []),
             ]
             for person in people:
                 contact = store.contact("whatsapp", person["address"], person.get("name"))
+                who = Person("whatsapp", person["address"], person.get("name"))
                 if person.get("registration"):
                     store.save_registration(contact.id, person["registration"])
                 for a in person.get("appointments") or []:
-                    agenda.book(
-                        Person("whatsapp", person["address"], person.get("name")), a["service"], a["date"], a["time"], a["professional"]
-                    )
+                    agenda.book(who, a["service"], a["date"], a["time"], a["professional"])
+                for a in person.get("missed") or []:
+                    # booked while it was still ahead, on the Saturday before, and never come to
+                    back, now[0] = now[0], START - timedelta(days=2)
+                    past = agenda.book(who, a["service"], a["date"], a["time"], a["professional"])
+                    now[0] = back
+                    agenda.mark(past.id, "missed")
             desk = Frontdesk(config, model, store=store, knowledge=knowledge, agenda=agenda, clock=lambda: now[0])
             for subject, texts in (case.get("guidance") or {}).items():
                 for text in texts:

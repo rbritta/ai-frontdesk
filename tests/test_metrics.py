@@ -183,3 +183,51 @@ def test_a_turn_is_a_span_with_a_span_per_tool_and_nothing_of_the_person(config,
 def test_without_a_tracer_provider_nothing_is_recorded_and_nothing_breaks(desk_of):
     desk = desk_of(lookup(), [say(ANSWER)])
     assert desk.receive(Inbound("+1", "hours?"))[-1].text == ANSWER
+
+
+def test_appointments_and_new_people_are_counted(desk_of, agenda, clock):
+    from ai_frontdesk.agenda import Person
+
+    tuesday = dict(service="First visit", date="2026-03-03", time="16:00", professional="Dr. Mara Quinn")
+    desk = desk_of(
+        [call("route", subject="scheduling"), call("find_times", service="First visit", from_date="2026-03-03", after_time="16:00")],
+        [say("I have Tuesday at 16:00 or 16:30 with Dr. Mara Quinn.")],
+        [call("route", subject="scheduling"), call("book_appointment", **tuesday)],
+        [say("A first visit with Dr. Mara Quinn on Tuesday, 2026-03-03, at 16:00. Shall I book it?")],
+        [call("route", subject="scheduling"), call("book_appointment", **tuesday)],
+        [say("Booked: Tuesday, 2026-03-03, at 16:00 with Dr. Mara Quinn.")],
+        agenda=agenda,
+    )
+    desk.store.save_registration(
+        desk.store.contact("console", "+1").id, {"full_name": "Ada Byron", "birth_date": "1990-05-17", "reason": "a check-up"}
+    )
+    for text in ("a first visit tomorrow, late afternoon?", "16:00 please", "yes"):
+        desk.receive(Inbound("+1", text))
+    bo = Person("console", "+2", "Bo Li")
+    desk.store.contact(bo.channel, bo.address, bo.name)
+    desk.store.save_registration(2, {"full_name": "Bo Li"})
+    theirs = agenda.book(bo, "Follow-up", "2026-03-03", "09:00", "Dr. Theo Lund")
+    desk.store.contact("console", "+3")
+    desk.tick()
+    clock.advance(hours=34)  # Tuesday, 19:00
+    agenda.mark("A001", "done")
+    agenda.mark(theirs.id, "missed")
+    desk.tick()
+
+    r = report(desk.store, None, desk.config)
+    assert r["appointments"] == {
+        "by_the_agent": {"booked": 1, "moved": 0, "cancelled": 0, "confirmed": 0},
+        "attended": 1,
+        "missed": 1,
+        "missed_share": 0.5,
+    }
+    assert r["new_people"] == {"wrote": 3, "registered": 1, "booked": 2, "attended": 1}, "Bo was booked by the team, and has half a record"
+    text = render(r)
+    assert "In the agenda the agent booked 1, moved 0, cancelled 0 and confirmed 0." in text
+    assert "Appointments the desk saw end: 1 attended, 1 missed (50% missed)." in text
+    assert "New people: 3 wrote, 1 registered, 2 booked, 1 attended." in text
+
+    assert report(desk.store)["new_people"]["registered"] == 2, "without the configuration, anyone with something on record"
+    later = report(desk.store, "2027-01-01", desk.config)
+    assert later["new_people"] == {"wrote": 0, "registered": 0, "booked": 0, "attended": 0}
+    assert later["appointments"]["missed_share"] is None and not any(later["appointments"]["by_the_agent"].values())

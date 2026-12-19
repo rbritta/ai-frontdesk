@@ -22,7 +22,9 @@ class Notice:
     - `message`: the person wrote while a person has the conversation;
     - `alert`: something the team should know that nobody is waiting on (`reason`): a reminder still
       unanswered, a message that could not be sent and is theirs to pass on, the agenda out of reach;
-    - `document`: the person sent a file, and it was kept (`text` names it, `reason` says where and as what).
+    - `document`: the person sent a file, and it was kept (`text` names it, `reason` says where and as what);
+    - `late`: someone has waited for the team longer than `[team]` allows (`reason` says how long): a person
+      who was called for, or a draft nobody read (`draft_id`).
 
     `about` is what the agenda knows of the person when someone is called: their next appointment, their last.
     `id` and `at` are set when the desk records the notice, which it does before it tells the operator."""

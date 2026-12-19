@@ -10,6 +10,7 @@ Lines are what the person writes. A line that starts with a slash is the team:
     /guide [subject text]  the guidance in force, or a new piece of it for a subject
     /forget N        withdraw guidance N
     /clear           this person's notes and files were read
+    /who             who this person is, for the team: their record, their appointments, what happened with them
     /say text        a person from the team writes to the person
     /back            the team gives the conversation back to the agent
     /tick            one pass over the agenda for the messages the desk starts
@@ -90,6 +91,11 @@ class Console:
                 self.out(f"team: guidance {rest} withdrawn" if self.desk.forget(int(rest)) else f"team: no guidance {rest} in force")
             elif command == "clear":
                 self.out(f"team: {self.desk.clear(self.address)} cleared")
+            elif command == "who":
+                from .team import card
+
+                for line in card(self.desk, self.desk.store.contact("console", self.address)):
+                    self.out(f"team: {line}")
             elif command == "say" and rest:
                 self.show([self.desk.say(self.address, rest)])
             elif command == "file" and rest:
@@ -165,6 +171,8 @@ def describe(notice: Notice) -> str:
         return f"team: {'URGENT, ' if notice.urgent else ''}a person is needed [{notice.subject or 'no subject'}]: {notice.reason}{known}"
     if notice.kind == "document":
         return f"team: a file arrived{who}: {notice.text}: {notice.reason}"
+    if notice.kind == "late":
+        return f"team: {'URGENT, ' if notice.urgent else ''}late{who}: {notice.reason}"
     if notice.kind == "alert":
         return f"team: note{who}: {notice.reason}" + (f": {notice.text}" if notice.text else "")
     return f"team: the person wrote while a person has the conversation: {notice.text}"

@@ -116,6 +116,8 @@ What a team number writes to the desk's number is a command:
 | `say #5 text` | Writes to person 5 as the team. |
 | `back #5` | Gives person 5's conversation back to the agent. |
 | `clear [#5]` | The notes and files of person 5, or about the desk itself, were read. |
+| `who #5` | Who person 5 is: their record, their appointments, what happened with them. |
+| `who ada` | The people a name, a piece of a phone number or a detail of the record belongs to. |
 
 Anything else is answered with this list. People are named by their number at the desk, never by a phone number typed by hand.
 

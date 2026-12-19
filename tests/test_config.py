@@ -67,6 +67,7 @@ def test_the_example_clinic_loads():
     assert (
         config.agenda.command == ("{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml") and config.agenda.subject == "scheduling"
     )
+    assert (config.agenda.history_days, config.agenda.missed_limit, config.agenda.notice_hours) == (180, 2, 24.0)
 
 
 def test_the_least_a_deployment_must_say(tmp_path):
@@ -305,3 +306,34 @@ def test_parsing_does_not_change_what_it_was_given():
     before = copy.deepcopy(data)
     parse_config(data, ".")
     assert data == before
+
+
+# --- the team's own rules
+
+
+def test_the_team_table():
+    from datetime import time
+
+    team = load_config(CLINIC).team
+    assert (team.upset, team.away) == ("person", "away")
+    assert team.hours[0] == ((time(8), time(18)),) and team.hours[5] == ((time(9), time(13)),) and team.hours[6] == ()
+    assert (team.limit("urgent"), team.limit("person"), team.limit("draft")) == (10.0, 60.0, 30.0)
+
+    bare = parse_config(parsed(), ".").team
+    assert (bare.upset, bare.hours, bare.away) == ("person", (), ""), "an upset person gets someone unless the team says otherwise"
+    assert (bare.urgent_minutes, bare.person_minutes, bare.draft_minutes) == (0.0, 0.0, 0.0), "and no wait has a limit"
+    split = parse_config(parsed(team__hours__mon=[["08:00", "12:00"], ["13:00", "18:00"]]), ".").team
+    assert len(split.hours) == 7 and len(split.hours[0]) == 2 and split.hours[1] == ()
+
+
+def test_what_the_team_table_refuses():
+    refuses("`upset` must be one of person, note, off", team__upset="handoff")
+    refuses("unknown key 'monday'; did you mean 'mon'", team__hours__monday=[["08:00", "18:00"]])
+    refuses("`mon` is a list of two times each, the first before the second", team__hours__mon=[["18:00", "08:00"]])
+    refuses("`sat` is a list of two times each", team__hours__sat=["09:00", "13:00"])
+    refuses("`tue` is a list of two times each", team__hours__tue=[["8h", "18h"]])
+    refuses(r"\[team.hours\] must be a table", team__hours=["mon"])
+    refuses("`away` names the message 'closed', and \\[messages\\] has none", team__away="closed", team__hours__mon=[["08:00", "18:00"]])
+    refuses("`away` is said outside the team's hours, and there is no \\[team.hours\\]", team__away="handoff")
+    refuses("`person_minutes` must be a number, 0 or more", team__person_minutes=-5)
+    refuses("unknown key 'sla'", team__sla=30)

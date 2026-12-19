@@ -31,6 +31,11 @@ OCCASIONS = ("booked", "moved", "cancelled", "reminder", "after", "missed")
 TEMPLATE_FIELDS = ("name", "first_name", "business", "service", "professional", "weekday", "date", "time")
 MOVED_FIELDS = ("old_weekday", "old_date", "old_time", "old_professional")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+# the weekdays as a table of hours names them, from Monday
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# what becomes of a turn in which the agent reads the person as upset: someone is called, the team is only
+# told, or the agent is not asked at all
+UPSET = ("person", "note", "off")
 
 
 class ConfigError(ValueError):
@@ -114,6 +119,10 @@ class AgendaConfig:
     timeout: float = 30.0
     # how far back the person's appointments are read, to tell the team who they are when one is called
     history_days: int = 180
+    # someone who missed this many appointments in those days is booked by the team, not by the agent. 0: no rule.
+    missed_limit: int = 0
+    # the agent moves or cancels an appointment up to this many hours before it; closer than that, the team does. 0: any time.
+    notice_hours: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -167,6 +176,28 @@ class OutreachConfig:
 
 
 @dataclass(frozen=True)
+class TeamConfig:
+    """The team's side of the deal: what an upset person gets, when the team is there, and how long a person
+    may wait for it."""
+
+    upset: str = "person"
+    # the team's hours, by weekday from Monday, each a tuple of (from, to): a wait is counted only inside
+    # them. Empty: the team is always there.
+    hours: tuple[tuple[tuple[time, time], ...], ...] = ()
+    # the approved message a person also gets when someone is called outside those hours
+    away: str = ""
+    # how many minutes of the team's hours a person may wait before the team is told again: for a call marked
+    # urgent, for any other call, and for a reply the agent wrote that waits to be read. 0: no limit.
+    urgent_minutes: float = 0.0
+    person_minutes: float = 0.0
+    draft_minutes: float = 0.0
+
+    def limit(self, what: str) -> float:
+        """The limit, in minutes, of a kind of wait: urgent, person or draft."""
+        return {"urgent": self.urgent_minutes, "person": self.person_minutes, "draft": self.draft_minutes}[what]
+
+
+@dataclass(frozen=True)
 class WhatsAppConfig:
     """The WhatsApp Cloud API as a channel. The secrets are named, not written: each is read from the
     environment variable the configuration points at."""
@@ -205,6 +236,7 @@ class Config:
     outreach: OutreachConfig | None = None
     documents: DocumentsConfig | None = None
     whatsapp: WhatsAppConfig | None = None
+    team: TeamConfig = field(default_factory=TeamConfig)
 
     def message(self, key: str) -> str:
         return self.messages[key]
@@ -284,6 +316,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
             "outreach",
             "documents",
             "whatsapp",
+            "team",
             "registration",
             "subjects",
             "messages",
@@ -399,7 +432,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     agenda = None
     if "agenda" in data:
         a = _table(data, "agenda")
-        _only(a, ("command", "url", "token_env", "subject", "timeout", "history_days"), "[agenda]")
+        _only(a, ("command", "url", "token_env", "subject", "timeout", "history_days", "missed_limit", "notice_hours"), "[agenda]")
         command = a.get("command", [])
         if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
             raise ConfigError("[agenda]: `command` must be a list: the program that serves the agenda over MCP, and its arguments")
@@ -418,6 +451,8 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
             subject=subject,
             timeout=_number(a, "timeout", "[agenda]", 30.0, float, 1),
             history_days=_number(a, "history_days", "[agenda]", 180, int, 0),
+            missed_limit=_number(a, "missed_limit", "[agenda]", 0, int, 0),
+            notice_hours=_number(a, "notice_hours", "[agenda]", 0.0, float, 0),
         )
     outreach = _outreach(data, messages, agenda) if "outreach" in data else None
 
@@ -440,6 +475,42 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         outreach=outreach,
         documents=_documents(data, root) if "documents" in data else None,
         whatsapp=_whatsapp(data, messages) if "whatsapp" in data else None,
+        team=_team(data, messages),
+    )
+
+
+def _team(data: dict, messages: dict[str, str]) -> TeamConfig:
+    """[team]: what an upset person gets, the team's hours, and how long a person may wait for the team."""
+    t = _table(data, "team")
+    _only(t, ("upset", "hours", "away", "urgent_minutes", "person_minutes", "draft_minutes"), "[team]")
+    upset = t.get("upset", "person")
+    if upset not in UPSET:
+        raise ConfigError(f"[team]: `upset` must be one of {', '.join(UPSET)}")
+    raw = t.get("hours", {})
+    if not isinstance(raw, dict):
+        raise ConfigError("[team.hours] must be a table: a weekday, and the hours the team is there on it")
+    _only(raw, DAYS, "[team.hours]")
+    week = []
+    for day in DAYS:
+        try:
+            spans = tuple((datetime.strptime(a, "%H:%M").time(), datetime.strptime(b, "%H:%M").time()) for a, b in raw.get(day, []))
+        except (TypeError, ValueError):
+            spans = None
+        if spans is None or any(first >= last for first, last in spans):
+            raise ConfigError(f'[team.hours]: `{day}` is a list of two times each, the first before the second, like [["08:00", "18:00"]]')
+        week.append(spans)
+    away = str(t.get("away", "")).strip()
+    if away and away not in messages:
+        raise ConfigError(f"[team]: `away` names the message {away!r}, and [messages] has none by that name")
+    if away and not raw:
+        raise ConfigError("[team]: `away` is said outside the team's hours, and there is no [team.hours]")
+    return TeamConfig(
+        upset=upset,
+        hours=tuple(week) if raw else (),
+        away=away,
+        urgent_minutes=_number(t, "urgent_minutes", "[team]", 0.0, float, 0),
+        person_minutes=_number(t, "person_minutes", "[team]", 0.0, float, 0),
+        draft_minutes=_number(t, "draft_minutes", "[team]", 0.0, float, 0),
     )
 
 

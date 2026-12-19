@@ -5,7 +5,7 @@ Written by hand, because this is where everything that must not be left to the m
 1. while a person from the team has the conversation, the agent says nothing and passes the message on;
 2. a signal phrase the team listed calls a person before the model is asked;
 3. the model must say what the message is about (`route`) before anything else runs, and a subject that
-   is a person's ends the turn there;
+   is a person's ends the turn there; so does a person the model reads as upset, when the team takes those;
 4. tools run for the person who wrote, never for one the model names;
 5. the reply is read before it leaves: a fact nothing in the conversation supports, or the instructions
    quoted back, holds it; the model gets one more try, then a person is called;
@@ -27,8 +27,8 @@ from opentelemetry import trace
 
 from . import __version__
 from . import files as filing
-from . import guards, outreach
-from .agenda import CANCELLED, Agenda, AgendaError, Person
+from . import guards, outreach, waits
+from .agenda import CANCELLED, DONE, MISSED, Agenda, AgendaError, Person
 from .config import Config, Subject
 from .files import Attachment
 from .knowledge import Knowledge
@@ -158,11 +158,13 @@ class Frontdesk:
                 return _TurnRun(self, list(inbound)).run()
 
     def tick(self) -> list[Outbound]:
-        """One pass over the agenda for the messages the desk starts (see outreach.py). Returns what to send.
-        Whoever runs the desk calls this every few minutes."""
+        """One pass over the agenda for the messages the desk starts (see outreach.py), and over what waits
+        on the team for longer than it allows itself (see waits.py). Returns what to send. Whoever runs the
+        desk calls this every few minutes."""
         with self.tracer.start_as_current_span("frontdesk.tick") as span:
             out = outreach.tick(self)
             span.set_attribute("frontdesk.messages_started", len(out))
+            span.set_attribute("frontdesk.waits_late", waits.check(self))
             return out
 
     def _lock_for(self, who: tuple[str, str]) -> threading.Lock:
@@ -170,13 +172,15 @@ class Frontdesk:
             return self._locks.setdefault(who, threading.Lock())
 
     def about(self, contact: Contact) -> tuple[str, ...]:
-        """What the agenda knows of a person, for the team: the next appointment and the last one. Read by
-        code when someone is called; the model is not shown it."""
+        """What the agenda knows of a person, for the team: the next appointment, the last one, and how many
+        they came to and missed in the days the desk looks back. Read by code when someone is called; the
+        model is not shown it."""
         agenda, now = self.toolbox.agenda, self.clock().astimezone(self.config.business.zone).replace(tzinfo=None)
         if agenda is None:
             return ()
+        days = self.config.agenda.history_days if self.config.agenda else 180
         try:
-            since = (now - timedelta(days=self.config.agenda.history_days if self.config.agenda else 180)).date().isoformat()
+            since = (now - timedelta(days=days)).date().isoformat()
             found = [a for a in agenda.appointments(Person(contact.channel, contact.address), since=since) if a.status != CANCELLED]
         except (AgendaError, McpError):
             return ()  # calling a person never waits on the agenda
@@ -186,7 +190,11 @@ class Frontdesk:
         def line(label: str, a) -> str:
             return f"{label}: {a.service} with {a.professional} on {a.weekday}, {a.date}, at {a.time} ({a.status})"
 
-        return tuple([line("next appointment", a) for a in ahead[:1]] + [line("last appointment", a) for a in behind[-1:]])
+        lines = [line("next appointment", a) for a in ahead[:1]] + [line("last appointment", a) for a in behind[-1:]]
+        came, missed = (sum(1 for a in found if a.status == status) for status in (DONE, MISSED))
+        if came or missed:
+            lines.append(f"the last {days} days: {came} attended, {missed} missed")
+        return tuple(lines)
 
     # --- the team's side
 
@@ -319,7 +327,10 @@ class Frontdesk:
 
     def say(self, address: str, text: str, channel: str = "console") -> Outbound:
         """A person from the team writes to the person."""
-        return self._send(self.store.contact(channel, address), text.strip(), "team")
+        contact = self.store.contact(channel, address)
+        # whoever waited for the team has been answered
+        self.store.close_notices(contact_id=contact.id, kinds=("late",))
+        return self._send(contact, text.strip(), "team")
 
     def release(self, address: str, channel: str = "console") -> bool:
         """The team gives the conversation back to the agent. What was said meanwhile is told to it at its next turn."""
@@ -327,7 +338,7 @@ class Frontdesk:
         handoff = self.store.release(contact.id)
         if handoff is None:
             return False
-        self.store.close_notices(contact_id=contact.id, kinds=("handoff", "message"))
+        self.store.close_notices(contact_id=contact.id, kinds=("handoff", "message", "late"))
         said = self.store.messages(contact.id, since_id=handoff.after_message)
         lines = [f"- {'the person' if m['direction'] == 'in' else 'the team'}: {m['text']}" for m in said]
         note = "A person from the team handled the conversation since your last message, and has now given it back to you."
@@ -387,7 +398,8 @@ class _TurnRun:
                 f"The person sent {', '.join(unread)}. This channel cannot pass that on to you or to the team: tell them, and ask "
                 "them to write it instead."
             )
-        self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date(), before=self.before)
+        local = self.desk.clock().astimezone(self.config.business.zone).replace(tzinfo=None)
+        self.turn = Turn(contact=self.contact, today=local.date(), before=self.before, now=local)
 
         handoff = self.store.handoff(self.contact.id)
         reach = self.config.outreach
@@ -494,6 +506,8 @@ class _TurnRun:
                 self.append({"role": "user", "content": desk.toolbox.run(turn, reply.calls)})
                 if turn.ended == "person":
                     return self.to_person("person", turn.reason, turn.subject.reply)
+                if turn.ended == "upset":
+                    return self.to_person("upset", turn.reason, "handoff")
                 if turn.ended:
                     return self.to_person("handoff", turn.reason, "handoff")
                 guidance = self.guidance()
@@ -572,6 +586,7 @@ class _TurnRun:
             subject=subject,
             conversation=current.id,
             before=self.before,
+            now=now.astimezone(self.config.business.zone).replace(tzinfo=None),
         )
         notes = [*self.store.take_notes(self.contact.id), AGAIN.format(reason=reason)]
         guidance = self.guidance()
@@ -601,13 +616,18 @@ class _TurnRun:
 
     def to_person(self, outcome: str, reason: str, message: str) -> list[Outbound]:
         """Call someone from the team, tell the person so with the business's own words, and stop."""
-        said = self.config.message(message)
+        said = [self.config.message(message)]
+        team = self.config.team
+        if team.away and not waits.there(team, self.desk.clock().astimezone(self.config.business.zone)):
+            # nobody is there to answer now, and the person is told so instead of left waiting
+            said.append(self.config.message(team.away))
         subject: Subject | None = self.turn.subject
         if self.transcript[-1]["role"] == "assistant":
             # the model's last words were not sent: say so before recording what was
             self.append(user(NOBODY), system("That reply was not sent, and a person from the team was called."))
-        self.append(assistant(said))
-        self.say(said, "approved")
+        self.append(assistant("\n\n".join(said)))
+        for text in said:
+            self.say(text, "approved")
         urgent = bool(subject and subject.urgent)
         self.store.open_handoff(self.contact.id, subject.name if subject else None, reason, urgent)
         self.desk.notify(

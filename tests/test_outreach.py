@@ -311,7 +311,8 @@ def test_while_a_person_has_the_conversation_the_team_is_told(desk_of, agenda, w
     desk.operator.take()
     clock.advance(hours=25)
     assert desk.tick() == []
-    (notice,) = desk.operator.take()
+    notice, late = desk.operator.take()
+    assert late.kind == "late", "and a day is longer than the team lets a person wait"
     assert notice.kind == "alert" and notice.text == REMINDER
     assert notice.reason.startswith("a person from the team has this conversation, so this was not sent (reminder: appointment A001")
     assert desk.tick() == [] and desk.operator.take() == []
@@ -412,9 +413,10 @@ def test_who_they_are_goes_with_the_handoff(desk_of, agenda, clock, monkeypatch)
     assert notice.about == (
         "next appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-09, at 10:00 (booked)",
         "last appointment: Tooth extraction with Dr. Mara Quinn on Monday, 2026-03-02, at 10:00 (done)",
+        "the last 180 days: 1 attended, 0 missed",
     )
     sent = json.dumps(desk.model.requests)
-    assert "last appointment" not in sent and "2026-03-09" not in sent, "the team is told; the model is not"
+    assert "last appointment" not in sent and "2026-03-09" not in sent and "attended" not in sent, "the team is told; the model is not"
 
     monkeypatch.setattr(agenda, "appointments", lambda *a, **k: (_ for _ in ()).throw(McpError("down")))
     desk.release("+1")

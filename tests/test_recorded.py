@@ -203,6 +203,37 @@ def test_a_case_has_an_agenda_of_its_own(bridge):
     assert '"status": "not done"' in result["calls"][4]["output"]
 
 
+def test_a_case_can_start_with_appointments_the_person_missed(bridge):
+    cleaning, mara = "Check-up and cleaning", "Dr. Mara Quinn"
+    wanted = dict(service=cleaning, date="2026-03-03", time="14:00", professional=mara)
+    model = ScriptedModel(
+        [
+            call("route", subject="scheduling", mood="upset"),
+            call("find_times", service=cleaning, from_date="2026-03-03", after_time="14:00"),
+            call("book_appointment", **wanted),
+        ],
+    )
+    gone = [{"service": "Follow-up", "date": "2026-02-28", "time": time, "professional": mara} for time in ("10:00", "11:00")]
+    case = {
+        "registration": {"full_name": "Grace Hopper", "birth_date": "1985-12-09", "reason": "a check-up"},
+        "missed": gone,
+        "turns": [["I want tomorrow at 14:00 and I am tired of asking"]],
+    }
+    result = bridge.run_case(case, model)
+    assert [(a["date"], a["status"]) for a in result["appointments"]] == [("2026-02-28", "missed")] * 2
+    assert (result["outcome"], result["abstained"]) == ("upset", True), "an upset person is a turn the agent did not answer"
+    (notice,) = result["notices"]
+    assert notice["kind"] == "handoff" and notice["reason"] == "the person seems upset"
+
+    calm = ScriptedModel(
+        [call("route", subject="scheduling"), call("find_times", service=cleaning, from_date="2026-03-03", after_time="14:00")],
+        [call("book_appointment", **wanted)],
+        [call("hand_off", reason="Wants a check-up and cleaning tomorrow at 14:00.")],
+    )
+    result = bridge.run_case({**case, "turns": [["tomorrow at 14:00 for a cleaning, please"]]}, calm)
+    assert "The team books this person's appointments itself." in result["calls"][2]["output"] and result["outcome"] == "handoff"
+
+
 def test_a_case_can_start_with_the_desks_own_message(bridge):
     model = ScriptedModel(
         [call("route", subject="scheduling"), call("confirm_appointment", appointment="A001")],

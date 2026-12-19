@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
 
 from ai_frontdesk import Inbound
-from ai_frontdesk.agenda import Person
+from ai_frontdesk.agenda import AgendaError, Person
 from ai_frontdesk.mcp import McpError
 from ai_frontdesk.testing import call, say
 
@@ -34,6 +35,11 @@ def results(desk, request: int) -> list[dict]:
         json.loads(r["content"]) if r["content"].startswith("{") else r["content"]
         for r in desk.model.requests[request]["messages"][-1]["content"]
     ]
+
+
+def changed(desk) -> list[tuple]:
+    """What the agent did in the agenda for the person at +1, with how many hours before the appointment."""
+    return [(c["action"], c["appointment"], c["hours_before"]) for c in desk.store.changes(1)]
 
 
 @pytest.fixture
@@ -124,6 +130,7 @@ def test_a_booking_takes_the_persons_yes(ada, agenda):
     assert (booked.date, booked.time, booked.professional) == ("2026-03-03", "16:00", MARA)
     assert desk.store.proposal(1, 1) is None, "a proposal is used once"
     assert [t["outcome"] for t in desk.store.turns()] == ["answered"] * 3
+    assert changed(desk) == [("booked", "A001", 31.0)], "on record as the person's own doing, 31 hours ahead"
 
 
 def test_asking_twice_in_the_same_turn_books_nothing(ada, agenda):
@@ -225,7 +232,7 @@ def test_cancelling_takes_a_yes_and_reaches_only_the_writers_own(ada, agenda):
     assert results(desk, 2)[0]["to_confirm"] == "cancel the First visit with Dr. Mara Quinn on Tuesday, 2026-03-03, at 16:00"
     assert [a.id for a in agenda.appointments(ADA)] == [mine.id]
     desk.receive(Inbound("+1", "yes, cancel it"))
-    assert results(desk, 4)[1]["status"] == "cancelled"
+    assert results(desk, 4)[1]["status"] == "cancelled" and changed(desk) == [("cancelled", mine.id, 31.0)]
     assert agenda.appointments(ADA) == [] and len(agenda.appointments(Person("console", "+2"))) == 1
 
 
@@ -250,6 +257,7 @@ def test_moving_takes_a_free_time_and_a_yes(ada, agenda):
     assert results(desk, 4)[1]["status"] == "moved"
     (moved,) = agenda.appointments(ADA)
     assert (moved.id, moved.date, moved.time, moved.professional) == (mine.id, "2026-03-04", "16:30", THEO)
+    assert changed(desk) == [("moved", mine.id, 31.0)], "counted from where the appointment was"
 
 
 def test_confirming_that_one_is_coming_is_done_at_once(ada, agenda):
@@ -262,7 +270,7 @@ def test_confirming_that_one_is_coming_is_done_at_once(ada, agenda):
     done, unknown = results(desk, 1)[1:]
     assert done["status"] == "confirmed" and done["appointment"]["status"] == "confirmed"
     assert unknown["status"] == "not done"
-    assert agenda.appointments(ADA)[0].status == "confirmed"
+    assert agenda.appointments(ADA)[0].status == "confirmed" and changed(desk) == [("confirmed", mine.id, 31.0)]
 
 
 def test_what_the_agenda_refuses_is_told_to_the_agent(ada, agenda, clock):
@@ -326,3 +334,66 @@ def test_the_agenda_knows_the_person_by_their_address_and_registered_name(ada, a
     desk.receive(Inbound("+1", "yes"))
     row = agenda._db.execute("SELECT channel, address, name FROM people").fetchone()
     assert tuple(row) == ("console", "+1", "Ada Byron")
+
+
+# --- two rules about a person's history
+
+
+def test_close_to_its_time_a_change_is_the_teams(ada, agenda, config, clock):
+    mine = agenda.book(ADA, "First visit", "2026-03-03", "16:00", MARA)
+    to = dict(appointment=mine.id, date="2026-03-04", time="16:30", professional=THEO)
+    clock.advance(hours=8)  # Monday, 17:00: 23 hours before it
+    desk = ada(
+        [route(), call("cancel_appointment", appointment=mine.id), look(from_date="2026-03-04"), call("move_appointment", **to)],
+        [call("hand_off", reason="Wants to move tomorrow's first visit to Wednesday at 16:30.")],
+    )
+    out = desk.receive(Inbound("+1", "I can't make it tomorrow. Wednesday 16:30 instead?"))
+    cancel, _, move = results(desk, 1)[1:]
+    assert cancel["status"] == move["status"] == "not done"
+    assert cancel["why"].startswith("This appointment starts in less than 24 hours, and a change that close is the team's to make.")
+    assert out[-1].text == desk.config.message("handoff") and desk.store.turns()[0]["outcome"] == "handoff"
+    assert [(a.date, a.time) for a in agenda.appointments(ADA)] == [("2026-03-03", "16:00")] and changed(desk) == []
+
+    anytime = dataclasses.replace(config, agenda=dataclasses.replace(config.agenda, notice_hours=0.0))
+    free = ada([route(), call("cancel_appointment", appointment=mine.id)], [say("Shall I cancel tomorrow's first visit?")], config=anytime)
+    free.receive(Inbound("+1", "cancel tomorrow, please"))
+    assert results(free, 1)[1]["status"] == "waiting for the person's yes", "without the rule, the agent proposes it"
+
+
+def test_someone_who_missed_too_many_is_booked_by_the_team(ada, agenda, clock, monkeypatch):
+    first = agenda.book(ADA, "Follow-up", "2026-03-02", "10:00", MARA)
+    second = agenda.book(ADA, "Follow-up", "2026-03-02", "11:00", MARA)
+    clock.advance(hours=26)  # Tuesday, 11:00
+    agenda.mark(first.id, "missed")
+    wednesday = dict(service="First visit", date="2026-03-04", time="16:00", professional=MARA)
+    steps = [route(), look(from_date="2026-03-04"), call("book_appointment", **wednesday)]
+
+    once = ada(steps, [say("To confirm: a first visit on Wednesday, 2026-03-04, at 16:00 with Dr. Mara Quinn?")])
+    once.receive(Inbound("+1", "a first visit tomorrow at 16:00?"))
+    assert results(once, 1)[2]["status"] == "waiting for the person's yes", "one missed appointment is under the limit of two"
+
+    agenda.mark(second.id, "missed")
+    desk = ada(
+        [route(), look(from_date="2026-03-04"), call("book_appointment", **wednesday)],
+        [call("hand_off", reason="Wants a first visit on Wednesday at 16:00 with Dr. Mara Quinn.")],
+        [route(), look(from_date="2026-03-04"), call("book_appointment", **wednesday)],
+        [say("I could not reach the agenda just now.")],
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow at 16:00?"))
+    refused = results(desk, 1)[2]
+    assert refused == {
+        "status": "not done",
+        "why": "The team books this person's appointments itself. Hand off, saying what they want: the service, the day, the time.",
+    }
+    assert "missed" not in json.dumps(desk.model.requests), "the agent is not told why, so it cannot say it"
+    (notice,) = desk.operator.take()
+    assert notice.kind == "handoff" and notice.about[-1] == "the last 180 days: 0 attended, 2 missed"
+    assert [a.status for a in agenda.record(ADA)] == ["missed", "missed"], "nothing was booked"
+
+    desk.release("+1")
+    real = agenda.appointments
+    monkeypatch.setattr(
+        agenda, "appointments", lambda person, since=None: real(person) if since is None else (_ for _ in ()).throw(AgendaError("closed"))
+    )
+    desk.receive(Inbound("+1", "and now?"))
+    assert results(desk, 3)[2] == {"status": "refused by the agenda", "why": "closed"}

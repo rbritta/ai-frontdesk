@@ -15,12 +15,15 @@ that follows everybody from one place.
     say #5 text            write to person 5 yourself
     back #5                give person 5's conversation back to the agent
     clear [#5]             the notes and files of person 5 (or about the desk itself) were read
+    who #5                 who person 5 is: their record, their appointments, what happened with them
+    who name               the people a name, a phone number or a detail of the record belongs to
 
 People are named by the number the desk gave them (#5), never by a phone number typed by hand."""
 
 from __future__ import annotations
 
 from .agent import Frontdesk, Outbound
+from .metrics import NEEDED_A_PERSON
 from .operator import Notice, Waiting
 from .store import Contact
 
@@ -33,6 +36,58 @@ def who(contact: Contact | None) -> str:
         return "the desk"
     name = contact.name or contact.registration.get("full_name") or contact.registration.get("name")
     return f"#{contact.id} {name}" if name else f"#{contact.id}"
+
+
+def card(desk: Frontdesk, contact: Contact) -> list[str]:
+    """Who a person is, for the team: what the desk has on record about them, a fact per line. Every line is
+    read or counted by code, from the store and from the agenda; none is the model's opinion of the person."""
+    store, config, zone = desk.store, desk.config, desk.config.business.zone
+    lines = [f"{who(contact)} ({contact.channel} {contact.address})"]
+    first, last = store.wrote(contact.id)
+    if first:
+        talked = len(store.conversations(contact.id))
+        line = f"wrote first on {first.astimezone(zone):%Y-%m-%d}, last on {last.astimezone(zone):%Y-%m-%d}"
+        latest = store.last_conversation(contact.id)
+        if latest:
+            line += f"; {talked} conversation{'s' if talked != 1 else ''}, the last about {latest[0] or 'nothing routed'} ({latest[1] or 'unanswered'})"
+        lines.append(line)
+    record = contact.registration
+    known = "; ".join(f"{f.label}: {record[f.name]}" for f in config.registration if record.get(f.name))
+    if known:
+        lines.append(f"on record: {known}")
+    gaps = [f.label for f in config.registration if f.required and not record.get(f.name)]
+    if gaps:
+        lines.append(f"missing from the record: {', '.join(gaps)}")
+    lines += desk.about(contact)
+    did = store.changes(contact.id)
+    if did:
+        counts = ", ".join(
+            f"{action} {sum(1 for c in did if c['action'] == action)}" for action in ("booked", "moved", "cancelled", "confirmed")
+        )
+        late = sum(1 for c in did if c["action"] in ("moved", "cancelled") and c["hours_before"] is not None and c["hours_before"] < 24)
+        lines.append(f"through the desk: {counts}" + (f"; {late} of the changes less than a day before the appointment" if late else ""))
+    theirs = [o["occasion"] for o in store.outreach(contact.id)]
+    if "moved" in theirs or "cancelled" in theirs:
+        lines.append(f"changed by the team: moved {theirs.count('moved')}, cancelled {theirs.count('cancelled')}")
+    kinds = {k.name: k.label for k in config.documents.kinds} if config.documents else {}
+    asked, kept = [kinds.get(k, k) for k in store.waiting(contact.id)], len(store.files(contact.id))
+    if asked or kept:
+        parts = ([f"waiting for {', '.join(asked)}"] if asked else []) + ([f"{kept} file{'s' if kept != 1 else ''} kept"] if kept else [])
+        lines.append("documents: " + "; ".join(parts))
+    turns = store.turns(contact.id)
+    needed = sum(1 for t in turns if t["outcome"] in NEEDED_A_PERSON)
+    if turns:
+        lines.append(f"a person was needed in {needed} of {len(turns)} turn{'s' if len(turns) != 1 else ''}")
+    if contact.opted_out:
+        lines.append("asked for no messages the desk starts")
+    handoff = store.handoff(contact.id)
+    if handoff:
+        lines.append(
+            f"now: a person has the conversation since {handoff.opened_at.astimezone(zone):%Y-%m-%d %H:%M} [{handoff.subject or 'no subject'}]"
+        )
+    for draft in store.pending_drafts(contact.id):
+        lines.append(f"now: draft {draft.id} waits to be read")
+    return lines
 
 
 def announce(notice: Notice) -> str:
@@ -52,6 +107,10 @@ def announce(notice: Notice) -> str:
         return f"{person} wrote: {notice.text}\n> say #{c.id} text | back #{c.id}"
     if notice.kind == "document":
         return f"{person} sent a file: {notice.text}: {notice.reason}\n> clear #{c.id}"
+    if notice.kind == "late":
+        d = notice.draft_id
+        answer = f"send {d} | send {d} new text | drop {d} reason" if d else f"say #{c.id} text | back #{c.id}"
+        return f"{'URGENT. ' if notice.urgent else ''}LATE. {person}: {notice.reason}\n> {answer}"
     note = f"{person}, note: {notice.reason}" + (f": {notice.text}" if notice.text else "")
     return note + (f"\n> clear #{c.id}" if c else "\n> clear")
 
@@ -118,6 +177,14 @@ class TeamDesk:
             return [
                 f"The agent has {who(contact)}'s conversation again." if given else f"No one had taken {who(contact)}'s conversation."
             ], []
+        if command == "who" and rest:
+            if rest.startswith("#"):
+                return ["\n".join(card(desk, self._person(rest)))], []
+            try:  # a bare number is the desk's number for a person, or else a piece of a phone number
+                return ["\n".join(card(desk, desk.store.contact_by_id(int(rest))))], []
+            except (ValueError, LookupError):
+                found = desk.store.find_contacts(rest)
+            return ["\n".join(who(c) for c in found) if found else f"Nobody on record matches {rest!r}."], []
         if command == "clear":
             contact = self._person(first) if first else None
             cleared = desk.clear(contact.address, contact.channel) if contact else desk.clear()

@@ -17,5 +17,6 @@
 - A file a person sends is never shown to the model: not its bytes, not its name. The agent is told a sort, a size and a number (`files.py`), and a test asserts the requests hold nothing else of it.
 - The WhatsApp channel never reaches Meta in a test: `tests/test_whatsapp.py` has a stand-in for the Graph API on 127.0.0.1 (`Graph`). A change to what the channel sends or reads follows Meta's documentation, and says in the pull request which page.
 - A log line never has a message's text, a full phone number or a secret: the last four digits of a number, and counts. The webhook's query string is never logged, since Meta's check of the address carries the verify token in it.
+- What the team is shown about a person (`team.card`, a handoff's `about`) is read or counted by code. The model's reading of a person (`mood`) triggers a rule in that turn and is never stored, and the model is not shown a person's history.
 - A channel decides nothing about a conversation: it hands over what arrived (`Inbound`), sends what the desk returned (`Outbound`), and turns what did not go out into a notice. The team's commands are `team.py`, the same for every channel that is a chat.
 - Everything in this repository is in English. The example business is made up. No real names, paths, phone numbers or email addresses: the publication guard fails on them.

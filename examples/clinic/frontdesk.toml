@@ -25,6 +25,11 @@ config = "recall.toml"
 [agenda]
 command = ["{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml"]
 subject = "scheduling"
+# Two rules the code keeps, whatever the conversation says: someone who missed this many appointments in
+# the last 180 days (`history_days`) is booked by the team, and an appointment closer than this many hours
+# is moved or cancelled by the team. In both cases the agent hands the conversation over.
+missed_limit = 2
+notice_hours = 24
 
 # The messages the desk starts. Each is an approved text from [messages] with fields filled in from the
 # agenda; none is written by the model. `mode` works as it does for a subject: autonomous sends, draft
@@ -62,6 +67,26 @@ when = "missed"
 hours = 2
 message = "missed"
 mode = "draft"
+
+# The team's own rules. `upset` is what happens when the agent reads someone as angry or losing patience:
+# person (someone is called), note (the team is told and the agent carries on) or off. The hours are when
+# the team is there: outside them a person who is handed over is also sent the `away` message, and a wait
+# is not counted. The minutes are how long, inside those hours, a person may wait before the team is told
+# again: for an urgent call, for any other call, and for a reply the agent wrote that nobody read yet.
+[team]
+upset = "person"
+away = "away"
+urgent_minutes = 10
+person_minutes = 60
+draft_minutes = 30
+
+[team.hours]
+mon = [["08:00", "18:00"]]
+tue = [["08:00", "18:00"]]
+wed = [["08:00", "18:00"]]
+thu = [["08:00", "18:00"]]
+fri = [["08:00", "18:00"]]
+sat = [["09:00", "13:00"]]
 
 # On WhatsApp (ai-frontdesk serve): uncomment and fill in. The token, the app secret and the verify token are
 # read from the environment (WHATSAPP_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN). See docs/WHATSAPP.md.
@@ -168,6 +193,7 @@ scheduling = "Appointments are handled by our team. I've let them know, and they
 emergency = "This sounds like it needs attention now, so I've called our team: someone will reply right here as soon as possible. If you can't wait, call us at (207) 555-0142. If you are having trouble breathing or swallowing, call 911."
 clinical = "That's a question for one of our dentists, not for me. I've passed it on, and someone from the team will reply right here."
 prices = "Prices depend on an evaluation, so the team handles them. I've passed your question on, and they'll reply right here."
+away = "Our team is here Monday to Friday, 8:00 to 18:00, and Saturday, 9:00 to 13:00. You'll hear from us as soon as we're back."
 stopped = "Done: you won't get reminders or other messages we start. You can still write to us here any time."
 reminder = "Hi {first_name}! This is Harbor Dental. You have a {service} with {professional} on {weekday}, {date}, at {time}. Can you confirm you're coming?"
 moved = "Hi {first_name}, this is Harbor Dental. We had to move your {service}: it is now on {weekday}, {date}, at {time} with {professional} (it was {old_weekday} at {old_time}). Does the new time work for you?"

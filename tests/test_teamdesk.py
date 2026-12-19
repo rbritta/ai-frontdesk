@@ -9,7 +9,7 @@ import pytest
 from ai_frontdesk import Attachment, Inbound
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.mcp import McpError
-from ai_frontdesk.team import HELP, TeamDesk, announce, who
+from ai_frontdesk.team import HELP, TeamDesk, announce, card, who
 from ai_frontdesk.testing import call, say
 
 from conftest import lookup, with_mode
@@ -187,6 +187,86 @@ def test_a_persons_notes_and_files_are_cleared_by_their_number(desk_of, drafting
 
 def test_anything_else_shows_what_can_be_written(desk_of):
     team = TeamDesk(desk_of())
-    for line in ("", "hello", "send", "drop", "keep", "forget", "back", "what is waiting?"):
+    for line in ("", "hello", "send", "drop", "keep", "forget", "back", "who", "what is waiting?"):
         assert team.handle(line) == ([HELP], [])
-    assert HELP.splitlines()[0].startswith("    queue") and "clear [#5]" in HELP and len(HELP.splitlines()) == 11
+    assert HELP.splitlines()[0].startswith("    queue") and "clear [#5]" in HELP and len(HELP.splitlines()) == 13
+
+
+# --- who a person is
+
+
+def test_who_a_person_is_for_the_team(desk_of, agenda, clock):
+    ada = Person("console", "+1", "Ada Byron")
+    missed = agenda.book(ada, "Follow-up", "2026-03-02", "10:00", "Dr. Mara Quinn")
+    clock.advance(hours=26)  # Tuesday, 11:00
+    agenda.mark(missed.id, "missed")
+    coming = agenda.book(ada, "Follow-up", "2026-03-09", "10:00", "Dr. Mara Quinn")
+    desk = desk_of(
+        [call("route", subject="scheduling"), call("confirm_appointment", appointment=coming.id)],
+        [say("See you on Monday!")],
+        [call("route", subject="prices")],
+        agenda=agenda,
+    )
+    desk.store.save_registration(
+        desk.store.contact("console", "+1", "Ada Byron").id, {"full_name": "Ada Byron", "birth_date": "1990-05-17"}
+    )
+    desk.receive(Inbound("+1", "yes, I'll be there on Monday"))
+    desk.receive(Inbound("+1", "how much is an implant?"))
+    team = TeamDesk(desk)
+    assert team.handle("who #1") == (
+        [
+            "#1 Ada Byron (console +1)\n"
+            "wrote first on 2026-03-03, last on 2026-03-03; 1 conversation, the last about prices (person)\n"
+            "on record: Full name: Ada Byron; Date of birth: 1990-05-17\n"
+            "missing from the record: What brings them in\n"
+            "next appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-09, at 10:00 (confirmed)\n"
+            "last appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-02, at 10:00 (missed)\n"
+            "the last 180 days: 0 attended, 1 missed\n"
+            "through the desk: booked 0, moved 0, cancelled 0, confirmed 1\n"
+            "a person was needed in 1 of 2 turns\n"
+            "now: a person has the conversation since 2026-03-03 11:00 [prices]"
+        ],
+        [],
+    )
+    # what the desk recorded of the agenda: a change the person made close to the time, and one the team made
+    desk.store.record_change(1, coming.id, "moved", 5.0)
+    desk.store.record_outreach(1, coming.id, "moved", "2026-03-10 10:00", "sent")
+    lines = card(desk, desk.store.contact("console", "+1"))
+    assert "through the desk: booked 0, moved 1, cancelled 0, confirmed 1; 1 of the changes less than a day before the appointment" in lines
+    assert "changed by the team: moved 1, cancelled 0" in lines
+    assert "attended" not in str(desk.model.requests), "the team reads it; the model is not shown it"
+
+
+def test_who_someone_with_little_on_record_is(desk_of, drafting):
+    desk = desk_of(lookup(), [say(ANSWER)], config=drafting)
+    desk.receive(Inbound("+2", "hours?", files=(Attachment("card.png", "image/png", PNG),)))
+    desk.store.request_document(1, "insurance_card")
+    desk.store.set_opted_out(1, True)
+    assert card(desk, desk.store.contact("console", "+2")) == [
+        "#1 (console +2)",
+        "wrote first on 2026-03-02, last on 2026-03-02; 1 conversation, the last about information (drafted)",
+        "missing from the record: Full name, Date of birth, What brings them in",
+        "documents: waiting for Insurance card; 1 file kept",
+        "a person was needed in 0 of 1 turn",
+        "asked for no messages the desk starts",
+        "now: draft 1 waits to be read",
+    ]
+    assert card(desk, desk.store.contact("console", "+3")) == [
+        "#2 (console +3)",
+        "missing from the record: Full name, Date of birth, What brings them in",
+    ], "someone who never wrote"
+
+
+def test_finding_a_person_by_what_is_on_record(desk_of):
+    desk = desk_of()
+    store, team = desk.store, TeamDesk(desk)
+    store.contact("whatsapp", "12075550100", "Ada Byron")
+    store.save_registration(store.contact("whatsapp", "12075550101").id, {"full_name": "Bo Li", "email": "bo@example.com"})
+    store.contact("whatsapp", "12075550102", "100% Ada_")
+    assert team.handle("who ada") == (["#1 Ada Byron\n#3 100% Ada_"], [])
+    assert team.handle("who bo@example") == (["#2 Bo Li"], []), "by a detail of the record"
+    assert team.handle("who 5550101") == (["#2 Bo Li"], []), "by a piece of the number"
+    assert team.handle("who Lovelace") == (["Nobody on record matches 'Lovelace'."], [])
+    assert team.handle("who %") == (["#3 100% Ada_"], []) and team.handle("who a_") == (["#3 100% Ada_"], []), "a % or a _ is itself"
+    assert team.handle("who #9") == (["Not done: no contact 9"], [])
+    assert team.handle("who 2")[0][0].startswith("#2 Bo Li (whatsapp 12075550101)"), "a bare number that is someone's is theirs"

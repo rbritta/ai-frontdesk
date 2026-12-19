@@ -152,6 +152,14 @@ CREATE TABLE IF NOT EXISTS agenda_seen (
   status TEXT NOT NULL,
   seen_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agenda_changes (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  appointment TEXT NOT NULL,
+  action TEXT NOT NULL,
+  hours_before REAL,
+  at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS outreach (
   id INTEGER PRIMARY KEY,
   contact_id INTEGER NOT NULL REFERENCES contacts(id),
@@ -180,6 +188,13 @@ CREATE TABLE IF NOT EXISTS document_requests (
   kind TEXT NOT NULL,
   asked_at TEXT NOT NULL,
   received_at TEXT
+);
+CREATE TABLE IF NOT EXISTS late (
+  what TEXT NOT NULL,
+  ref INTEGER NOT NULL,
+  since TEXT NOT NULL,
+  told_at TEXT NOT NULL,
+  PRIMARY KEY (what, ref, since)
 );
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -336,6 +351,24 @@ class Store:
             opted_out=row["opted_out_at"] is not None,
         )
 
+    def find_contacts(self, text: str, limit: int = 10) -> list[Contact]:
+        """The people whose name, record or address has this text in it, oldest first."""
+        like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = self._run(
+            "SELECT * FROM contacts WHERE name LIKE ? ESCAPE '\\' OR registration LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\' "
+            "ORDER BY id LIMIT ?",
+            like,
+            like,
+            like,
+            limit,
+        )
+        return [self._contact(r) for r in rows.fetchall()]
+
+    def contacts_since(self, since: str | None = None) -> list[Contact]:
+        """Everyone who first wrote on or after `since`."""
+        rows = self._run("SELECT * FROM contacts WHERE created_at >= ? ORDER BY id", since or "")
+        return [self._contact(r) for r in rows.fetchall()]
+
     def set_disclosed(self, contact_id: int) -> None:
         self._run("UPDATE contacts SET disclosed_at = ? WHERE id = ? AND disclosed_at IS NULL", self._now(), contact_id)
 
@@ -371,6 +404,11 @@ class Store:
         """When the person last wrote."""
         at = self._one("SELECT MAX(at) AS at FROM messages WHERE contact_id = ? AND direction = 'in'", contact_id)["at"]
         return parse_stamp(at) if at else None
+
+    def wrote(self, contact_id: int) -> tuple[datetime | None, datetime | None]:
+        """When the person first wrote, and when they last did."""
+        row = self._one("SELECT MIN(at) AS first, MAX(at) AS last FROM messages WHERE contact_id = ? AND direction = 'in'", contact_id)
+        return (parse_stamp(row["first"]), parse_stamp(row["last"])) if row["first"] else (None, None)
 
     def messages(self, contact_id: int, since_id: int = 0) -> list[dict]:
         rows = self._run("SELECT * FROM messages WHERE contact_id = ? AND id > ? ORDER BY id", contact_id, since_id).fetchall()
@@ -441,6 +479,11 @@ class Store:
         """Every conversation a person had, oldest first."""
         return [r["id"] for r in self._run("SELECT id FROM conversations WHERE contact_id = ? ORDER BY id", contact_id).fetchall()]
 
+    def last_conversation(self, contact_id: int) -> tuple[str | None, str | None] | None:
+        """What a person's latest conversation was about and how it ended, open or closed."""
+        row = self._one("SELECT subject, outcome FROM conversations WHERE contact_id = ? ORDER BY id DESC LIMIT 1", contact_id)
+        return (row["subject"], row["outcome"]) if row else None
+
     def transcript(self, conversation_id: int) -> list[dict]:
         rows = self._run("SELECT message FROM transcript WHERE conversation_id = ? ORDER BY seq", conversation_id).fetchall()
         return [json.loads(r["message"]) for r in rows]
@@ -488,6 +531,48 @@ class Store:
             if current:
                 self._run("UPDATE handoffs SET released_at = ? WHERE id = ?", self._now(), current.id)
             return current
+
+    def open_handoffs(self) -> list[Handoff]:
+        """Everyone a person from the team has the conversation of."""
+        rows = self._run("SELECT contact_id FROM handoffs WHERE released_at IS NULL ORDER BY id").fetchall()
+        return [self.handoff(r["contact_id"]) for r in rows]
+
+    def waiting_since(self, handoff: Handoff) -> datetime | None:
+        """Since when the person waits for the team in a handoff: since it opened, or since they first
+        wrote after the team's last message. None when the team wrote last."""
+        with self._lock:
+            last = self._one(
+                "SELECT MAX(id) AS id FROM messages WHERE contact_id = ? AND direction = 'team' AND id > ?",
+                handoff.contact_id,
+                handoff.after_message,
+            )["id"]
+            if last is None:
+                return handoff.opened_at
+            at = self._one(
+                "SELECT MIN(at) AS at FROM messages WHERE contact_id = ? AND direction = 'in' AND id > ?", handoff.contact_id, last
+            )
+            return parse_stamp(at["at"]) if at["at"] else None
+
+    def tell_late(self, what: str, ref: int, since: datetime) -> bool:
+        """Record that the team was told of a wait past its limit. False when it already was: once per wait."""
+        cur = self._run("INSERT OR IGNORE INTO late (what, ref, since, told_at) VALUES (?, ?, ?, ?)", what, ref, stamp(since), self._now())
+        return cur.rowcount == 1
+
+    def handoff_answers(self, since: str | None = None) -> list[dict]:
+        """Every call for a person, with when the team answered it: its first message to the person, or the
+        conversation given back. None while neither has happened."""
+        rows = self._run(
+            "SELECT h.urgent, h.opened_at, COALESCE((SELECT MIN(m.at) FROM messages m WHERE m.contact_id = h.contact_id "
+            "AND m.direction = 'team' AND m.id > h.after_message AND (h.released_at IS NULL OR m.at <= h.released_at)), "
+            "h.released_at) AS answered_at FROM handoffs h WHERE h.opened_at >= ? ORDER BY h.id",
+            since or "",
+        )
+        return [dict(r) for r in rows.fetchall()]
+
+    def draft_answers(self, since: str | None = None) -> list[dict]:
+        """Every reply the agent wrote for the team, with when it was sent, rewritten or dropped."""
+        rows = self._run("SELECT created_at, resolved_at FROM drafts WHERE origin = 'reply' AND created_at >= ? ORDER BY id", since or "")
+        return [dict(r) for r in rows.fetchall()]
 
     # --- what the agent wrote for the team to send
 
@@ -723,6 +808,24 @@ class Store:
             a.status,
             self._now(),
         )
+
+    def record_change(self, contact_id: int, appointment: str, action: str, hours_before: float | None = None) -> None:
+        """Record what the agent did in the agenda for a person: booked, moved, cancelled or confirmed, and how
+        many hours before the appointment (for one moved: before where it was)."""
+        self._run(
+            "INSERT INTO agenda_changes (contact_id, appointment, action, hours_before, at) VALUES (?, ?, ?, ?, ?)",
+            contact_id,
+            appointment,
+            action,
+            hours_before,
+            self._now(),
+        )
+
+    def changes(self, contact_id: int | None = None, since: str | None = None) -> list[dict]:
+        """What the agent did in the agenda, oldest first: for one person, or for everyone."""
+        where, args = ("AND contact_id = ?", [contact_id]) if contact_id is not None else ("", [])
+        rows = self._run(f"SELECT * FROM agenda_changes WHERE at >= ? {where} ORDER BY id", since or "", *args)
+        return [dict(r) for r in rows.fetchall()]
 
     def seen_at(self, appointment: str) -> datetime | None:
         """When the desk first saw an appointment."""

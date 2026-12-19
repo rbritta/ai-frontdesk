@@ -71,9 +71,11 @@ The model never sees the seven tools. It gets six of its own (`find_times`, `my_
 - **Changing the agenda takes two calls and a message in between.** The first `book_appointment`, `move_appointment` or `cancel_appointment` records what is proposed and tells the agent what to ask. The same call, with the same values, is carried out only in a later turn: after the person has written again. A proposal is used once, and different values replace it. Whether what the person wrote was a yes is the model's reading; that they were asked first, about exactly this, is not.
 - **A first booking needs the registration complete.**
 - **Own appointments only**, checked against `list_appointments` before the agenda is asked to change anything.
+- **The team books for someone who missed too many** (`[agenda] missed_limit`): the person's appointments of the last `history_days` are read, and at that many `missed` the booking tool refuses and tells the agent to hand over. It is not told why.
+- **Close to its time, a change is the team's** (`[agenda] notice_hours`): an appointment that starts sooner than that is not moved or cancelled by the agent.
 - **Weekdays come from the calendar**: every date the agent is shown carries its weekday, so it does not compute one.
 
-`list_agenda` and the `from` of `list_appointments` are read by code only. The first feeds the messages the desk starts: each pass compares the agenda with what it showed last time, so an appointment that appeared, moved or was cancelled without the desk doing it is known to be the team's doing, and the person is told. The second is how a handoff carries the person's next and last appointment to the team. The model is shown neither.
+`list_agenda` and the `from` of `list_appointments` are read by code only. The first feeds the messages the desk starts: each pass compares the agenda with what it showed last time, so an appointment that appeared, moved or was cancelled without the desk doing it is known to be the team's doing, and the person is told. The second is how a handoff carries the person's next and last appointment to the team, with how many they attended and missed, and how the limit of missed appointments is counted. The model is shown neither.
 
 `confirm_appointment` is the one change made at once: it records what the person just said.
 

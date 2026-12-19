@@ -71,6 +71,8 @@ def show(config) -> int:
         print(f"{subject.name}: {subject.mode}" + (f", signals: {', '.join(subject.signals)}" if subject.signals else ""))
     for rule in config.outreach.rules if config.outreach else ():
         print(f"the desk starts: {rule.when} ({rule.mode}), with the message `{rule.message}`")
+    for line in rules(config):
+        print(line)
     if config.documents:
         from .files import takes
 
@@ -84,6 +86,31 @@ def show(config) -> int:
             how = f"goes as the template `{template}`" if template else "has no template: it reaches only who wrote in the last 24 hours"
             print(f"  the message `{key}` {how}")
     return 0
+
+
+def rules(config) -> list[str]:
+    """What the code keeps about the team and about a person's history, whatever a conversation says."""
+    from .config import DAYS
+
+    team, agenda = config.team, config.agenda
+    upset = {"person": "a person is called", "note": "the team is told, and the agent carries on", "off": "the agent is not asked"}
+    lines = [f"someone the agent reads as upset: {upset[team.upset]}"]
+    if team.hours:
+        days = "; ".join(f"{day} {', '.join(f'{a:%H:%M}-{b:%H:%M}' for a, b in spans)}" for day, spans in zip(DAYS, team.hours) if spans)
+        lines.append(
+            f"the team is there: {days}" + (f" (outside them, someone handed over is also sent `{team.away}`)" if team.away else "")
+        )
+    names = (("urgent", "an urgent call"), ("person", "any other call"), ("draft", "a draft to read"))
+    limits = [f"{team.limit(what):g} minutes for {name}" for what, name in names if team.limit(what)]
+    if limits:
+        lines.append(
+            "the team is told again when someone has waited " + ", ".join(limits) + (", counted in its hours" if team.hours else "")
+        )
+    if agenda and agenda.missed_limit:
+        lines.append(f"the team books for someone who missed {agenda.missed_limit} appointments in {agenda.history_days} days")
+    if agenda and agenda.notice_hours:
+        lines.append(f"the team moves or cancels an appointment less than {agenda.notice_hours:g} hours away")
+    return lines
 
 
 def corrections(config, since: str | None) -> int:
@@ -107,7 +134,7 @@ def numbers(config, since: str | None, as_json: bool) -> int:
     from .store import Store
 
     with Store(config.store) as store:
-        found = report(store, since)
+        found = report(store, since, config)
     print(json.dumps(found, indent=2) if as_json else render(found))
     return 0
 

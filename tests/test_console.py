@@ -185,6 +185,32 @@ def test_check_shows_the_appointments_part_when_an_agenda_is_configured(capsys):
     out = capsys.readouterr().out
     assert "## Appointments\n\nIn the `scheduling` subject" in out and "scheduling: autonomous" in out
     assert "## Messages the business starts" in out and "the desk starts: reminder (autonomous), with the message `reminder`" in out
+    lines = out.splitlines()
+    first = lines.index("someone the agent reads as upset: a person is called")
+    assert lines[first : first + 5] == [
+        "someone the agent reads as upset: a person is called",
+        "the team is there: mon 08:00-18:00; tue 08:00-18:00; wed 08:00-18:00; thu 08:00-18:00; fri 08:00-18:00; sat 09:00-13:00 "
+        "(outside them, someone handed over is also sent `away`)",
+        "the team is told again when someone has waited 10 minutes for an urgent call, 60 minutes for any other call, "
+        "30 minutes for a draft to read, counted in its hours",
+        "the team books for someone who missed 2 appointments in 180 days",
+        "the team moves or cancels an appointment less than 24 hours away",
+    ]
+
+
+def test_check_says_only_the_rules_a_deployment_has(tmp_path, capsys):
+    (tmp_path / "frontdesk.toml").write_text(
+        '[business]\nname = "Corner Studio"\nkind = "hair salon"\ntimezone = "Europe/Lisbon"\n'
+        '[team]\nupset = "note"\ndraft_minutes = 15\n'
+        '[subjects.information]\nabout = "Hours and address."\nmode = "autonomous"\n'
+        '[messages]\ndisclosure = "The studio\'s assistant."\nhandoff = "I called the team."\ntrouble = "Something went wrong."\n',
+        encoding="utf-8",
+    )
+    assert main(["check", "--config", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "someone the agent reads as upset: the team is told, and the agent carries on",
+        "the team is told again when someone has waited 15 minutes for a draft to read",
+    ]
 
 
 def test_chat_opens_the_configured_agenda(tmp_path, monkeypatch, capsys):
@@ -256,7 +282,8 @@ def test_the_desk_starts_its_messages_on_tick(desk_of, agenda, clock):
     )
     clock.advance(hours=21)
     console.handle("/tick")
-    assert lines[-1].startswith("team: note for +9: reminded and still not confirmed (reminder: appointment A001")
+    assert lines[-2].startswith("team: note for +9: reminded and still not confirmed (reminder: appointment A001")
+    assert lines[-1].startswith("team: late for +1: ") and lines[-1].endswith(" minutes waiting for a person; the limit is 60")
 
 
 def test_a_note_about_the_desk_itself():
@@ -264,3 +291,12 @@ def test_a_note_about_the_desk_itself():
     from ai_frontdesk.operator import Notice
 
     assert describe(Notice("alert", None, reason="the agenda could not be read")) == "team: note: the agenda could not be read"
+
+
+def test_who_the_person_is_in_the_console(typed):
+    type_ = typed(lookup(), [say("We open at 8:00 on weekdays.")])
+    type_("hours?")
+    shown = type_("/who")
+    assert shown[0].startswith("team: #1") and shown[0].endswith("(console +1)")
+    assert shown[1] == "team: wrote first on 2026-03-02, last on 2026-03-02; 1 conversation, the last about information (answered)"
+    assert shown[-1] == "team: a person was needed in 0 of 1 turn"
