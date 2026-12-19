@@ -8,7 +8,7 @@ from .config import Config, ConfigError, load_config, parse_config  # noqa: E402
 from .files import Attachment  # noqa: E402
 from .knowledge import Knowledge, Passage, RecallKnowledge  # noqa: E402
 from .model import AnthropicModel, Model, ModelError, ModelReply, Usage  # noqa: E402
-from .operator import Notice, Operator, Recorder  # noqa: E402
+from .operator import Notice, Operator, Recorder, Waiting  # noqa: E402
 from .store import Store  # noqa: E402
 
 __all__ = [
@@ -33,6 +33,7 @@ __all__ = [
     "Recorder",
     "Store",
     "Usage",
+    "Waiting",
     "load_config",
     "open_agenda",
     "parse_config",

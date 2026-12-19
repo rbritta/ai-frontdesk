@@ -2,7 +2,7 @@
 
 The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, keeps the files people send for the team, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the handoff to the team and the guards work and are tested. The [evals](evals) have 37 cases and checked graders, and no recorded answers yet, so there are no numbers here. The team's channel, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
+**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue and its corrections, and the guards work and are tested. The [evals](evals) have 40 cases and checked graders, and no recorded answers yet, so there are no numbers here. A channel for the team other than the console, the WhatsApp channel and the metrics report are not written: see the [roadmap](TODO.md).
 
 ## Try it
 
@@ -103,6 +103,26 @@ about = "A photo of the front of the card."
 
 A channel hands a file over with the message (`Inbound(files=(Attachment(name, media_type, data),))`; `/file path` in the console). Code checks its type, its size and its first bytes, writes it under the folder of whoever sent it, and tells the team where it is. The agent learns that a photo or a PDF arrived, and its number: not its name, and nothing of what is in it. With that it can say the file was received, record which of the business's documents it is (`file_document`), and record that one is still owed (`request_document`), so that a later conversation knows what the business is waiting for. What an exam shows is a question for a person, and the file is with the team whoever answers, the agent or a person.
 
+## The team's side
+
+Everything the desk leaves for the team is recorded before it is delivered, and `desk.queue()` is what still waits: one entry per person, the urgent first, then whoever has waited longest. A draft leaves the queue when it is sent or dropped, a conversation a person took when it is given back, a note or a file when the team clears it.
+
+```python
+for waiting in desk.queue():
+    for notice in waiting.items:                # handoff | draft | message | alert | document
+        ...
+desk.approve(draft_id)                          # send it as written
+desk.approve(draft_id, "We open at 8:00.")      # or rewritten
+desk.discard(draft_id, "Too long: one line.")   # not this one: the agent writes it again
+desk.keep(draft_id)                             # and that reason is guidance for the subject from now on
+```
+
+Dropping a reply takes a reason. The agent is told it, in the team's words, and writes the reply again in the same conversation; the new one waits for the team like the first. `keep`, or `guide(subject, text)`, turns a correction into guidance for a subject: a short, dated list the agent is given after `route` in every conversation, which the team reads with `guidance()` and shortens with `forget()`. Nothing is trained. The agent follows the list because the list is in front of it, and when the list changes it is told so.
+
+The agent can also leave the team a note without calling anyone (`tell_team`: "will be ten minutes late"). It arrives as an alert, and the conversation goes on.
+
+`ai-frontdesk corrections` writes every reply the team rewrote or dropped as an eval case still to confirm, in the JSONL that [ai-crashtest](https://github.com/rbritta/ai-crashtest) reads: the person's messages, what the team sent as the known-good answer or what the agent wrote as the known-bad one, and the team's reason. These are real conversations: they are for the deployment's own suite, and to be read before they go anywhere else.
+
 ## What code decides
 
 The prompt asks for the right behavior. These do not depend on it:
@@ -117,6 +137,8 @@ The prompt asks for the right behavior. These do not depend on it:
 8. **The desk writes first only with approved words.** A message it starts is fixed text with fields, sent once per occasion: not to someone who asked for none, not while a person from the team has the conversation, not in the quiet hours. A change to someone's appointment that cannot be sent is told to the team instead of dropped. "Stop" is honored before the model is asked.
 
 9. **A file is kept by code and never shown to the model.** Its type, size and first bytes are checked before it is written, and the request the model gets holds neither the file's name nor its bytes. A file's number reaches only the files of whoever is writing.
+
+10. **What the team tells the agent arrives as the team's words.** A reason and a piece of guidance go in system messages, which nothing a person writes can imitate. A dropped reply is never sent, and the one written in its place passes the same checks and waits for the team like the first.
 
 Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error, a declined request, a reply cut short or a turn past its limit of model calls all end the same way: the fixed message, and a person.
 
@@ -137,7 +159,7 @@ with Frontdesk(config, AnthropicModel(config.model), knowledge=RecallKnowledge(c
         send(message.address, message.text)  # your channel
 ```
 
-`desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), and alerts nobody is waiting on. `approve`, `discard`, `say` and `release` are the team's side, and `tick` is the pass for the messages the desk starts.
+`desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), and alerts nobody is waiting on. `queue`, `approve`, `discard`, `keep`, `guide`, `clear`, `say` and `release` are the team's side, and `tick` is the pass for the messages the desk starts.
 
 ## Testing a deployment without a model
 
@@ -171,6 +193,8 @@ The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Req
 - The messages the desk starts come from polling: one read of the agenda per pass, and a change is seen at the next pass. A message after a visit needs the agenda to say the visit happened. There is one reminder per appointment time, and none for an appointment booked with less time to go than the reminder's notice.
 - Sending a started message as a WhatsApp template is the channel's job, and the WhatsApp channel is not written: `Outbound.template` and `Outbound.fields` are there for it.
 - Files are kept, not read: nothing extracts text from them, no model looks at an image, and nothing scans them for malware. JPEG, PNG and PDF are checked by their first bytes; any other type you list is taken on the channel's word. They are plain files under the deployment's folder, with no encryption and nothing that deletes them: who can read that folder, its backup and how long a file stays are the deployment's to decide.
+- Guidance is a list the agent reads, not training, and no code checks a reply against it: whether a piece of guidance was followed is what the team sees in the next draft, and what an eval case can measure.
+- The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`), and the only operator written is the console.
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.

@@ -97,6 +97,8 @@ class Limits:
     # next message starts a new one from the person's record
     session_idle_hours: float = 12.0
     session_messages: int = 80
+    # pieces of guidance the team may keep for one subject: the list is read by the agent in every conversation
+    guidance: int = 12
 
 
 @dataclass(frozen=True)
@@ -349,11 +351,12 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     )
 
     lim = _table(data, "limits")
-    _only(lim, ("rounds", "session_idle_hours", "session_messages"), "[limits]")
+    _only(lim, ("rounds", "session_idle_hours", "session_messages", "guidance"), "[limits]")
     limits = Limits(
         rounds=_number(lim, "rounds", "[limits]", 6, int, 2),
         session_idle_hours=_number(lim, "session_idle_hours", "[limits]", 12.0, float, 0.01),
         session_messages=_number(lim, "session_messages", "[limits]", 80, int, 4),
+        guidance=_number(lim, "guidance", "[limits]", 12, int, 0),
     )
 
     agenda = None

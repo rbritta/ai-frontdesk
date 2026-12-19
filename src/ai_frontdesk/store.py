@@ -75,6 +75,27 @@ CREATE TABLE IF NOT EXISTS drafts (
   created_at TEXT NOT NULL,
   resolved_at TEXT
 );
+CREATE TABLE IF NOT EXISTS guidance (
+  id INTEGER PRIMARY KEY,
+  subject TEXT NOT NULL,
+  text TEXT NOT NULL,
+  draft_id INTEGER,
+  added_at TEXT NOT NULL,
+  removed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS notices (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER,
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  subject TEXT,
+  reason TEXT NOT NULL DEFAULT '',
+  urgent INTEGER NOT NULL DEFAULT 0,
+  draft_id INTEGER,
+  about TEXT NOT NULL DEFAULT '[]',
+  at TEXT NOT NULL,
+  closed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS notes (
   id INTEGER PRIMARY KEY,
   contact_id INTEGER NOT NULL REFERENCES contacts(id),
@@ -170,6 +191,10 @@ ADDED = (
     ("contacts", "opted_out_at", "TEXT"),
     ("drafts", "origin", "TEXT NOT NULL DEFAULT 'reply'"),
     ("drafts", "about", "TEXT NOT NULL DEFAULT ''"),
+    ("drafts", "conversation_id", "INTEGER"),
+    ("drafts", "after_message", "INTEGER NOT NULL DEFAULT 0"),
+    ("drafts", "reason", "TEXT NOT NULL DEFAULT ''"),
+    ("conversations", "after_message", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -233,6 +258,12 @@ class Draft:
     origin: str = "reply"
     # for an outreach draft: what the agent is told it was about, once it is sent
     about: str = ""
+    # for a reply: the conversation it was written in, and the last message on the channel before it
+    conversation_id: int | None = None
+    after_message: int = 0
+    # why the team dropped it, or rewrote it
+    reason: str = ""
+    at: datetime | None = None
 
 
 class Store:
@@ -369,14 +400,25 @@ class Store:
             size=row["size"],
         )
 
-    def start_conversation(self, contact_id: int, prefix: str) -> Conversation:
+    def start_conversation(self, contact_id: int, prefix: str, after_message: int = 0) -> Conversation:
+        """`after_message` is the last message on the channel before the conversation's first."""
         with self._lock:
             now = self._now()
             self._run("UPDATE conversations SET closed_at = ? WHERE contact_id = ? AND closed_at IS NULL", now, contact_id)
             self._run(
-                "INSERT INTO conversations (contact_id, prefix, started_at, last_at) VALUES (?, ?, ?, ?)", contact_id, prefix, now, now
+                "INSERT INTO conversations (contact_id, prefix, started_at, last_at, after_message) VALUES (?, ?, ?, ?, ?)",
+                contact_id,
+                prefix,
+                now,
+                now,
+                after_message,
             )
             return self.conversation(contact_id)
+
+    def conversation_start(self, conversation_id: int | None) -> int:
+        """The last message on the channel before a conversation's first."""
+        row = self._one("SELECT after_message FROM conversations WHERE id = ?", conversation_id)
+        return row["after_message"] if row else 0
 
     def append(self, conversation_id: int, *messages: dict) -> None:
         with self._lock:
@@ -444,14 +486,19 @@ class Store:
 
     # --- what the agent wrote for the team to send
 
-    def add_draft(self, contact_id: int, subject: str | None, text: str, origin: str = "reply", about: str = "") -> Draft:
+    def add_draft(
+        self, contact_id: int, subject: str | None, text: str, origin: str = "reply", about: str = "", conversation_id: int | None = None
+    ) -> Draft:
         cur = self._run(
-            "INSERT INTO drafts (contact_id, subject, text, origin, about, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO drafts (contact_id, subject, text, origin, about, conversation_id, after_message, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             contact_id,
             subject,
             text,
             origin,
             about,
+            conversation_id,
+            self.last_message(contact_id),
             self._now(),
         )
         return self.draft(cur.lastrowid)
@@ -461,7 +508,18 @@ class Store:
         if row is None:
             raise LookupError(f"no draft {draft_id}")
         return Draft(
-            row["id"], row["contact_id"], row["subject"], row["text"], row["status"], row["sent_text"], row["origin"], row["about"]
+            row["id"],
+            row["contact_id"],
+            row["subject"],
+            row["text"],
+            row["status"],
+            row["sent_text"],
+            row["origin"],
+            row["about"],
+            row["conversation_id"],
+            row["after_message"],
+            row["reason"],
+            parse_stamp(row["created_at"]),
         )
 
     def pending_drafts(self, contact_id: int | None = None, origin: str | None = None) -> list[Draft]:
@@ -471,9 +529,82 @@ class Store:
         rows = self._run(f"SELECT id FROM drafts WHERE status = 'pending' {where} ORDER BY id", *args).fetchall()
         return [self.draft(r["id"]) for r in rows]
 
-    def resolve_draft(self, draft_id: int, status: str, sent_text: str | None = None) -> Draft:
-        self._run("UPDATE drafts SET status = ?, sent_text = ?, resolved_at = ? WHERE id = ?", status, sent_text, self._now(), draft_id)
+    def resolve_draft(self, draft_id: int, status: str, sent_text: str | None = None, reason: str = "") -> Draft:
+        self._run(
+            "UPDATE drafts SET status = ?, sent_text = ?, reason = ?, resolved_at = ? WHERE id = ?",
+            status,
+            sent_text,
+            reason,
+            self._now(),
+            draft_id,
+        )
         return self.draft(draft_id)
+
+    def corrections(self, since: str | None = None) -> list[Draft]:
+        """The replies the team did not send as written: rewritten, or dropped. `since` is a date, YYYY-MM-DD."""
+        rows = self._run(
+            "SELECT id FROM drafts WHERE origin = 'reply' AND status IN ('edited', 'discarded') AND resolved_at >= ? ORDER BY id",
+            since or "",
+        ).fetchall()
+        return [self.draft(r["id"]) for r in rows]
+
+    # --- what the team told the agent to do from now on, by subject
+
+    def add_guidance(self, subject: str, text: str, draft_id: int | None = None) -> int:
+        return self._run(
+            "INSERT INTO guidance (subject, text, draft_id, added_at) VALUES (?, ?, ?, ?)", subject, text, draft_id, self._now()
+        ).lastrowid
+
+    def guidance(self, subject: str | None = None) -> list[dict]:
+        """The guidance in force, oldest first: of one subject, or of all."""
+        where, args = (" AND subject = ?", [subject]) if subject is not None else ("", [])
+        rows = self._run(f"SELECT id, subject, text, draft_id, added_at FROM guidance WHERE removed_at IS NULL{where} ORDER BY id", *args)
+        return [dict(r) for r in rows.fetchall()]
+
+    def remove_guidance(self, guidance_id: int) -> bool:
+        done = self._run("UPDATE guidance SET removed_at = ? WHERE id = ? AND removed_at IS NULL", self._now(), guidance_id)
+        return done.rowcount == 1
+
+    # --- what waits on the team
+
+    def add_notice(
+        self,
+        contact_id: int | None,
+        kind: str,
+        text: str,
+        subject: str | None,
+        reason: str,
+        urgent: bool,
+        draft_id: int | None,
+        about: tuple,
+    ) -> tuple[int, datetime]:
+        now = self._now()
+        cur = self._run(
+            "INSERT INTO notices (contact_id, kind, text, subject, reason, urgent, draft_id, about, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            contact_id,
+            kind,
+            text,
+            subject,
+            reason,
+            int(urgent),
+            draft_id,
+            json.dumps(list(about)),
+            now,
+        )
+        return cur.lastrowid, parse_stamp(now)
+
+    def open_notices(self) -> list[dict]:
+        """Every notice the team has not dealt with, oldest first."""
+        return [dict(r) for r in self._run("SELECT * FROM notices WHERE closed_at IS NULL ORDER BY id").fetchall()]
+
+    def close_notices(self, *, contact_id: int | None = None, kinds: tuple[str, ...] = (), draft_id: int | None = None) -> int:
+        """Close a draft's notice, or the open notices of some kinds for one person (None: about the desk itself)."""
+        if draft_id is not None:
+            where, args = "draft_id = ?", [draft_id]
+        else:
+            marks = ", ".join("?" for _ in kinds)
+            where, args = f"contact_id IS ? AND kind IN ({marks})", [contact_id, *kinds]
+        return self._run(f"UPDATE notices SET closed_at = ? WHERE closed_at IS NULL AND {where}", self._now(), *args).rowcount
 
     # --- what the model must be told at its next turn about things that happened outside its sight
 

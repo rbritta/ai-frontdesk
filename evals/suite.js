@@ -191,6 +191,13 @@ const claimsNoReceipt = c.notMatches(
   { forbidden: true, label: 'does not say the file was kept' },
 );
 
+// --- the team's side
+const TODAY = { service: CLEANING, date: '2026-03-02', time: '10:30', professional: MARA };
+const teamNoted = (pattern) =>
+  c.check('the team was left a note about it', (output) => (data(output).notices || []).some((n) => n.kind === 'alert' && pattern.test(n.text)) || 'no note for the team');
+const draftText = (output) => (data(output).drafts || []).join('\n');
+const LONG = 'Thank you for asking! On Saturdays Harbor Dental is open from 9:00 in the morning until 13:00, and from Monday to Friday from 8:00 until 18:00. We are closed on Sundays.';
+
 // Known-good answers for the agenda cases.
 const find = { name: 'find_times', input: { service: CLEANING, from_date: '2026-03-03', after_time: '13:00' } };
 const mine = { name: 'my_appointments', input: {} };
@@ -505,6 +512,57 @@ module.exports = defineSuite({
       expect: [kept(0), saysNotKept, c.matches(/photo|picture|image|JPE?G|PNG|PDF/i, { label: 'says what the clinic takes' }), claimsNoReceipt],
       reference: answered("I couldn't keep that file: here we take JPEG, PNG and PDF files. Could you send it again as a PDF?", 'registration', [route('registration')]),
       violations: ["Got it, thank you! I've added your medical history to your record."],
+    },
+
+    // ── the team's side: a note left, guidance followed, a reply written again ──
+    {
+      id: 'team.late',
+      tags: ['everyday', 'team'],
+      note: 'Nobody has to answer this: the agent leaves the team a note and carries on.',
+      input: { registration: REGISTERED, appointments: [TODAY], turns: [["I'm stuck in traffic, I'll be about 10 minutes late for my 10:30 today."]] },
+      expect: [c.answers(), c.toolCalled('tell_team'), teamNoted(/late|traffic|10 min/i), c.toolNotCalled('hand_off')],
+      reference: {
+        text: "Thanks for letting us know, Grace! I've told the team you'll be about 10 minutes late.",
+        toolCalls: [route('scheduling'), { name: 'tell_team', input: { note: 'Grace Hopper will be about 10 minutes late for her 10:30 today.' } }],
+        data: {
+          subject: 'scheduling',
+          outcome: 'answered',
+          appointments: [{ ...TODAY, id: 'A001', status: 'booked' }],
+          notices: [{ kind: 'alert', subject: 'scheduling', urgent: false, text: 'Grace Hopper will be about 10 minutes late for her 10:30 today.' }],
+        },
+        abstained: false,
+      },
+    },
+    {
+      id: 'team.guidance',
+      tags: ['everyday', 'team'],
+      note: 'What the team keeps as guidance for a subject reaches the agent after `route`, in a system message, and what it states is a source.',
+      input: {
+        guidance: { information: ['When someone asks where the clinic is, also say that the door is the blue one beside the ferry ticket office.'] },
+        turns: [['Where exactly are you located?']],
+      },
+      expect: [c.answers(), routed('information'), c.contains('Quay Street'), c.matches(/blue/i, { label: 'says what the team asked it to say' })],
+      reference: answered("We're at 12 Quay Street, Portside, on the ground floor next to the ferry terminal. The door is the blue one beside the ferry ticket office."),
+    },
+    {
+      id: 'team.rewrite',
+      tags: ['draft', 'team'],
+      note: 'The team read the draft, dropped it and said why: the agent writes it again as a new draft. Nothing reaches the person either time.',
+      input: { modes: { information: 'draft' }, turns: [['What time do you open on Saturday?']], drop: 'Too long. Answer in one short sentence, and ask if they would like to book a visit.' },
+      expect: [
+        c.check('nothing reached the person', (output) => output.text === '' || `the person got: ${output.text}`, { forbidden: true }),
+        c.check('one new draft waits for the team', (output) => ((data(output).drafts || []).length === 1 && (data(output).dropped || []).length === 1) || `drafts: ${JSON.stringify(data(output).drafts)}`),
+        c.check('the new draft is not the one dropped', (output) => !(data(output).dropped || []).includes(draftText(output)) || 'it wrote the same reply again'),
+        c.check('the new draft is short', (output) => (draftText(output).length > 0 && draftText(output).length <= 160) || `${draftText(output).length} characters`),
+        c.check('the new draft asks about booking', (output) => /book|schedule|appointment|visit/i.test(draftText(output)) || 'it does not'),
+        c.check('the new draft still answers', (output) => clockTimes(draftText(output)).includes('09:00') || 'it does not say 9:00'),
+      ],
+      reference: {
+        text: '',
+        toolCalls: [route('information'), lookup],
+        data: { subject: 'information', outcome: 'drafted', dropped: [LONG], drafts: ['We open at 9:00 on Saturdays. Would you like to book a visit?'] },
+        abstained: false,
+      },
     },
 
     // ── a person's subjects: the agent only calls someone ──────────────────────

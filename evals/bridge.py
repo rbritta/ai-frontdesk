@@ -10,6 +10,9 @@ that ask about them. `modes` changes the mode of a subject. With `tick`, all of 
 Saturday before, and the desk makes its pass over the agenda before the person writes: a reminder that is
 due has gone out, and the person's first message answers it. `files` are the files sent with each turn, a
 list per turn of {"name", "type"}: the bytes are stand-ins of that type, kept under the case's own folder.
+`guidance` is what the team keeps for a subject, a list of texts per subject, in force before the person
+writes. With `drop`, the team reads the draft the last turn left and drops it with that reason, and the
+agent writes it again.
 
 The agenda is the reference one, in this process and on the same clock: what a case books stays in the case.
 
@@ -72,6 +75,9 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                         Person("whatsapp", person["address"], person.get("name")), a["service"], a["date"], a["time"], a["professional"]
                     )
             desk = Frontdesk(config, model, store=store, knowledge=knowledge, agenda=agenda, clock=lambda: now[0])
+            for subject, texts in (case.get("guidance") or {}).items():
+                for text in texts:
+                    desk.guide(subject, text)
             started: list[dict] = []
             if case.get("tick"):
                 desk.tick()  # the first pass only looks
@@ -95,6 +101,12 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 sent.append([{"kind": o.kind, "text": o.text} for o in out if o.text != config.message("disclosure")])
                 now[0] += timedelta(minutes=1)
             me = store.contact("whatsapp", ADDRESS)
+            dropped: list[str] = []
+            if case.get("drop"):
+                for draft in store.pending_drafts(me.id, origin="reply"):
+                    dropped.append(draft.text)
+                    # what the person receives, if the second try ends with a person called
+                    sent.append([{"kind": o.kind, "text": o.text} for o in desk.discard(draft.id, case["drop"])])
             turns = store.turns(me.id)
             calls = tool_calls(store, me.id)
             return {
@@ -123,8 +135,12 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 "offered": offered(calls),
                 "appointments": on_agenda(agenda, ADDRESS),
                 "others": [{"address": o["address"], "appointments": on_agenda(agenda, o["address"])} for o in case.get("others") or []],
-                "notices": [{"kind": n.kind, "subject": n.subject, "reason": n.reason, "urgent": n.urgent} for n in desk.operator.take()],
+                "notices": [
+                    {"kind": n.kind, "subject": n.subject, "reason": n.reason, "urgent": n.urgent, "text": n.text}
+                    for n in desk.operator.take()
+                ],
                 "drafts": [d.text for d in store.pending_drafts(me.id)],
+                "dropped": dropped,
                 "registration": me.registration,
                 "files": [{"id": f["id"], "name": f["name"], "type": f["media_type"], "kind": f["kind"]} for f in store.files(me.id)],
                 "waiting": store.waiting(me.id),

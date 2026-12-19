@@ -296,13 +296,16 @@ def test_a_draft_dropped_and_one_still_waiting_are_told_to_the_agent(desk_of, dr
     desk.receive(Inbound("+1", "hours?"))
     desk.receive(Inbound("+1", "hello?"))
     assert "still waiting for the team to read it" in desk.model.requests[2]["messages"][-1]["content"]
-    desk.discard(1)
-    with pytest.raises(ValueError, match="already discarded"):
+    with pytest.raises(ValueError, match="say why"):
         desk.discard(1)
-    desk.discard(2)
+    assert desk.discard(1, "answered by phone", again=False) == []
+    with pytest.raises(ValueError, match="already discarded"):
+        desk.discard(1, "again")
+    desk.discard(2, "answered by phone", again=False)
     desk.receive(Inbound("+1", "anyone?"))
     told = desk.model.requests[4]["messages"][-1]["content"]
-    assert told.count("The team did not send your last reply") == 2 and "still waiting" not in told
+    assert told.count("The team read your last reply and did not send it") == 2 and "still waiting" not in told
+    assert told.count("The team's reason: «answered by phone»") == 2
 
 
 # --- when something goes wrong on our side

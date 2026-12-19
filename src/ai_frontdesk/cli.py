@@ -19,6 +19,9 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument("--name", help="the name the channel would show for them")
     check = commands.add_parser("check", help="read the configuration and say what the agent would be told")
     check.add_argument("--config")
+    corrected = commands.add_parser("corrections", help="the replies the team rewrote or dropped, as eval cases still to confirm (JSONL)")
+    corrected.add_argument("--config")
+    corrected.add_argument("--since", help="only those resolved on or after this date (YYYY-MM-DD)")
     served = commands.add_parser("agenda-server", help="serve the reference agenda over MCP, on stdin and stdout")
     served.add_argument("--config", required=True, help="the agenda's settings (agenda.toml)")
     served.add_argument("--database", help="the SQLite file (default: the one the settings name)")
@@ -37,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "check":
         return show(config)
+    if args.command == "corrections":
+        return corrections(config, args.since)
     return talk(config, args.address, args.name)
 
 
@@ -55,6 +60,19 @@ def show(config) -> int:
 
         asked = f"; it asks for: {', '.join(k.name for k in config.documents.kinds)}" if config.documents.kinds else ""
         print(f"files are kept under {config.documents.folder}: {takes(config.documents)}{asked}")
+    return 0
+
+
+def corrections(config, since: str | None) -> int:
+    """One JSON line per reply the team did not send as written. Reads the store; calls nothing."""
+    import json
+
+    from .corrections import cases
+    from .store import Store
+
+    with Store(config.store) as store:
+        for case in cases(store, since):
+            print(json.dumps(case, ensure_ascii=False))
     return 0
 
 

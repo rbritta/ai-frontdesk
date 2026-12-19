@@ -112,7 +112,9 @@ def test_a_case_through_the_bridge(bridge):
     ]
     assert [c["name"] for c in result["calls"]] == ["route", "search_info", "route"]
     assert "clinic:visiting.md" in result["calls"][1]["output"] and result["calls"][1]["is_error"] is False
-    assert result["notices"] == [{"kind": "handoff", "subject": "prices", "reason": "subject: prices", "urgent": False}]
+    assert result["notices"] == [
+        {"kind": "handoff", "subject": "prices", "reason": "subject: prices", "urgent": False, "text": "and how much is an implant?"}
+    ]
     assert "Now: Monday, 2026-03-02, 09:00" in model.requests[0]["messages"][1]["content"]
     assert "Now: Monday, 2026-03-02, 09:01" in model.requests[3]["messages"][-1]["content"]
     assert not (CLINIC / ".recall").exists(), "the index was written to a copy, not into the repository"
@@ -146,6 +148,28 @@ def test_a_case_can_send_files_with_a_turn(bridge):
     assert [n["kind"] for n in result["notices"]] == ["document"] and result["waiting"] == ["referral"]
     assert "kept for the team as file 1" in model.requests[0]["messages"][1]["content"]
     assert "that was not kept" in model.requests[2]["messages"][-1]["content"]
+
+
+def test_a_case_can_carry_guidance_and_the_teams_drop(bridge):
+    model = ScriptedModel(
+        [call("route", subject="information"), call("search_info", query="hours"), call("tell_team", note="Asked twice.")],
+        [say("We open at 8:00 on weekdays and at 9:00 on Saturdays.")],
+        [say("We open at 9:00 on Saturdays.")],
+    )
+    case = {
+        "turns": [["hours?"]],
+        "modes": {"information": "draft"},
+        "guidance": {"information": ["One line is enough."]},
+        "drop": "Too long.",
+    }
+    result = bridge.run_case(case, model)
+    assert result["dropped"] == ["We open at 8:00 on weekdays and at 9:00 on Saturdays."] and result["drafts"] == [
+        "We open at 9:00 on Saturdays."
+    ]
+    assert result["text"] == "" and [t["outcome"] for t in result["turns"]] == ["drafted", "drafted"]
+    assert [(n["kind"], n["text"]) for n in result["notices"] if n["kind"] == "alert"] == [("alert", "Asked twice.")]
+    assert "One line is enough." in model.requests[1]["messages"][-1]["content"]
+    assert "«Too long.»" in model.requests[2]["messages"][-1]["content"]
 
 
 def test_a_case_has_an_agenda_of_its_own(bridge):

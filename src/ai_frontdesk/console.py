@@ -2,9 +2,14 @@
 
 Lines are what the person writes. A line that starts with a slash is the team:
 
-    /team            what is waiting for the team: drafts, and whether a person has the conversation
+    /team            what waits on the team for this person: drafts, notes, files, a person called
+    /queue           what waits on the team, everyone: the urgent first, then whoever waited longest
     /send N [text]   send draft N, as written or as rewritten here
-    /drop N          do not send draft N
+    /drop N reason   do not send draft N: the agent is told why and writes the reply again
+    /keep N [text]   make the reason draft N was dropped (or this text) guidance for its subject
+    /guide [subject text]  the guidance in force, or a new piece of it for a subject
+    /forget N        withdraw guidance N
+    /clear           this person's notes and files were read
     /say text        a person from the team writes to the person
     /back            the team gives the conversation back to the agent
     /tick            one pass over the agenda for the messages the desk starts
@@ -61,9 +66,30 @@ class Console:
             elif command == "send":
                 number, _, text = rest.partition(" ")
                 self.show([self.desk.approve(int(number), text.strip() or None)])
+            elif command == "queue":
+                self.queue()
             elif command == "drop":
-                self.desk.discard(int(rest))
-                self.out(f"team: draft {rest} dropped")
+                number, _, reason = rest.partition(" ")
+                kept = self.desk.store.draft(int(number)).origin == "reply"
+                sent = self.desk.discard(int(number), reason)
+                self.out(f"team: draft {number} dropped" + (f"; /keep {number} makes that reason guidance for its subject" if kept else ""))
+                self.show(sent)
+            elif command == "keep":
+                number, _, text = rest.partition(" ")
+                self.out(guidance(self.desk.keep(int(number), text.strip() or None)))
+            elif command == "guide":
+                subject, _, text = rest.partition(" ")
+                if subject:
+                    self.out(guidance(self.desk.guide(subject, text)))
+                else:
+                    for g in self.desk.guidance():
+                        self.out(guidance(g))
+                    if not self.desk.guidance():
+                        self.out("team: no guidance in force")
+            elif command == "forget":
+                self.out(f"team: guidance {rest} withdrawn" if self.desk.forget(int(rest)) else f"team: no guidance {rest} in force")
+            elif command == "clear":
+                self.out(f"team: {self.desk.clear(self.address)} cleared")
             elif command == "say" and rest:
                 self.show([self.desk.say(self.address, rest)])
             elif command == "file" and rest:
@@ -103,10 +129,29 @@ class Console:
             self.out(f"team: a person has the conversation ({handoff.reason}); /back returns it to the agent")
         for draft in drafts:
             self.out(f"team: draft {draft.id} [{draft.subject or 'a message the desk starts'}]: {draft.text}")
+        notes = [n for w in self.desk.queue() if w.contact and w.contact.id == contact.id for n in w.items if n.kind == "alert"]
+        for note in notes:
+            self.out(describe(note))
         for f in store.files(contact.id):
             self.out(f'team: file {f["id"]} [{f["kind"] or "not filed"}] "{f["name"]}" at {f["path"]}')
-        if not handoff and not drafts:
+        if not handoff and not drafts and not notes:
             self.out("team: nothing is waiting")
+
+    def queue(self) -> None:
+        waiting = self.desk.queue()
+        zone = self.desk.config.business.zone
+        for w in waiting:
+            who = w.contact.address + (f" ({w.contact.name})" if w.contact.name else "") if w.contact else "the desk itself"
+            self.out(f"team: {'URGENT, ' if w.urgent else ''}{who}, waiting since {w.since.astimezone(zone):%Y-%m-%d %H:%M}:")
+            for notice in w.items:
+                self.out("  " + describe(notice).removeprefix("team: "))
+        if not waiting:
+            self.out("team: nothing is waiting")
+
+
+def guidance(g: dict) -> str:
+    """A piece of guidance as one line for the team."""
+    return f"team: guidance {g['id']} for `{g['subject']}` ({g['added_at'][:10]}): {g['text']}"
 
 
 def describe(notice: Notice) -> str:
@@ -114,7 +159,7 @@ def describe(notice: Notice) -> str:
     who = f" for {notice.contact.address}" if notice.contact else ""
     if notice.kind == "draft":
         what = notice.subject or notice.reason
-        return f"team: draft {notice.draft_id} [{what}] waits for /send {notice.draft_id} or /drop {notice.draft_id}: {notice.text}"
+        return f"team: draft {notice.draft_id} [{what}] waits for /send {notice.draft_id} or /drop {notice.draft_id} reason: {notice.text}"
     if notice.kind == "handoff":
         known = "".join(f"\n      {line}" for line in notice.about)
         return f"team: {'URGENT, ' if notice.urgent else ''}a person is needed [{notice.subject or 'no subject'}]: {notice.reason}{known}"

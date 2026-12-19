@@ -36,6 +36,8 @@ class Turn:
     # what the person agreed to has to have been proposed before that
     conversation: int = 0
     before: int = 0
+    # what the agent left for the team to read, without calling anyone
+    noted: list[str] = field(default_factory=list)
 
     def end(self, why: str, reason: str) -> None:
         if self.ended is None:
@@ -86,7 +88,7 @@ class ToolBox:
         self.agenda = agenda
         # the subject in which the agenda is worked with: its tools refuse to run in any other
         self.agenda_subject = config.agenda.subject if config.agenda else "scheduling"
-        tools = [self._route(), self._search_info(), self._hand_off()]
+        tools = [self._route(), self._search_info(), self._hand_off(), self._tell_team()]
         if config.registration:
             tools.append(self._save_registration())
         if config.documents and config.documents.kinds:
@@ -192,6 +194,26 @@ class ToolBox:
             schema=obj(
                 {"reason": {"type": "string", "description": "What the person needs, in one or two sentences, for the team."}}, ["reason"]
             ),
+            run=run,
+        )
+
+    def _tell_team(self) -> Tool:
+        def run(turn: Turn, args: dict) -> dict:
+            note = " ".join(args["note"].split())[:500]
+            if not note:
+                return {"status": "not done", "why": "Say what the team should know."}
+            if note not in turn.noted:
+                turn.noted.append(note)
+            return {
+                "status": "told",
+                "note": "The team will read it. Nobody answers the person because of it: carry on with the conversation.",
+            }
+
+        return Tool(
+            name="tell_team",
+            description="Leave the team a note about something they should know and that needs no answer from them: the person will "
+            "be late, they will bring someone, something bothered them. It calls nobody; when the person needs someone, use `hand_off`.",
+            schema=obj({"note": {"type": "string", "description": "What the team should know, in one or two sentences."}}, ["note"]),
             run=run,
         )
 

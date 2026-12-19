@@ -16,9 +16,10 @@ the team edited a draft, a person handled a stretch) is appended as a message fr
 
 from __future__ import annotations
 
+import json
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Callable
 
@@ -30,9 +31,9 @@ from .files import Attachment
 from .knowledge import Knowledge
 from .mcp import McpError
 from .model import Model, ModelError
-from .operator import Notice, Operator, Recorder
+from .operator import Notice, Operator, Recorder, Waiting
 from .prompt import build, context, prefix_hash
-from .store import Contact, Conversation, Store, utcnow
+from .store import Contact, Conversation, Draft, Store, parse_stamp, utcnow
 from .tools import ToolBox, Turn
 
 # a turn the harness reopens has to start with a user message; this is the one that carries no one's words
@@ -48,6 +49,15 @@ UNGROUNDED = (
     HELD + ": it states {things}, and no source in this conversation says so. Write the reply again without what you "
     "cannot source, or look it up first. If the person needs it and you cannot find it, hand off."
 )
+# a reply the team read and dropped. Unlike a held reply, the reason is the team's own words: a source
+NOT_SENT = "The team read your last reply and did not send it: the person has not received it. The team's reason: «{reason}»"
+AGAIN = NOT_SENT + " The person is still waiting: write the reply again with that in mind."
+# what the team told the agent to do in a subject from now on; given after `route`, and again when it changes
+GUIDANCE = "The team's guidance for the `{subject}` subject"
+GUIDANCE_LIST = ", from replies of yours they corrected. It is theirs to decide: follow it. This is the whole list as it stands:"
+GUIDANCE_GONE = " was withdrawn: none is in force now."
+# a piece of guidance is a sentence or two
+GUIDANCE_LENGTH = 400
 # how many times one turn's reply may be held back and written again
 SECOND_TRIES = 1
 
@@ -167,15 +177,57 @@ class Frontdesk:
 
     # --- the team's side
 
-    def approve(self, draft_id: int, text: str | None = None) -> Outbound:
-        """Send a draft, as written or as the team rewrote it."""
+    def notify(self, notice: Notice) -> Notice:
+        """Something for the team: recorded first, so that it waits in the queue whatever becomes of the
+        operator's own delivery, then handed to the operator with its number."""
+        contact_id = notice.contact.id if notice.contact else None
+        number, at = self.store.add_notice(
+            contact_id, notice.kind, notice.text, notice.subject, notice.reason, notice.urgent, notice.draft_id, notice.about
+        )
+        notice = replace(notice, id=number, at=at)
+        self.operator.notify(notice)
+        return notice
+
+    def queue(self) -> list[Waiting]:
+        """What waits on the team, one entry per person: the urgent first, then whoever has waited longest.
+        A draft leaves it when it is sent or dropped, a handoff when the conversation is given back, and a
+        note or a file when the team clears it."""
+        people: dict[int | None, list[Notice]] = {}
+        for row in self.store.open_notices():
+            contact = self.store.contact_by_id(row["contact_id"]) if row["contact_id"] is not None else None
+            people.setdefault(row["contact_id"], []).append(
+                Notice(
+                    row["kind"],
+                    contact,
+                    text=row["text"],
+                    subject=row["subject"],
+                    reason=row["reason"],
+                    urgent=bool(row["urgent"]),
+                    draft_id=row["draft_id"],
+                    about=tuple(json.loads(row["about"])),
+                    id=row["id"],
+                    at=parse_stamp(row["at"]),
+                )
+            )
+        waiting = [Waiting(items[0].contact, tuple(items)) for items in people.values()]
+        return sorted(waiting, key=lambda w: (not w.urgent, w.since))
+
+    def clear(self, address: str | None = None, channel: str = "console") -> int:
+        """The team has read a person's notes and files (with no address: the notes about the desk itself).
+        Returns how many left the queue."""
+        contact_id = self.store.contact(channel, address).id if address is not None else None
+        return self.store.close_notices(contact_id=contact_id, kinds=("alert", "document"))
+
+    def approve(self, draft_id: int, text: str | None = None, reason: str = "") -> Outbound:
+        """Send a draft, as written or as the team rewrote it. `reason` is why it was rewritten, for the record."""
         draft = self.store.draft(draft_id)
         if draft.status != "pending":
             raise ValueError(f"draft {draft_id} was already {draft.status}")
         contact = self.store.contact_by_id(draft.contact_id)
         sent = (text or draft.text).strip()
         edited = sent != draft.text
-        self.store.resolve_draft(draft_id, "edited" if edited else "sent", sent)
+        self.store.resolve_draft(draft_id, "edited" if edited else "sent", sent, " ".join(reason.split()) if edited else "")
+        self.store.close_notices(draft_id=draft_id)
         if draft.origin == "outreach":
             # a message the desk would start: the agent did not write it, and is told it went
             self.store.add_note(contact.id, outreach.told(self, sent, draft.about))
@@ -186,13 +238,66 @@ class Frontdesk:
             self.store.add_note(contact.id, "The team sent your last reply as you wrote it.")
         return self._send(contact, sent, "team" if edited else "reply")
 
-    def discard(self, draft_id: int) -> None:
+    def discard(self, draft_id: int, reason: str = "", again: bool = True) -> list[Outbound]:
+        """Do not send a draft. For a reply the agent wrote, say why: the agent is told the reason and writes
+        the reply again, which arrives as a new draft. With `again=False` the reason is only recorded, for
+        when the team answers itself. Returns what to send the person: something only when the agent, on
+        its second try, called a person instead."""
         draft = self.store.draft(draft_id)
         if draft.status != "pending":
             raise ValueError(f"draft {draft_id} was already {draft.status}")
-        self.store.resolve_draft(draft_id, "discarded")
-        if draft.origin == "reply":
-            self.store.add_note(draft.contact_id, "The team did not send your last reply: the person has not received it.")
+        reason = " ".join(reason.split())
+        if draft.origin != "reply":
+            # a message the desk would have started: nobody wrote it, so there is nobody to tell
+            self.store.resolve_draft(draft_id, "discarded", reason=reason)
+            self.store.close_notices(draft_id=draft_id)
+            return []
+        if not reason:
+            raise ValueError("say why: the agent is told the reason and writes the reply again")
+        contact = self.store.contact_by_id(draft.contact_id)
+        with self._lock_for((contact.channel, contact.address)):
+            self.store.resolve_draft(draft_id, "discarded", reason=reason)
+            self.store.close_notices(draft_id=draft_id)
+            out = _TurnRun(self, []).rewrite(draft, reason) if again else None
+            if out is None:
+                # the conversation moved on, or the team answers itself: the agent learns of it at its next turn
+                self.store.add_note(contact.id, NOT_SENT.format(reason=reason))
+                return []
+            return out
+
+    def keep(self, draft_id: int, text: str | None = None) -> dict:
+        """Make the reason a reply was dropped or rewritten (or `text`) guidance for that reply's subject."""
+        draft = self.store.draft(draft_id)
+        if draft.origin != "reply" or not draft.subject:
+            raise ValueError(f"draft {draft_id} is not a reply the agent wrote")
+        return self.guide(draft.subject, text or draft.reason, draft_id)
+
+    def guide(self, subject: str, text: str, draft_id: int | None = None) -> dict:
+        """Tell the agent what to do in a subject from now on. It reaches a conversation the next time the
+        agent routes to that subject in it, and stays until the team forgets it."""
+        known = self.config.subjects.get(subject)
+        if known is None:
+            raise ValueError(f"there is no subject {subject!r}")
+        if known.mode == "person":
+            raise ValueError(f"the agent does not answer `{subject}`: a person does")
+        text = " ".join((text or "").split())
+        if not text:
+            raise ValueError("guidance needs words, and that draft has no reason on record")
+        if len(text) > GUIDANCE_LENGTH:
+            raise ValueError(f"guidance is a sentence or two: this has {len(text)} characters, and the limit is {GUIDANCE_LENGTH}")
+        limit = self.config.limits.guidance
+        if len(self.store.guidance(subject)) >= limit:
+            raise ValueError(f"`{subject}` already has {limit} pieces of guidance, which is the limit: forget one first")
+        number = self.store.add_guidance(subject, text, draft_id)
+        return next(g for g in self.store.guidance(subject) if g["id"] == number)
+
+    def guidance(self, subject: str | None = None) -> list[dict]:
+        """The guidance in force, oldest first."""
+        return self.store.guidance(subject)
+
+    def forget(self, guidance_id: int) -> bool:
+        """Withdraw a piece of guidance. The agent is told the list changed the next time it routes to the subject."""
+        return self.store.remove_guidance(guidance_id)
 
     def messages_on(self, address: str, channel: str = "console") -> None:
         """The team records that a person wants the messages the desk starts again."""
@@ -208,6 +313,7 @@ class Frontdesk:
         handoff = self.store.release(contact.id)
         if handoff is None:
             return False
+        self.store.close_notices(contact_id=contact.id, kinds=("handoff", "message"))
         said = self.store.messages(contact.id, since_id=handoff.after_message)
         lines = [f"- {'the person' if m['direction'] == 'in' else 'the team'}: {m['text']}" for m in said]
         note = "A person from the team handled the conversation since your last message, and has now given it back to you."
@@ -259,7 +365,7 @@ class _TurnRun:
         # kept before anything else is decided: whoever answers, the file is not lost
         self.file_notes, self.kept, lost = filing.receive(self.config.documents, self.store, self.contact, arrived)
         for why in lost:
-            self.desk.operator.notify(Notice("alert", self.contact, reason=why))
+            self.desk.notify(Notice("alert", self.contact, reason=why))
         self.turn = Turn(contact=self.contact, today=self.desk.clock().astimezone(self.config.business.zone).date(), before=self.before)
 
         handoff = self.store.handoff(self.contact.id)
@@ -273,12 +379,12 @@ class _TurnRun:
                 f"starts. It answered: «{self.config.message(reach.stopped)}»",
             )
             if handoff:
-                self.desk.operator.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject))
+                self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject))
             self.say(self.config.message(reach.stopped), "approved")
             self.later()
             return self.done("stopped")
         if handoff:
-            self.desk.operator.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
+            self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
             self.later()
             return self.done("quiet")
 
@@ -321,7 +427,7 @@ class _TurnRun:
             self.transcript = self.store.transcript(current.id)
             told = context(self.config, now, notes=notes)
         else:
-            self.conversation = self.store.start_conversation(self.contact.id, self.desk.prefix)
+            self.conversation = self.store.start_conversation(self.contact.id, self.desk.prefix, self.before)
             kinds = {k.name: k.label for k in self.config.documents.kinds} if self.config.documents else {}
             waiting = [kinds[k] for k in self.store.waiting(self.contact.id) if k in kinds]
             if waiting:
@@ -369,6 +475,9 @@ class _TurnRun:
                     return self.to_person("person", turn.reason, turn.subject.reply)
                 if turn.ended:
                     return self.to_person("handoff", turn.reason, "handoff")
+                guidance = self.guidance()
+                if guidance:
+                    self.append(system(guidance))
                 continue
 
             text = reply.text
@@ -393,11 +502,60 @@ class _TurnRun:
                 continue
 
             if turn.subject.mode == "draft":
-                draft = self.store.add_draft(self.contact.id, turn.subject.name, text)
-                desk.operator.notify(Notice("draft", self.contact, text=text, subject=turn.subject.name, draft_id=draft.id))
+                draft = self.store.add_draft(self.contact.id, turn.subject.name, text, conversation_id=self.conversation.id)
+                desk.notify(Notice("draft", self.contact, text=text, subject=turn.subject.name, draft_id=draft.id))
                 return self.done("drafted")
             self.say(text, "reply")
             return self.done("answered")
+
+    def guidance(self) -> str | None:
+        """What the team told the agent to do in the turn's subject, if this conversation has not been told
+        it as it stands now. The transcript is the record of what was told: nothing else keeps count."""
+        subject = self.turn.subject
+        if subject is None:
+            return None
+        head = GUIDANCE.format(subject=subject.name)
+        zone = self.config.business.zone
+        items = [f"- ({parse_stamp(g['added_at']).astimezone(zone):%Y-%m-%d}) {g['text']}" for g in self.store.guidance(subject.name)]
+        told = next((m["content"] for m in reversed(self.transcript) if m["role"] == "system" and head in m["content"]), None)
+        if items:
+            note = head + GUIDANCE_LIST + "\n" + "\n".join(items)
+            # the list is the last thing in the message that carries it
+            return None if told is not None and told.endswith(note) else note
+        return None if told is None or told.endswith(head + GUIDANCE_GONE) else head + GUIDANCE_GONE
+
+    def rewrite(self, draft: Draft, reason: str) -> list[Outbound] | None:
+        """The team dropped a reply and said why: the agent writes it again, in the conversation it was
+        written in. None when it cannot: the conversation moved on, a person has it, or the configuration
+        changed. The reason then waits for the agent's next turn."""
+        self.contact = self.store.contact_by_id(draft.contact_id)
+        current = self.store.conversation(self.contact.id)
+        subject = self.config.subjects.get(draft.subject or "")
+        if (
+            current is None
+            or current.id != draft.conversation_id
+            or current.prefix != self.desk.prefix
+            or subject is None
+            or self.store.handoff(self.contact.id)
+        ):
+            return None
+        now = self.desk.clock()
+        self.before = self.store.last_message(self.contact.id)
+        self.text = ""
+        self.conversation = current
+        self.transcript = self.store.transcript(current.id)
+        # the subject was decided in the turn that wrote the draft, and the mode it was written under still holds
+        self.turn = Turn(
+            contact=self.contact,
+            today=now.astimezone(self.config.business.zone).date(),
+            subject=subject,
+            conversation=current.id,
+            before=self.before,
+        )
+        notes = [*self.store.take_notes(self.contact.id), AGAIN.format(reason=reason)]
+        guidance = self.guidance()
+        self.append(user(NOBODY), system(context(self.config, now, notes=notes + ([guidance] if guidance else []))))
+        return self.loop()
 
     def check(self, reply: str) -> str | None:
         """Why this reply must not be sent, or None."""
@@ -431,7 +589,7 @@ class _TurnRun:
         self.say(said, "approved")
         urgent = bool(subject and subject.urgent)
         self.store.open_handoff(self.contact.id, subject.name if subject else None, reason, urgent)
-        self.desk.operator.notify(
+        self.desk.notify(
             Notice(
                 "handoff",
                 self.contact,
@@ -456,7 +614,7 @@ class _TurnRun:
             for f in self.store.files(self.contact.id):
                 if f["id"] in self.kept:
                     filed = f", filed as {kinds.get(f['kind'], f['kind'])}" if f["kind"] else ""
-                    self.desk.operator.notify(
+                    self.desk.notify(
                         Notice(
                             "document",
                             self.contact,
@@ -465,6 +623,8 @@ class _TurnRun:
                             reason=f"file {f['id']}{filed}, kept at {f['path']}",
                         )
                     )
+        for note in self.turn.noted:
+            self.desk.notify(Notice("alert", self.contact, text=note, subject=subject, reason="the agent left a note"))
         if self.conversation is not None:
             self.store.mark(self.conversation.id, subject, outcome)
         self.store.record_turn(

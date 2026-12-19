@@ -61,17 +61,36 @@ def test_an_urgent_handoff_says_so(typed):
 
 def test_the_teams_side_of_a_draft(typed, config):
     type_ = typed(
-        lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], config=with_mode(config, "information", "draft")
+        lookup(),
+        [say(ANSWER)],
+        lookup(),
+        [say(ANSWER)],
+        lookup(),
+        [say(ANSWER)],
+        [say("Weekdays 8:00 to 18:00, Saturday 9:00 to 13:00.")],
+        config=with_mode(config, "information", "draft"),
     )
     shown = type_("hours?")
-    assert shown[-1] == f"team: draft 1 [information] waits for /send 1 or /drop 1: {ANSWER}"
+    assert shown[-1] == f"team: draft 1 [information] waits for /send 1 or /drop 1 reason: {ANSWER}"
     assert type_("/team") == [f"team: draft 1 [information]: {ANSWER}"]
     assert type_("/send 1") == [f"desk: {ANSWER}"]
     type_("hours again?")
     assert type_("/send 2 We open at 8:00 sharp.") == ["desk (a person): We open at 8:00 sharp."]
     type_("and again?")
-    assert type_("/drop 3") == ["team: draft 3 dropped"]
+    assert type_("/drop 3") == ["team: say why: the agent is told the reason and writes the reply again"]
+    assert type_("/drop 3 Shorter, please.") == [
+        "team: draft 3 dropped; /keep 3 makes that reason guidance for its subject",
+        "team: draft 4 [information] waits for /send 4 or /drop 4 reason: Weekdays 8:00 to 18:00, Saturday 9:00 to 13:00.",
+    ]
     assert type_("/send 3") == ["team: draft 3 was already discarded"]
+    assert type_("/keep 3", "/guide") == ["team: guidance 1 for `information` (2026-03-02): Shorter, please."] * 2
+    assert type_("/guide other Always greet by name.") == ["team: guidance 2 for `other` (2026-03-02): Always greet by name."]
+    assert type_("/forget 1", "/forget 1", "/forget 2", "/guide") == [
+        "team: guidance 1 withdrawn",
+        "team: no guidance 1 in force",
+        "team: guidance 2 withdrawn",
+        "team: no guidance in force",
+    ]
     assert type_("/send 9") == ["team: no draft 9"]
     assert type_("/send x") == ["team: invalid literal for int() with base 10: 'x'"]
 
@@ -223,7 +242,7 @@ def test_the_desk_starts_its_messages_on_tick(desk_of, agenda, clock):
     assert lines[1].startswith("desk (fixed message) to +9: Hi Bo! This is Harbor Dental. You have a Check-up and cleaning")
     assert (
         lines[2].startswith("team: draft 1 [cancelled: appointment A002, Follow-up with Dr. Theo Lund")
-        and "waits for /send 1 or /drop 1" in lines[2]
+        and "waits for /send 1 or /drop 1 reason" in lines[2]
     )
     console.handle("/team")
     assert lines[3].startswith("team: draft 1 [a message the desk starts]: Hi Ada, this is Harbor Dental. We're sorry")

@@ -64,7 +64,7 @@ def tick(desk) -> list:
     except (AgendaError, McpError) as e:
         if not store.meta(DOWN):  # said once, not at every pass
             store.set_meta(DOWN, "1")
-            desk.operator.notify(Notice("alert", None, reason=f"the agenda could not be read, so no message is being started: {e}"))
+            desk.notify(Notice("alert", None, reason=f"the agenda could not be read, so no message is being started: {e}"))
         return []
     store.set_meta(DOWN, "")
     out = []
@@ -153,7 +153,7 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
         return store.record_outreach(contact.id, a.id, occasion.when, occasion.key, status, text)
 
     def tell(reason: str) -> None:
-        desk.operator.notify(Notice("alert", contact, text=text, reason=f"{reason} ({about})"))
+        desk.notify(Notice("alert", contact, text=text, reason=f"{reason} ({about})"))
 
     if occasion.when == "reminder":
         # someone who learned of this time with less to go than the reminder's notice has just been told when it is
@@ -179,7 +179,7 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
     if rule.mode == "draft":
         if settle("drafted"):
             draft = store.add_draft(contact.id, None, text, origin="outreach", about=about)
-            desk.operator.notify(Notice("draft", contact, text=text, reason=about, draft_id=draft.id))
+            desk.notify(Notice("draft", contact, text=text, reason=about, draft_id=draft.id))
         return None
     if quiet(config, now):
         return None  # not settled: the next pass after the quiet hours handles it
@@ -201,7 +201,7 @@ def unanswered(desk, config: OutreachConfig, held: list[Booked], now: datetime) 
             if late and desk.store.reached(a.id, "reminder", key) == "sent":
                 contact = desk.store.contact(b.person.channel, b.person.address, b.person.name)
                 if desk.store.record_outreach(contact.id, a.id, "unanswered", key, "team"):
-                    desk.operator.notify(
+                    desk.notify(
                         Notice("alert", contact, reason=f"reminded and still not confirmed ({describe(Occasion('reminder', b.person, a))})")
                     )
 

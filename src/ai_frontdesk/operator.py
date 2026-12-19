@@ -6,6 +6,7 @@ It is a port. The console prints the notices; a deployment sends them to whereve
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from .store import Contact
@@ -23,7 +24,8 @@ class Notice:
       unanswered, a message that could not be sent and is theirs to pass on, the agenda out of reach;
     - `document`: the person sent a file, and it was kept (`text` names it, `reason` says where and as what).
 
-    `about` is what the agenda knows of the person when someone is called: their next appointment, their last."""
+    `about` is what the agenda knows of the person when someone is called: their next appointment, their last.
+    `id` and `at` are set when the desk records the notice, which it does before it tells the operator."""
 
     kind: str
     # None only for an alert about the desk itself
@@ -34,6 +36,25 @@ class Notice:
     urgent: bool = False
     draft_id: int | None = None
     about: tuple[str, ...] = ()
+    id: int | None = None
+    at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """What waits on the team for one person: `Frontdesk.queue()` returns one of these per person, the urgent
+    first and then whoever has waited longest. `contact` is None for notes about the desk itself."""
+
+    contact: Contact | None
+    items: tuple[Notice, ...]
+
+    @property
+    def urgent(self) -> bool:
+        return any(n.urgent for n in self.items)
+
+    @property
+    def since(self) -> datetime:
+        return min(n.at for n in self.items)
 
 
 class Operator(Protocol):
