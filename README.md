@@ -1,5 +1,9 @@
 # ai-frontdesk
 
+[![CI](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rbritta/ai-frontdesk/blob/main/LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+
 The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, keeps the files people send for the team, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
 
 **Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue and its corrections, the report, the traces and the guards work and are tested. The WhatsApp channel is written to the shapes Meta documents and tested against a stand-in for its API: it has not run against Meta yet. The [evals](evals) have 40 cases and checked graders, and no recorded answers yet, so there are no numbers here. What is left before the first release is in the [roadmap](TODO.md).
