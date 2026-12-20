@@ -636,7 +636,7 @@ class _TurnRun:
                 self.append(user(NOBODY), system(told))
                 continue
 
-            if turn.subject.mode == "draft":
+            if turn.mode == "draft":
                 draft = self.store.add_draft(self.contact.id, turn.subject.name, text, conversation_id=self.ongoing.id)
                 desk.notify(Notice("draft", self.contact, text=text, subject=turn.subject.name, draft_id=draft.id))
                 return self.done("drafted")
@@ -679,7 +679,8 @@ class _TurnRun:
         self.text = ""
         self.conversation = current
         self.transcript = self.store.transcript(current.id)
-        # the subject was decided in the turn that wrote the draft, and the mode it was written under still holds
+        # the subject was decided in the turn that wrote the draft, and what the team asked to see again is a
+        # draft again, whatever the agent routes to on the way
         self.turn = Turn(
             contact=self.contact,
             today=now.astimezone(self.config.business.zone).date(),
@@ -687,6 +688,7 @@ class _TurnRun:
             conversation=current.id,
             before=self.before,
             now=now.astimezone(self.config.business.zone).replace(tzinfo=None),
+            mode="draft",
         )
         told, said = self.store.take_notes(self.contact.id)
         notes = [*told, AGAIN.format(reason=reason)]
@@ -785,7 +787,7 @@ class _TurnRun:
             {
                 "frontdesk.outcome": outcome,
                 "frontdesk.subject": subject or "",
-                "frontdesk.mode": self.turn.subject.mode if self.turn.subject else "",
+                "frontdesk.mode": self.turn.mode if self.turn.subject else "",
                 "frontdesk.channel": self.contact.channel,
                 "gen_ai.conversation.id": str(self.conversation.id) if self.conversation else "",
                 "frontdesk.model_calls": self.calls,

@@ -277,6 +277,24 @@ def test_in_draft_mode_the_reply_goes_to_the_team_not_to_the_person(desk_of, dra
     assert '"answered_by": "you, after the team reads it"' in desk.model.requests[1]["messages"][-1]["content"][0]["content"]
 
 
+def test_routing_again_to_an_autonomous_subject_does_not_skip_the_team(desk_of, drafting):
+    desk = desk_of([call("route", subject="information"), call("route", subject="other")], [say(ANSWER)], config=drafting)
+    out = desk.receive(Inbound("+1", "hours?"))
+    assert [o.kind for o in out] == ["approved"], "the reply waits for the team, as the first subject asked"
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.text) == ("draft", ANSWER)
+    assert '"answered_by": "you, after the team reads it"' in str(desk.model.requests[1]["messages"][-1]["content"])
+
+
+def test_a_rewrite_the_team_asked_for_is_a_draft_whatever_it_is_routed_to(desk_of, drafting):
+    desk = desk_of(lookup(), [say(ANSWER)], [call("route", subject="other")], [say("Monday at 9, does that work?")], config=drafting)
+    desk.receive(Inbound("+1", "hours?"))
+    desk.operator.take()
+    assert desk.discard(1, "Offer another time.") == [], "nothing reaches the person"
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.text, notice.draft_id) == ("draft", "Monday at 9, does that work?", 2)
+
+
 def test_a_draft_sent_as_written(desk_of, drafting):
     desk = desk_of(lookup(), [say(ANSWER)], lookup(), [say("You're welcome!")], config=drafting)
     desk.receive(Inbound("+1", "hours?"))

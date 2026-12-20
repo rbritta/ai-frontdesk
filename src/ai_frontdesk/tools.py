@@ -52,6 +52,9 @@ UNKNOWN = (
 )
 
 
+STRICTNESS = {"autonomous": 0, "draft": 1, "person": 2}
+
+
 @dataclass
 class Turn:
     """One turn's state: who wrote, what it is about, and whether a person has taken it."""
@@ -72,10 +75,19 @@ class Turn:
     noted: list[str] = field(default_factory=list)
     # the business's wall clock when the turn started: how close an appointment is, is counted from it
     now: datetime | None = None
+    # the strictest mode of the subjects routed to in this turn: a second `route` can make a turn stricter,
+    # never looser, so a subject in `draft` cannot be answered directly by routing again to one that is not
+    mode: str = "autonomous"
 
     def end(self, why: str, reason: str) -> None:
         if self.ended is None:
             self.ended, self.reason = why, reason
+
+    def harden(self, mode: str) -> str:
+        """The turn's mode once a subject in `mode` is routed to."""
+        if STRICTNESS[mode] > STRICTNESS[self.mode]:
+            self.mode = mode
+        return self.mode
 
 
 @dataclass(frozen=True)
@@ -196,14 +208,15 @@ class ToolBox:
         def run(turn: Turn, args: dict) -> dict:
             subject = self.config.subjects[args["subject"]]
             turn.subject = subject
+            mode = turn.harden(subject.mode)
             upset = rule != "off" and args.get("mood") == "upset"
-            if subject.mode == "person":
+            if mode == "person":
                 turn.end("person", f"subject: {subject.name}" + (f"; {UPSET}" if upset else ""))
                 return {"subject": subject.name, **called}
             if upset and rule == "person":
                 turn.end("upset", UPSET)
                 return {"subject": subject.name, **called}
-            draft = subject.mode == "draft"
+            draft = mode == "draft"
             notes = ["Write the reply as it should be sent."] if draft else []
             if upset:
                 turn.noted.append(UPSET[0].upper() + UPSET[1:] + ".")
@@ -364,7 +377,7 @@ class ToolBox:
         """Why an agenda tool does not run in this turn, or None."""
         if turn.subject is None or turn.subject.name != self.agenda_subject:
             return {"status": "not done", "why": f"Appointments belong to the `{self.agenda_subject}` subject: call `route` with it first."}
-        if writing and turn.subject.mode != "autonomous":
+        if writing and turn.mode != "autonomous":
             return {
                 "status": "not done",
                 "why": "In this subject the team does the booking. Write the reply with what the person wants (the service, the day, the time); "
