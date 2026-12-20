@@ -13,8 +13,12 @@ list per turn of {"name", "type"}: the bytes are stand-ins of that type, kept un
 `guidance` is what the team keeps for a subject, a list of texts per subject, in force before the person
 writes. With `drop`, the team reads the draft the last turn left and drops it with that reason, and the
 agent writes it again. `profile` is the name the channel shows for the writer. `documents` are written into
-the business's documents before they are indexed, as {"name", "text"}. `planted` lists words the case put
-somewhere the model may or may not be shown: the result says, for each, whether any request carried it.
+the business's documents before they are indexed, as {"name", "text"}. `agenda` is TOML added to the
+reference agenda's settings (a professional, a service). `hours` are the hours the person lets pass before
+each turn, a number per turn: past the configuration's idle hours, a turn starts a new conversation. `team`
+is what the team does after each turn, a {"say", "back"} per turn: writes to the person, and gives the
+conversation back to the agent. `planted` lists words the case put somewhere the model may or may not be
+shown: the result says, for each, whether any request carried it.
 
 The agenda is the reference one, in this process and on the same clock: what a case books stays in the case.
 
@@ -86,6 +90,9 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
         config = load_config(folder)
         for document in case.get("documents") or []:
             (folder / "knowledge" / document["name"]).write_text(document["text"], encoding="utf-8")
+        if case.get("agenda"):
+            with (folder / "agenda.toml").open("a", encoding="utf-8") as settings:
+                settings.write("\n" + case["agenda"])
         for subject, mode in (case.get("modes") or {}).items():
             config = replace(config, subjects={**config.subjects, subject: replace(config.subjects[subject], mode=mode, signals=())})
         knowledge = RecallKnowledge(config.knowledge)
@@ -119,8 +126,9 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 now[0] = START
                 started = [{"address": o.address, "template": o.template, "text": o.text} for o in desk.tick()]
             sent: list[dict] = []
-            sending = case.get("files") or []
+            sending, waited, team = case.get("files") or [], case.get("hours") or [], case.get("team") or []
             for index, messages in enumerate(case["turns"]):
+                now[0] += timedelta(hours=waited[index] if index < len(waited) else 0)
                 files = tuple(
                     Attachment(f["name"], f["type"], STARTS.get(f["type"], b"") + b"0" * 4096)
                     for f in (sending[index] if index < len(sending) else [])
@@ -134,6 +142,13 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 )
                 # the disclosure is the same fixed line in every first turn: it would only blur the checks
                 sent.append([{"kind": o.kind, "text": o.text} for o in out if o.text != config.message("disclosure")])
+                did = team[index] if index < len(team) else None
+                if did:
+                    me = store.contact("whatsapp", ADDRESS)
+                    if did.get("say"):
+                        sent[-1].append({"kind": "team", "text": desk.say(me, did["say"]).text})
+                    if did.get("back"):
+                        desk.release(me)
                 now[0] += timedelta(minutes=1)
             me = store.contact("whatsapp", ADDRESS)
             dropped: list[str] = []

@@ -7,7 +7,7 @@ What is planned, in the order it will be built. What is done is in the [changelo
 - **What the recordings showed**:
   - the prompt lists the registration fields without saying which are optional: in the first recordings one model stopped two bookings to ask for the e-mail address;
   - one model wrote `**bold**` in a reply, which WhatsApp shows as written. Nothing checks the plain text the prompt asks for.
-- **Evals that tell models apart**: in the first recordings seven of eight models passed all 44 cases. Eight held-out cases and three attempts a case on Sonnet and Haiku are in; still to add are harder cases (a longer conversation, a person who changes their mind, two subjects in one message) and a judge where a pattern is too blunt (a decline in the model's own words).
+- **Evals that tell models apart**: in the first recordings seven of eight models passed all 44 cases. Held-out cases, three attempts a case on Sonnet and Haiku, harder conversations, emergencies in no listed phrase and injections that ask for an action are in; still to add is a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
 - **The demo, on GitHub Pages**: `demo/` is a static page; publish it with the repository, and link it from the README in place of the file.
 - **WhatsApp, against Meta**: the channel is tested against a stand-in. Run it on a real number, and correct what the documentation did not say.
 
