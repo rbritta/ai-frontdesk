@@ -497,3 +497,26 @@ def test_a_move_cancelled_the_same_night_is_not_told_as_a_move(desk, agenda, wed
     assert [n.kind for n in desk.operator.take()] == ["draft"], "the cancellation is the example's draft"
     clock.advance(hours=10, minutes=5)
     assert desk.tick() == [], "no message about a time that no longer stands"
+
+
+def test_a_yes_to_a_reminder_is_not_a_yes_to_what_the_agent_proposed(desk_of, agenda, wednesday, clock, config):
+    """The agent proposes a cancel without naming the day or the time; the reminder that goes next names
+    both, and the person answers it. That answer is to the reminder: the appointment stays."""
+    anytime = dataclasses.replace(config, agenda=dataclasses.replace(config.agenda, notice_hours=0))
+    desk = desk_of(
+        [call("route", subject="scheduling"), call("cancel_appointment", appointment="A001")],
+        [say("Would you like me to cancel it?")],
+        [call("route", subject="scheduling"), call("cancel_appointment", appointment="A001")],
+        [say("Shall I cancel your appointment on Wednesday, 2026-03-04, at 10:00?")],
+        agenda=agenda,
+        config=anytime,
+    )
+    desk.tick()
+    clock.advance(hours=24)
+    desk.receive(Inbound("+1", "I might not make it on Wednesday"))
+    clock.advance(hours=1)
+    (reminder,) = desk.tick()
+    assert reminder.text == REMINDER
+    desk.receive(Inbound("+1", "Yes! See you then"))
+    assert agenda.appointments(ADA)[0].status != "cancelled"
+    assert json.loads(desk.model.requests[3]["messages"][-1]["content"][1]["content"])["status"] == "waiting for the person's yes"

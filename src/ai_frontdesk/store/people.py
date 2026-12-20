@@ -79,18 +79,19 @@ class People(Base):
     def set_opted_out(self, contact_id: int, out: bool) -> None:
         self._run("UPDATE contacts SET opted_out_at = ? WHERE id = ?", self._now() if out else None, contact_id)
 
-    def log(self, contact_id: int, direction: str, text: str, channel_id: str | None = None) -> bool:
+    def log(self, contact_id: int, direction: str, text: str, channel_id: str | None = None, origin: str = "") -> bool:
         """Record a message people saw. False when the channel already delivered this one (a webhook retry).
         A message from the person stays unsettled until the turn that read it ends (`settle`)."""
         try:
             self._run(
-                "INSERT INTO messages (contact_id, direction, text, channel_id, at, settled) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO messages (contact_id, direction, text, channel_id, at, settled, origin) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 contact_id,
                 direction,
                 text,
                 channel_id,
                 self._now(),
                 0 if direction == "in" else 1,
+                origin,
             )
             return True
         except sqlite3.IntegrityError:

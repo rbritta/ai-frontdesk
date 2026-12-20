@@ -223,6 +223,8 @@ ADDED = (
     # a message from the person is settled when the turn that read it ended: one the process died in the
     # middle of is read again at the next start
     ("messages", "settled", "INTEGER NOT NULL DEFAULT 1"),
+    # `outreach` for a message the desk started: it asks nothing the agent proposed
+    ("messages", "origin", "TEXT NOT NULL DEFAULT ''"),
 )
 
 

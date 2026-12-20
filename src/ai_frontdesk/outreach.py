@@ -238,7 +238,9 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
     if not settle("sent"):
         return None
     store.add_note(contact.id, *told(desk, text, about))
-    return desk._send(contact, text, "approved", template=rule.message, fields=fields(desk.config, config, occasion, contact))
+    return desk._send(
+        contact, text, "approved", template=rule.message, fields=fields(desk.config, config, occasion, contact), origin="outreach"
+    )
 
 
 def unanswered(desk, config: OutreachConfig, held: list[Booked], now: datetime) -> None:

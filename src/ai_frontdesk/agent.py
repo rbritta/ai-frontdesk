@@ -318,7 +318,7 @@ class Frontdesk:
         if draft.origin == "outreach":
             # a message the desk would start: the agent did not write it, and is told it went
             self.store.add_note(contact.id, *outreach.told(self, sent, draft.about))
-            return self._send(contact, sent, "team" if edited else "approved")
+            return self._send(contact, sent, "team" if edited else "approved", origin="outreach")
         if edited:
             self.store.add_note(contact.id, f"The team rewrote your last reply before sending it. The person received: «{sent}»")
         else:
@@ -418,8 +418,8 @@ class Frontdesk:
         )
         return True
 
-    def _send(self, contact: Contact, text: str, kind: str, template: str = "", fields: dict | None = None) -> Outbound:
-        self.store.log(contact.id, "team" if kind == "team" else "out", text)
+    def _send(self, contact: Contact, text: str, kind: str, template: str = "", fields: dict | None = None, origin: str = "") -> Outbound:
+        self.store.log(contact.id, "team" if kind == "team" else "out", text, origin=origin)
         return Outbound(address=contact.address, text=text, channel=contact.channel, kind=kind, template=template, fields=fields or {})
 
 

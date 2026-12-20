@@ -524,11 +524,12 @@ class ToolBox:
 
     def _asked(self, turn: Turn, after: int, day: str, at: str, was: Appointment | None = None) -> bool:
         """Whether a message sent to the person after message `after`, and before their latest, asked about
-        this day and this time (see `_names`)."""
+        this day and this time (see `_names`). Only the agent's and the team's: a reminder names the day and
+        the time too, and a yes to it is a yes to coming, not to what the agent proposed."""
         sent = [
             m["text"]
             for m in self.store.messages(turn.contact.id, since_id=after)
-            if m["id"] <= turn.before and m["direction"] in ("out", "team")
+            if m["id"] <= turn.before and m["direction"] in ("out", "team") and m["origin"] != "outreach"
         ]
         also = (was.date, was.time) if was else None
         return any(_names(text, day, at, turn.today, self._weekdays(), also) for text in sent)
