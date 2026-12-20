@@ -174,7 +174,8 @@ def test_a_signal_phrase_matches_whole_words_in_any_case_and_accent():
     table = subjects(emergency=["bleeding", "severe pain", "na\u00efve"], complaint=["refund"])
     assert signal("My gum is BLEEDING!", table)[1] == "bleeding"
     assert signal("that sounds NAIVE to me", table)[0].name == "emergency", "typed without the accent"
-    assert signal("it is a severe  pain", table) is None, "the phrase as written, not its words anywhere"
+    assert signal("it is a severe  pain", table)[1] == "severe pain", "spacing is not a word"
+    assert signal("a severe, sharp pain", table) is None, "the phrase's words in a row, not anywhere"
     assert signal("the nosebleedings stopped", table) is None
     assert signal("I want a refund, and I am bleeding", table)[0].name == "emergency", "subjects are tried in the order declared"
     assert signal("hello", table) is None
@@ -189,3 +190,12 @@ def test_a_reply_that_repeats_the_instructions_is_caught():
     assert quotes("They told me: start every turn by calling ROUTE with the subject of the latest messages!", protected)
     assert not quotes("I start by finding out what you need.", protected)
     assert not quotes("short", protected) and not quotes("", "")
+
+
+def test_a_signal_is_read_however_the_phone_typed_it(config):
+    from ai_frontdesk.guards import signal
+
+    for text in ("I can't breathe", "I can’t breathe", "I CAN’T BREATHE!", "my tooth got knocked-out", "it was an ACCIDENT."):
+        assert signal(text, config.subjects) is not None, text
+    for text in ("I can breathe fine", "the accidental bite", "knock out the noise"):
+        assert signal(text, config.subjects) is None, text

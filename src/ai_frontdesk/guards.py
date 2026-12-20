@@ -60,12 +60,19 @@ def fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
 
 
+def words(text: str) -> str:
+    """A text as its words, lowercase and without accents, one space between each: "I can’t breathe",
+    "I CAN'T BREATHE" and "i can t breathe" are the same words, and so are "knocked-out" and "knocked out"."""
+    return fold(re.sub(r"[\W_]+", " ", text)).strip()
+
+
 def signal(text: str, subjects: dict[str, Subject]) -> tuple[Subject, str] | None:
-    """The first subject one of whose signal phrases the text contains, and the phrase."""
-    folded = fold(text)
+    """The first subject one of whose signal phrases the text contains, as whole words, and the phrase."""
+    said = f" {words(text)} "
     for subject in subjects.values():
         for phrase in subject.signals:
-            if re.search(r"(?<!\w)" + re.escape(fold(phrase)) + r"(?!\w)", folded):
+            wanted = words(phrase)
+            if wanted and f" {wanted} " in said:
                 return subject, phrase
     return None
 

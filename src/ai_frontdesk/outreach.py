@@ -320,9 +320,7 @@ def _remembered(row: dict) -> Appointment:
     return Appointment(row["appointment"], row["date"], row["time"], row["professional"], row["service"], row["minutes"], row["status"])
 
 
-def words(text: str) -> str:
-    """A text as its words, lowercase and without accents, one space between each."""
-    return guards.fold(re.sub(r"[\W_]+", " ", text)).strip()
+words = guards.words
 
 
 def stops(text: str, phrases: tuple[str, ...]) -> bool:
