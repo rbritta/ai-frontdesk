@@ -56,7 +56,7 @@ class Waiting:
 
     @property
     def since(self) -> datetime:
-        return min(n.at for n in self.items)
+        return min(n.at for n in self.items if n.at is not None)
 
 
 class Operator(Protocol):

@@ -101,8 +101,8 @@ class Console:
             elif command == "file" and rest:
                 path, _, text = rest.partition(" ")
                 kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
-                sent = Attachment(Path(path).name, kind, Path(path).read_bytes())
-                self.show(self.desk.receive(Inbound(address=self.address, text=text.strip(), name=self.name, files=(sent,))))
+                attached = Attachment(Path(path).name, kind, Path(path).read_bytes())
+                self.show(self.desk.receive(Inbound(address=self.address, text=text.strip(), name=self.name, files=(attached,))))
             elif command == "tick":
                 if not self.show(self.desk.tick()):
                     self.out("team: nothing to send now")

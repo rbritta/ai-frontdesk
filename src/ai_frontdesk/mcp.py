@@ -49,19 +49,22 @@ class StdioTransport:
             )
         except OSError as e:
             raise McpError(f"could not start the server ({' '.join(command)}): {e}") from e
+        if self._process.stdin is None or self._process.stdout is None:  # both were asked for as pipes
+            raise McpError("the server was started without its pipes")
+        self._stdin, self._stdout = self._process.stdin, self._process.stdout
         self._lines: queue.Queue[bytes | None] = queue.Queue()
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
 
     def _read(self) -> None:
-        for line in self._process.stdout:
+        for line in self._stdout:
             self._lines.put(line)
         self._lines.put(None)
 
     def send(self, message: dict) -> dict | None:
         try:
-            self._process.stdin.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
-            self._process.stdin.flush()
+            self._stdin.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
+            self._stdin.flush()
         except OSError as e:
             raise McpError(f"the server is gone: {e}") from e
         if "id" not in message:
@@ -85,7 +88,7 @@ class StdioTransport:
         """Close the server's stdin, which is how a stdio server is told to stop, and wait for it to."""
         process = self._process
         try:
-            process.stdin.close()
+            self._stdin.close()
         except OSError:
             pass
         try:
@@ -95,7 +98,7 @@ class StdioTransport:
             process.wait()
         # the reader ends when the process's stdout does; only then is the pipe closed, from this side too
         self._reader.join(timeout=5)
-        process.stdout.close()
+        self._stdout.close()
 
 
 class HttpTransport:

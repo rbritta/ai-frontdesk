@@ -444,7 +444,9 @@ class _TurnRun:
         first = self.inbound[0]
         self.contact = self.store.contact(first.channel, first.address, first.name)
         self.before = self.store.last_message(self.contact.id)
-        fresh, arrived, unread = [], [], []
+        fresh: list[str] = []
+        arrived: list[Attachment] = []
+        unread: list[str] = []
         for m in self.inbound:
             text = m.text.strip()
             if not text and not m.files and not m.unread:
@@ -526,7 +528,7 @@ class _TurnRun:
             and current.size < limits.session_messages
             and now - current.last_at <= timedelta(hours=limits.session_idle_hours)
         )
-        if fits:
+        if fits and current is not None:
             self.conversation = current
             self.transcript = self.store.transcript(current.id)
             told = context(self.config, now, notes=notes)
@@ -540,7 +542,7 @@ class _TurnRun:
             ended, recent = self.previous()
             told = context(self.config, now, contact=self.contact, notes=notes, previous=ended)
             about = about_them(self.config, self.contact, said=[*recent, *said])
-        self.turn.conversation = self.conversation.id
+        self.turn.conversation = self.ongoing.id
         self.append(user(self.text, about), system(told))
 
     def previous(self) -> tuple[str, list[str]]:
@@ -587,7 +589,7 @@ class _TurnRun:
                 self.append(assistant(reply.content))
                 self.append({"role": "user", "content": desk.toolbox.run(turn, reply.calls)})
                 if turn.ended == "person":
-                    return self.to_person("person", turn.reason, turn.subject.reply)
+                    return self.to_person("person", turn.reason, turn.subject.reply if turn.subject else "handoff")
                 if turn.ended == "upset":
                     return self.to_person("upset", turn.reason, "handoff")
                 if turn.ended:
@@ -619,7 +621,7 @@ class _TurnRun:
                 continue
 
             if turn.subject.mode == "draft":
-                draft = self.store.add_draft(self.contact.id, turn.subject.name, text, conversation_id=self.conversation.id)
+                draft = self.store.add_draft(self.contact.id, turn.subject.name, text, conversation_id=self.ongoing.id)
                 desk.notify(Notice("draft", self.contact, text=text, subject=turn.subject.name, draft_id=draft.id))
                 return self.done("drafted")
             self.say(text, "reply")
@@ -691,7 +693,8 @@ class _TurnRun:
         fixed messages, what the system said, what the tools returned. And what people wrote: the person's
         messages, `about_them`, and a tool's result that repeats them, which source a time or a date but never
         a price. Never what the agent itself wrote."""
-        sources, said = [self.desk.prompt.about, *self.config.messages.values()], []
+        sources: list[str] = [self.desk.prompt.about, *self.config.messages.values()]
+        said: list[str] = []
         echoes: set[str] = set()
         for message in self.transcript:
             if message["role"] == "system":
@@ -746,7 +749,7 @@ class _TurnRun:
         subject = self.turn.subject.name if self.turn.subject else None
         if self.kept:
             # told to the team at the end of the turn, so that it carries what the agent filed the file as
-            kinds = {k.name: k.label for k in self.config.documents.kinds}
+            kinds = {k.name: k.label for k in self.config.documents.kinds} if self.config.documents else {}
             for f in self.store.files(self.contact.id):
                 if f["id"] in self.kept:
                     filed = f", filed as {kinds.get(f['kind'], f['kind'])}" if f["kind"] else ""
@@ -794,8 +797,15 @@ class _TurnRun:
 
     # --- small things
 
+    @property
+    def ongoing(self) -> Conversation:
+        """The conversation the turn writes to: there is one from the moment the turn opens it."""
+        if self.conversation is None:
+            raise RuntimeError("the turn has not opened its conversation")
+        return self.conversation
+
     def append(self, *messages: dict) -> None:
-        self.store.append(self.conversation.id, *messages)
+        self.store.append(self.ongoing.id, *messages)
         self.transcript.extend(messages)
 
     def say(self, text: str, kind: str) -> None:

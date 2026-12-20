@@ -309,12 +309,14 @@ class ToolBox:
         return [self.documents[kind].label for kind in self.store.waiting(turn.contact.id) if kind in self.documents]
 
     def _request_document(self) -> Tool:
+        accepted = takes(self.config.documents) if self.config.documents else ""
+
         def run(turn: Turn, args: dict) -> dict:
             self.store.request_document(turn.contact.id, args["document"])
             return {
                 "status": "recorded",
                 "waiting_for": self._waiting(turn),
-                "next": f"Ask the person to send it here. The business takes {takes(self.config.documents)}.",
+                "next": f"Ask the person to send it here. The business takes {accepted}.",
             }
 
         return Tool(
@@ -360,7 +362,7 @@ class ToolBox:
 
     def _not_here(self, turn: Turn, writing: bool = False) -> dict | None:
         """Why an agenda tool does not run in this turn, or None."""
-        if turn.subject.name != self.agenda_subject:
+        if turn.subject is None or turn.subject.name != self.agenda_subject:
             return {"status": "not done", "why": f"Appointments belong to the `{self.agenda_subject}` subject: call `route` with it first."}
         if writing and turn.subject.mode != "autonomous":
             return {
@@ -370,10 +372,17 @@ class ToolBox:
             }
         return None
 
+    @property
+    def _agenda(self) -> Agenda:
+        """The agenda, for the tools that are offered only when there is one."""
+        if self.agenda is None:
+            raise AgendaError("there is no agenda")
+        return self.agenda
+
     def _own(self, turn: Turn, appointment: str) -> Appointment | None:
         """The appointment, if it is one of the writer's own."""
         wanted = appointment.strip().upper()
-        return next((a for a in self.agenda.appointments(self._person(turn)) if a.id.upper() == wanted), None)
+        return next((a for a in self._agenda.appointments(self._person(turn)) if a.id.upper() == wanted), None)
 
     def _remember(self, turn: Turn, appointment: Appointment, action: str, was: Appointment | None = None) -> Appointment:
         """Keep an appointment as the desk itself just left it: when the agenda is next read for what the
@@ -392,7 +401,7 @@ class ToolBox:
             return None
         since = (turn.today - timedelta(days=rule.history_days)).isoformat()
         try:
-            missed = sum(1 for a in self.agenda.appointments(self._person(turn), since=since) if a.status == MISSED)
+            missed = sum(1 for a in self._agenda.appointments(self._person(turn), since=since) if a.status == MISSED)
         except AgendaError as e:
             return {"status": "refused by the agenda", "why": str(e)}
         if missed < rule.missed_limit:
@@ -471,19 +480,20 @@ class ToolBox:
         """After a change the agenda did not answer: whether it was made, from the person's appointments read again."""
         day, at = when
         try:
-            found = self.agenda.appointments(self._person(turn), since=turn.today.isoformat())
+            found = self._agenda.appointments(self._person(turn), since=turn.today.isoformat())
         except (AgendaError, McpError):
             found = None
         if found is not None:
-            if action == "cancel":
+            if action == "cancel" and was is not None:
                 landed = None if any(a.id == was.id for a in found) else replace(was, status="cancelled")
             else:
+                moved = was.id if was is not None else None
                 landed = next(
                     (
                         a
                         for a in found
                         if (a.date, a.time, a.professional) == (day, at, args["professional"])
-                        and (a.id == was.id if action == "move" else a.service == args["service"])
+                        and (a.id == moved if action == "move" else a.service == args["service"])
                     ),
                     None,
                 )
@@ -528,7 +538,7 @@ class ToolBox:
             if last < first or (last - first).days > 31:
                 return {"status": "not done", "why": "`to_date` must be on or after `from_date`, and at most 31 days later."}
             try:
-                slots = self.agenda.slots(
+                slots = self._agenda.slots(
                     service.name, first.isoformat(), last.isoformat(), args.get("professional") or None, args.get("after_time") or None
                 )
             except AgendaError as e:
@@ -561,7 +571,7 @@ class ToolBox:
 
     def _my_appointments(self) -> Tool:
         def run(turn: Turn, args: dict) -> dict:
-            return self._not_here(turn) or {"appointments": [_shown(a) for a in self.agenda.appointments(self._person(turn))]}
+            return self._not_here(turn) or {"appointments": [_shown(a) for a in self._agenda.appointments(self._person(turn))]}
 
         return Tool(
             name="my_appointments",
@@ -592,7 +602,7 @@ class ToolBox:
                 }
             summary = f"{service} with {who} on {_weekday(day)}, {day}, at {at}"
             return self._with_yes(
-                turn, "book", args, summary, lambda: self.agenda.book(self._person(turn), service, day, at, who), "booked", when=(day, at)
+                turn, "book", args, summary, lambda: self._agenda.book(self._person(turn), service, day, at, who), "booked", when=(day, at)
             )
 
         return Tool(
@@ -637,7 +647,7 @@ class ToolBox:
                 "move",
                 args,
                 summary,
-                lambda: self.agenda.move(self._person(turn), current.id, day, at, who),
+                lambda: self._agenda.move(self._person(turn), current.id, day, at, who),
                 "moved",
                 current,
                 when=(day, at),
@@ -679,7 +689,7 @@ class ToolBox:
                 "cancel",
                 args,
                 summary,
-                lambda: self.agenda.cancel(self._person(turn), current.id),
+                lambda: self._agenda.cancel(self._person(turn), current.id),
                 "cancelled",
                 current,
                 when=(current.date, current.time),
@@ -707,7 +717,7 @@ class ToolBox:
             try:
                 return {
                     "status": "confirmed",
-                    "appointment": _shown(self._remember(turn, self.agenda.confirm(self._person(turn), current.id), "confirmed")),
+                    "appointment": _shown(self._remember(turn, self._agenda.confirm(self._person(turn), current.id), "confirmed")),
                 }
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}
@@ -733,7 +743,10 @@ def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[t
         when = date.fromisoformat(day)
         other = date.fromisoformat(also[0]) if also else None
         hour, minute = at.split(":")
-        times = {guards.minutes(hour, minute, None)} | ({guards.minutes(*also[1].split(":"), None)} if also else set())
+        times = {guards.minutes(hour, minute, None)}
+        if also:
+            other_hour, other_minute = also[1].split(":")
+            times.add(guards.minutes(other_hour, other_minute, None))
     except ValueError:
         return False
     stated = guards.readings(text)

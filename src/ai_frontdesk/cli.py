@@ -260,8 +260,8 @@ def forget(config, contact_id: int, yes: bool) -> int:
         if path.parent != folder and not any(path.parent.iterdir()):
             path.parent.rmdir()
     print(f"forgot {who}: " + ", ".join(f"{n} {table}" for table, n in gone.items()))
-    for path in kept:
-        print(f"  not deleted, outside the files folder: {path}")
+    for left in kept:
+        print(f"  not deleted, outside the files folder: {left}")
     if config.agenda:
         print("  the agenda keeps its own record of them: remove it there")
     return 0

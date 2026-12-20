@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from .base import Base, Draft, Handoff, parse_stamp, stamp
+from .base import Base, Draft, Handoff, parse_stamp, stamp, written
 
 
 class Team(Base):
@@ -24,7 +24,7 @@ class Team(Base):
                 last,
                 self._now(),
             )
-            return self.handoff(contact_id)
+            return written(self.handoff(contact_id), "the handoff")
 
     def handoff(self, contact_id: int) -> Handoff | None:
         """The handoff still open for this person: while there is one, the agent stays quiet."""
@@ -51,7 +51,7 @@ class Team(Base):
     def open_handoffs(self) -> list[Handoff]:
         """Everyone a person from the team has the conversation of."""
         rows = self._run("SELECT contact_id FROM handoffs WHERE released_at IS NULL ORDER BY id").fetchall()
-        return [self.handoff(r["contact_id"]) for r in rows]
+        return [h for r in rows if (h := self.handoff(r["contact_id"]))]
 
     def waiting_since(self, handoff: Handoff) -> datetime | None:
         """Since when the person waits for the team in a handoff: since it opened, or since they first
@@ -127,6 +127,7 @@ class Team(Base):
         )
 
     def pending_drafts(self, contact_id: int | None = None, origin: str | None = None) -> list[Draft]:
+        args: list[object]
         where, args = ("AND contact_id = ?", [contact_id]) if contact_id is not None else ("", [])
         if origin is not None:
             where, args = where + " AND origin = ?", [*args, origin]
@@ -212,6 +213,7 @@ class Team(Base):
 
     def close_notices(self, *, contact_id: int | None = None, kinds: tuple[str, ...] = (), draft_id: int | None = None) -> int:
         """Close a draft's notice, or the open notices of some kinds for one person (None: about the desk itself)."""
+        args: list[object]
         if draft_id is not None:
             where, args = "draft_id = ?", [draft_id]
         else:

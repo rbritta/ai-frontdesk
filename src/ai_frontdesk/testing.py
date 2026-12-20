@@ -103,7 +103,7 @@ class RecordedModel:
         self.inner = model
         # what the recorded model's tokens cost on the path the recording took: a replay has no model to ask
         self.listed = prices
-        self.name = model.name if model is not None else name
+        self.name: str = model.name if model is not None else (name or "")
         self.salt = salt
         self.replies = self._read()
         self.recorded = 0

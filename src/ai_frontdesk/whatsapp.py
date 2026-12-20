@@ -139,7 +139,7 @@ def fields_of(text: str) -> list[str]:
 
 
 def explain(code: int | None, why: str) -> str:
-    known = REASONS.get(code)
+    known = REASONS.get(code) if code is not None else None
     return (f"{known}; WhatsApp said: {why}" if why else known) if known else why or "WhatsApp gave no reason"
 
 
@@ -225,7 +225,8 @@ def _l(x) -> list:
 
 def read(payload, phone_number_id: str) -> tuple[list[Received], list[Failed]]:
     """A webhook delivery as the messages people sent this number, and the messages of ours that failed."""
-    received, failed = [], []
+    received: list[Received] = []
+    failed: list[Failed] = []
     if _d(payload).get("object") != "whatsapp_business_account":
         return received, failed
     for entry in _l(payload.get("entry")):
@@ -253,7 +254,9 @@ def _received(m: dict, names: dict) -> Received | None:
     if not sender or kind in ("reaction", "system"):
         return None  # a reaction is not something to answer, and `system` is WhatsApp's own news (a number changed)
     part = _d(m.get(kind))
-    text, media, unread = "", (), ()
+    text = ""
+    media: tuple[Media, ...] = ()
+    unread: tuple[str, ...] = ()
     if kind == "text":
         text = str(part.get("body") or "")
     elif kind in ("image", "document"):
@@ -274,8 +277,8 @@ def _received(m: dict, names: dict) -> Received | None:
         unread = (UNREAD.get(kind, UNREAD_OTHER),)
     if not text and not media and not unread:
         unread = (UNREAD_OTHER,)
-    name = names.get(sender)
-    return Received(sender, str(m["id"]) if m.get("id") else None, str(name) if name else None, text, media, unread)
+    profile = names.get(sender)
+    return Received(sender, str(m["id"]) if m.get("id") else None, str(profile) if profile else None, text, media, unread)
 
 
 # --- the channel

@@ -43,7 +43,7 @@ def cases(store: Store, since: str | None = None) -> Iterator[dict]:
             **({"reference": draft.sent_text} if rewritten else {"violations": [draft.text]}),
             "meta": {
                 "subject": draft.subject,
-                "at": stamp(draft.at),
+                "at": stamp(draft.at) if draft.at else None,
                 "drafted": draft.text,
                 "exchange": [{"from": WHO[m["direction"]], "text": m["text"]} for m in said],
             },

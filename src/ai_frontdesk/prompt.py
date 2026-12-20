@@ -136,7 +136,9 @@ def prefix_hash(config: Config, prompt: Prompt, tools: list[dict]) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
-def context(config: Config, now: datetime, contact: Contact | None = None, notes: list[str] = (), previous: str = "") -> str:
+def context(
+    config: Config, now: datetime, contact: Contact | None = None, notes: list[str] | tuple[str, ...] = (), previous: str = ""
+) -> str:
     """The system's message for a turn. `contact` is given on a conversation's first turn: how complete their
     record is. What it holds is the person's own words, and goes in `about_them`."""
     local = now.astimezone(config.business.zone)
@@ -154,7 +156,7 @@ def context(config: Config, now: datetime, contact: Contact | None = None, notes
     return "\n".join(lines)
 
 
-def about_them(config: Config, contact: Contact | None = None, said: list[str] = ()) -> str:
+def about_them(config: Config, contact: Contact | None = None, said: list[str] | tuple[str, ...] = ()) -> str:
     """What people wrote that the model is shown with the person's message, and never as the system's: the
     name the channel shows, what their record holds, and earlier messages. Empty when there is nothing."""
     lines = []

@@ -29,6 +29,10 @@ def percentile(values: list[float], q: float) -> float | None:
     return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
 
 
+def rounded(value: float | None, digits: int) -> float | None:
+    return None if value is None else round(value, digits)
+
+
 def share(part: int, whole: int) -> float | None:
     return round(part / whole, 4) if whole else None
 
@@ -44,10 +48,10 @@ def team_answers(store: Store, config: Config | None, since: str | None) -> dict
         found[what] = {
             "answered": len(took),
             "waiting": w["waiting"],
-            "p50_minutes": round(percentile(took, 0.5), 1) if took else None,
-            "p95_minutes": round(percentile(took, 0.95), 1) if took else None,
+            "p50_minutes": rounded(percentile(took, 0.5), 1),
+            "p95_minutes": rounded(percentile(took, 0.95), 1),
             "limit_minutes": limit or None,
-            "within_limit": {"answered": within, "share": share(within, len(took))} if limit else None,
+            "within_limit": {"answered": within, "share": share(within, len(took))} if within is not None else None,
         }
     return found
 
@@ -140,7 +144,7 @@ def report(store: Store, since: str | None = None, config: Config | None = None)
         "cost_usd": round(sum(t["cost_usd"] for t in turns), 4),
         "cost_per_conversation": {
             "mean": round(sum(costs) / len(costs), 4) if costs else None,
-            "p95": round(percentile(costs, 0.95), 4) if costs else None,
+            "p95": rounded(percentile(costs, 0.95), 4),
         },
         "seconds": {"p50": percentile([t["seconds"] for t in asked], 0.5), "p95": percentile([t["seconds"] for t in asked], 0.95)},
         "model_calls": sum(t["model_calls"] for t in turns),

@@ -184,7 +184,7 @@ class ReferenceAgenda:
                 "INSERT INTO appointments (person_id, professional, service, date, time, minutes) VALUES (?, ?, ?, ?, ?, ?)",
                 (who, professional, service, date, time, chosen.minutes),
             )
-            return self._get(cur.lastrowid)
+            return self._get(cur.lastrowid or 0)
 
     def cancel(self, person: Person, appointment: str) -> Appointment:
         with self._lock:
@@ -423,7 +423,7 @@ class Server:
         if mid is None:  # a notification: nothing to answer
             return None
         try:
-            return {"jsonrpc": "2.0", "id": mid, "result": self.dispatch(method, message.get("params") or {})}
+            return {"jsonrpc": "2.0", "id": mid, "result": self.dispatch(str(method or ""), message.get("params") or {})}
         except LookupError as e:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"not found: {e.args[0]}"}}
         except Exception as e:  # report, and keep serving
@@ -448,10 +448,10 @@ class Server:
             try:
                 if not isinstance(args, dict):
                     raise AgendaError("the arguments must be an object")
-                answer = call(self.agenda, params.get("name"), args)
+                answer = call(self.agenda, str(params.get("name") or ""), args)
             except AgendaError as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
-            result = {"content": [{"type": "text", "text": json.dumps(answer, ensure_ascii=False)}]}
+            result: dict[str, object] = {"content": [{"type": "text", "text": json.dumps(answer, ensure_ascii=False)}]}
             if self.protocol >= "2025-06-18":
                 result["structuredContent"] = answer
             return result

@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
 from .config import ModelConfig, Prices
 from .flat import as_json
@@ -273,7 +273,7 @@ def _blocks(answer: str) -> list[dict]:
 
 def _turn(out: str) -> dict:
     """What a run of `codex exec --json` printed: what was said last, what it used, and what failed."""
-    turn = {"said": "", "usage": Usage(), "failed": "", "other": []}
+    turn: dict[str, Any] = {"said": "", "usage": Usage(), "failed": "", "other": []}
     for line in out.splitlines():
         try:
             event = json.loads(line)

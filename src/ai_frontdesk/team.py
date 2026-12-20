@@ -212,8 +212,8 @@ class TeamDesk:
                 found = desk.store.find_contacts(rest)
             return ["\n".join(who(c, words) for c in found) if found else words.text("nobody", text=rest)], []
         if command == "clear":
-            contact = self._person(first) if first else None
-            cleared = desk.clear(contact.address, contact.channel) if contact else desk.clear()
+            chosen = self._person(first) if first else None
+            cleared = desk.clear(chosen.address, chosen.channel) if chosen else desk.clear()
             return [words.text("cleared", count=cleared)], []
         return [words.text("help")], []
 

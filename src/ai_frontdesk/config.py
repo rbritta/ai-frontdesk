@@ -500,7 +500,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     if all(s.mode == "person" for s in subjects.values()):
         raise ConfigError("[subjects]: every subject is a person's; the agent would have nothing to answer")
 
-    fields = []
+    fields: list[Field] = []
     raw_fields = data.get("registration", [])
     if not isinstance(raw_fields, list):
         raise ConfigError("[[registration]] must be a list of fields")
@@ -747,7 +747,7 @@ def _documents(data: dict, root: Path) -> DocumentsConfig:
     """[documents]: the files the business takes from people, and the documents it asks them for."""
     d = _table(data, "documents")
     _only(d, ("folder", "types", "max_mb", "kinds"), "[documents]")
-    kinds = []
+    kinds: list[DocumentKind] = []
     raw = d.get("kinds", [])
     if not isinstance(raw, list):
         raise ConfigError("[[documents.kinds]] must be a list")

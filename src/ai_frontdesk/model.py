@@ -93,7 +93,8 @@ def open_model(config: ModelConfig) -> Model:
     if config.provider == "codex":
         from .codex import CodexModel
 
-        return CodexModel(config, home=config.home, command=config.command or "codex", timeout=config.timeout)
+        home = config.home if config.home is not None else ".frontdesk/codex"
+        return CodexModel(config, home=home, command=config.command or "codex", timeout=config.timeout)
     if config.provider == "claude-agent-sdk":
         from .agent_sdk import AgentSdkModel
 

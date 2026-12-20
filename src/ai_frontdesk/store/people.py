@@ -6,7 +6,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from .base import Base, Contact, Conversation, parse_stamp
+from .base import Base, Contact, Conversation, parse_stamp, written
 
 
 class People(Base):
@@ -94,9 +94,6 @@ class People(Base):
         except sqlite3.IntegrityError:
             return False
 
-    def last_message(self, contact_id: int) -> int:
-        return self._one("SELECT COALESCE(MAX(id), 0) AS n FROM messages WHERE contact_id = ?", contact_id)["n"]
-
     def last_from(self, contact_id: int) -> datetime | None:
         """When the person last wrote."""
         at = self._one("SELECT MAX(at) AS at FROM messages WHERE contact_id = ? AND direction = 'in'", contact_id)["at"]
@@ -151,7 +148,7 @@ class People(Base):
                 now,
                 after_message,
             )
-            return self.conversation(contact_id)
+            return written(self.conversation(contact_id), "the conversation")
 
     def conversation_start(self, conversation_id: int | None) -> int:
         """The last message on the channel before a conversation's first."""

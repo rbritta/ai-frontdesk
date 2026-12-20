@@ -7,7 +7,7 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Self
+from typing import Callable, Self, TypeVar
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS contacts (
@@ -235,6 +235,16 @@ def parse_stamp(s: str) -> datetime:
     return datetime.fromisoformat(s)
 
 
+T = TypeVar("T")
+
+
+def written(found: T | None, what: str) -> T:
+    """A row just written, read back under the same lock: it is there."""
+    if found is None:
+        raise LookupError(f"{what} was written and is not there")
+    return found
+
+
 @dataclass
 class Contact:
     id: int
@@ -297,9 +307,10 @@ class _Done:
     __slots__ = ("rows", "rowcount", "lastrowid")
 
     def __init__(self, cursor: sqlite3.Cursor):
-        self.rows = cursor.fetchall()
-        self.rowcount = cursor.rowcount
-        self.lastrowid = cursor.lastrowid
+        self.rows: list[sqlite3.Row] = cursor.fetchall()
+        self.rowcount: int = cursor.rowcount
+        # an INSERT's row: never 0 in a table of ours
+        self.lastrowid: int = cursor.lastrowid or 0
 
     def fetchone(self):
         return self.rows[0] if self.rows else None
@@ -350,6 +361,9 @@ class Base:
 
     def _one(self, sql: str, *args):
         return self._run(sql, *args).fetchone()
+
+    def last_message(self, contact_id: int) -> int:
+        return self._one("SELECT COALESCE(MAX(id), 0) AS n FROM messages WHERE contact_id = ?", contact_id)["n"]
 
     def meta(self, key: str) -> str | None:
         row = self._one("SELECT value FROM meta WHERE key = ?", key)

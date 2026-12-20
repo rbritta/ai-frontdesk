@@ -169,7 +169,7 @@ def phone_key(written: str) -> str | None:
     return digits if 7 <= len(digits) <= 15 else None
 
 
-def ungrounded(reply: str, sources: list[str], said: list[str] = ()) -> list[str]:
+def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = ()) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
     the business and the tools said; `said` is what the person wrote, which may source a time, a date or a
     phone number (theirs to give) but never a price or a percentage. A time that may be either half of the
