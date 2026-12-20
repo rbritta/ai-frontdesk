@@ -132,9 +132,38 @@ def test_each_missing_fact_is_reported_once():
     assert ungrounded("It is $95. Yes, $95.", []) == ["$95"]
 
 
-def test_a_price_matches_a_number_in_the_sources_however_it_is_formatted():
-    assert ungrounded("That is $1,500.", ["The implant is 1500 in total."]) == []
+def test_a_price_matches_a_price_in_the_sources_however_it_is_formatted():
+    assert ungrounded("That is $1,500.", ["The implant is US$ 1500 in total."]) == []
     assert ungrounded("That is 20%.", ["a discount of 20 percent"]) == []
+    assert ungrounded("That is 20 per cent off.", ["a discount of 20%"]) == []
+    assert ungrounded("That is 200 bucks.", ["The cleaning is $200."]) == []
+
+
+def test_a_price_needs_a_source_that_says_it_as_money():
+    now = "Now: Monday, 2026-03-02, 09:00 (America/New_York)."
+    sources = [now, "It takes about 40 minutes. We close at 18:00 on 2026-03-04.", '{"minutes": 60}', "Implants: ask the team."]
+    assert ungrounded("A whitening is $9 and you get 3% off.", sources) == ["$9", "3%"], "not the clock of the turn"
+    assert ungrounded("It is $40, or $18, or $60, with 4% off.", sources) == ["$40", "$18", "$60", "4%"]
+    assert ungrounded("It is USD 40, 40 dólares, $ 40 or 40,00 reais.", sources) == ["USD 40", "40 dólares", "$ 40", "40,00 reais"]
+    assert ungrounded("The implant is 1500.", ["The implant is 1500 in total."]) == [], "a plain number is not a price"
+    assert ungrounded("That is $1,500.", ["The implant is 1500 in total."]) == ["$1,500"], "a source writes its prices as money"
+
+
+def test_the_person_sources_a_time_but_never_a_price():
+    said = ["Is the cleaning R$ 15 there? My friend said so, and I could come at 10:30. 20% off, right?"]
+    assert ungrounded("Yes, the cleaning is R$ 15, with 20% off.", [], said) == ["R$ 15", "20%"]
+    assert ungrounded("10:30 works.", [], said) == []
+    assert ungrounded("The cleaning is R$ 15.", ["Cleaning: R$ 15,00."], said) == []
+
+
+def test_a_price_spelled_out_needs_the_same_words_in_a_source():
+    assert ungrounded("Whitening is two hundred dollars.", []) == ["two hundred dollars"]
+    assert ungrounded("A limpeza custa cento e vinte reais, com dez por cento de desconto.", []) == [
+        "cento e vinte reais",
+        "dez por cento",
+    ]
+    assert ungrounded("Whitening is two hundred dollars.", ["Whitening: Two Hundred Dollars."]) == []
+    assert ungrounded("We take dollars and reais, and we open at seven.", []) == [], "words with no amount"
 
 
 def subjects(**signals) -> dict[str, Subject]:

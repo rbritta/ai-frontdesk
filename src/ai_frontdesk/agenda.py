@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -34,6 +34,8 @@ class Person:
     channel: str
     address: str
     name: str | None = None
+    # the record's fields the business asked to have with a booking (`agenda = true` on the field)
+    details: dict = field(default_factory=dict, compare=False)
 
 
 # the statuses the front desk reads. A server may have more; these are the ones that mean something here:
@@ -190,7 +192,7 @@ def open_agenda(config: AgendaConfig, root: str | Path) -> McpAgenda:
 
 
 def _person(person: Person) -> dict:
-    return {k: v for k, v in asdict(person).items() if v is not None}
+    return {k: v for k, v in asdict(person).items() if v not in (None, {})}
 
 
 def _appointment(a: dict) -> Appointment:

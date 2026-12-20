@@ -14,13 +14,31 @@ from typing import Callable
 
 from opentelemetry import trace
 
+from . import guards
 from .agenda import MISSED, Agenda, AgendaError, Appointment, Person, Slot
-from .config import Config, Field, Subject
+from .config import WEEKDAYS, Config, Field, Subject
 from .files import takes
 from .knowledge import Knowledge
 from .store import Contact, Store
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MONTHS = (
+    ("january", "janeiro", "enero"),
+    ("february", "fevereiro", "febrero"),
+    ("march", "marco", "marzo"),
+    ("april", "abril"),
+    ("may", "maio", "mayo"),
+    ("june", "junho", "junio"),
+    ("july", "julho", "julio"),
+    ("august", "agosto"),
+    ("september", "setembro", "septiembre"),
+    ("october", "outubro", "octubre"),
+    ("november", "novembro", "noviembre"),
+    ("december", "dezembro", "diciembre"),
+)
+# a day said by its place: the day of the turn, and the one after
+TODAY = ("today", "hoje", "hoy")
+TOMORROW = ("tomorrow", "amanha", "manana")
 # what the team reads when the agent's reading of the person's mood called it, or left it a note
 UPSET = "the person seems upset"
 
@@ -324,7 +342,8 @@ class ToolBox:
 
     def _person(self, turn: Turn) -> Person:
         record = turn.contact.registration
-        return Person(turn.contact.channel, turn.contact.address, record.get("full_name") or record.get("name") or turn.contact.name)
+        name = self.config.name_of(record) or turn.contact.name
+        return Person(turn.contact.channel, turn.contact.address, name, self.config.for_agenda(record))
 
     def _not_here(self, turn: Turn, writing: bool = False) -> dict | None:
         """Why an agenda tool does not run in this turn, or None."""
@@ -395,13 +414,30 @@ class ToolBox:
         )
 
     def _with_yes(
-        self, turn: Turn, action: str, args: dict, summary: str, do: Callable[[], Appointment], done: str, was: Appointment | None = None
+        self,
+        turn: Turn,
+        action: str,
+        args: dict,
+        summary: str,
+        do: Callable[[], Appointment],
+        done: str,
+        was: Appointment | None = None,
+        when: tuple[str, str] = ("", ""),
     ) -> dict:
         """Change the agenda only on the second ask: the first records what is proposed, and the same call in
-        a later turn, after the person has written again, carries it out. Whether what they wrote was a yes is
-        the model's to read; that they were asked first is not."""
+        a later turn carries it out, if a message sent to the person after the proposal named its day and its
+        time (`when`) and the person has written since. Whether what they wrote was a yes is the model's to
+        read; that they were asked, and asked about this, is not."""
         waiting = self.store.proposal(turn.contact.id, turn.conversation)
         if waiting and (waiting["action"], waiting["args"]) == (action, args) and waiting["message_id"] <= turn.before:
+            if not self._asked(turn, waiting["message_id"], *when, was):
+                self.store.propose(turn.contact.id, turn.conversation, action, args)
+                return {
+                    "status": "waiting for the person's yes",
+                    "to_confirm": summary,
+                    "next": "Nothing changed: no message to the person since you proposed this named its day and its time. Ask them to "
+                    "confirm exactly this, with the day and the time, and call this tool again only after they agree.",
+                }
             self.store.close_proposal(waiting["id"])
             try:
                 return {"status": done, "appointment": _shown(self._remember(turn, do(), done, was))}
@@ -414,6 +450,22 @@ class ToolBox:
             "next": "Nothing changed yet. Ask the person to confirm exactly this. Call this tool again with the same values only after "
             "they agree; if they want something else, propose that instead.",
         }
+
+    def _asked(self, turn: Turn, after: int, day: str, at: str, was: Appointment | None = None) -> bool:
+        """Whether a message sent to the person after message `after`, and before their latest, asked about
+        this day and this time (see `_names`)."""
+        sent = [
+            m["text"]
+            for m in self.store.messages(turn.contact.id, since_id=after)
+            if m["id"] <= turn.before and m["direction"] in ("out", "team")
+        ]
+        also = (was.date, was.time) if was else None
+        return any(_names(text, day, at, turn.today, self._weekdays(), also) for text in sent)
+
+    def _weekdays(self) -> tuple[tuple[str, ...], ...]:
+        """Each weekday's names, from Monday: in English, and as the business writes them."""
+        own = self.config.outreach.weekdays if self.config.outreach else WEEKDAYS
+        return tuple((guards.fold(a), guards.fold(b)) for a, b in zip(WEEKDAYS, own))
 
     def _find_times(self) -> Tool:
         def run(turn: Turn, args: dict) -> dict:
@@ -492,7 +544,7 @@ class ToolBox:
                 }
             summary = f"{service} with {who} on {_weekday(day)}, {day}, at {at}"
             return self._with_yes(
-                turn, "book", args, summary, lambda: self.agenda.book(self._person(turn), service, day, at, who), "booked"
+                turn, "book", args, summary, lambda: self.agenda.book(self._person(turn), service, day, at, who), "booked", when=(day, at)
             )
 
         return Tool(
@@ -533,7 +585,14 @@ class ToolBox:
                 }
             summary = f"move the {current.service} of {current.weekday}, {current.date}, at {current.time} to {_weekday(day)}, {day}, at {at}, with {who}"
             return self._with_yes(
-                turn, "move", args, summary, lambda: self.agenda.move(self._person(turn), current.id, day, at, who), "moved", current
+                turn,
+                "move",
+                args,
+                summary,
+                lambda: self.agenda.move(self._person(turn), current.id, day, at, who),
+                "moved",
+                current,
+                when=(day, at),
             )
 
         return Tool(
@@ -567,7 +626,15 @@ class ToolBox:
             if stop:
                 return stop
             summary = f"cancel the {current.service} with {current.professional} on {current.weekday}, {current.date}, at {current.time}"
-            return self._with_yes(turn, "cancel", args, summary, lambda: self.agenda.cancel(self._person(turn), current.id), "cancelled")
+            return self._with_yes(
+                turn,
+                "cancel",
+                args,
+                summary,
+                lambda: self.agenda.cancel(self._person(turn), current.id),
+                "cancelled",
+                when=(current.date, current.time),
+            )
 
         return Tool(
             name="cancel_appointment",
@@ -602,6 +669,43 @@ class ToolBox:
             schema=obj({"appointment": {"type": "string", "description": "The id, from `my_appointments`."}}, ["appointment"]),
             run=run,
         )
+
+
+def _names(text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None = None) -> bool:
+    """Whether a message asks about this day (YYYY-MM-DD) and this time (HH:MM), however it writes them: the
+    day as a date, by its weekday, by its month and number, or as today or tomorrow. And about these alone:
+    another time, date or weekday in it ("Monday at 16:00 or Tuesday at 16:30?") makes it no ask about one
+    of them, unless it is `also`'s, the appointment a move starts from."""
+    try:
+        when = date.fromisoformat(day)
+        other = date.fromisoformat(also[0]) if also else None
+        hour, minute = at.split(":")
+        times = {guards.minutes(hour, minute, None)} | ({guards.minutes(*also[1].split(":"), None)} if also else set())
+    except ValueError:
+        return False
+    stated = guards.readings(text)
+    dates = {guards.day_key(str(d.month), str(d.day)) for d in (when, other) if d}
+    for kind, values, _ in stated:
+        if (kind == "time" and not times & set(values)) or (kind == "date" and not dates & set(values)):
+            return False
+    if not any(kind == "time" and guards.minutes(hour, minute, None) in values for kind, values, _ in stated):
+        return False
+    folded = guards.fold(text)
+
+    def says(*words: str) -> bool:
+        return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", folded) for w in words)
+
+    days = {when.weekday(), *([other.weekday()] if other else [])}
+    if any(says(*names) for i, names in enumerate(weekdays) if i not in days):
+        return False
+    if any(kind == "date" and guards.day_key(str(when.month), str(when.day)) in values for kind, values, _ in stated):
+        return True
+    if says(*weekdays[when.weekday()]):
+        return True
+    months = "|".join(MONTHS[when.month - 1])
+    if re.search(rf"(?<!\w)(?:(?:{months})\.?\s+{when.day}(?!\d)|{when.day}(?:st|nd|rd|th|º)?\s+(?:of\s+|de\s+)?(?:{months}))", folded):
+        return True
+    return (when == today and says(*TODAY)) or (when == today + timedelta(days=1) and says(*TOMORROW))
 
 
 def _weekday(day: str) -> str:

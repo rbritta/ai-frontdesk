@@ -210,6 +210,7 @@ ADDED = (
     ("drafts", "after_message", "INTEGER NOT NULL DEFAULT 0"),
     ("drafts", "reason", "TEXT NOT NULL DEFAULT ''"),
     ("conversations", "after_message", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "said", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -706,14 +707,17 @@ class Store:
 
     # --- what the model must be told at its next turn about things that happened outside its sight
 
-    def add_note(self, contact_id: int, text: str) -> None:
-        self._run("INSERT INTO notes (contact_id, text, created_at) VALUES (?, ?, ?)", contact_id, text, self._now())
+    def add_note(self, contact_id: int, text: str, said: str = "") -> None:
+        """`text` is the system's to say; `said` is what people wrote that goes with it, which the model is
+        shown as their words and never as the system's."""
+        self._run("INSERT INTO notes (contact_id, text, said, created_at) VALUES (?, ?, ?, ?)", contact_id, text, said, self._now())
 
-    def take_notes(self, contact_id: int) -> list[str]:
+    def take_notes(self, contact_id: int) -> tuple[list[str], list[str]]:
+        """The notes not yet told, as (what the system says, what people wrote that goes with it)."""
         with self._lock:
-            rows = self._run("SELECT id, text FROM notes WHERE contact_id = ? AND told_at IS NULL ORDER BY id", contact_id).fetchall()
+            rows = self._run("SELECT id, text, said FROM notes WHERE contact_id = ? AND told_at IS NULL ORDER BY id", contact_id).fetchall()
             self._run("UPDATE notes SET told_at = ? WHERE contact_id = ? AND told_at IS NULL", self._now(), contact_id)
-            return [r["text"] for r in rows]
+            return [r["text"] for r in rows], [r["said"] for r in rows if r["said"]]
 
     # --- the agenda: the times the person was shown, and what waits for their yes
 

@@ -98,8 +98,9 @@ def test_a_note_is_told_once(store):
     ada = store.contact("console", "+1")
     store.add_note(ada.id, "first")
     store.add_note(ada.id, "second")
-    assert store.take_notes(ada.id) == ["first", "second"]
-    assert store.take_notes(ada.id) == []
+    store.add_note(ada.id, "third", "what they wrote")
+    assert store.take_notes(ada.id) == (["first", "second", "third"], ["what they wrote"])
+    assert store.take_notes(ada.id) == ([], [])
 
 
 def test_turns_are_the_record_metrics_are_computed_from(store):

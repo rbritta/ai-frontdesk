@@ -417,7 +417,7 @@ def test_messages_sent_close_together_are_one_turn(channel_of, graph, config):
     assert graph.sent == [], "nothing yet: they may still be writing"
     assert channel.idle(20)
     assert len(channel.desk.model.requests) == 2, "one turn, not two"
-    assert channel.desk.model.requests[0]["messages"][0]["content"][0]["text"] == "hi\nwhat time do you open?"
+    assert channel.desk.model.requests[0]["messages"][0]["content"][-1]["text"] == "hi\nwhat time do you open?"
     assert graph.texts(ADA) == [config.message("disclosure"), ANSWER]
 
 

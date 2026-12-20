@@ -397,3 +397,92 @@ def test_someone_who_missed_too_many_is_booked_by_the_team(ada, agenda, clock, m
     )
     desk.receive(Inbound("+1", "and now?"))
     assert results(desk, 3)[2] == {"status": "refused by the agenda", "why": "closed"}
+
+
+# --- the yes has to answer a question that named what would be done
+
+
+def proposed_then(ada, asked: str, then: str = "ok, and is there parking?"):
+    """A booking proposed, the reply sent in that turn, and the same call after the person writes `then`."""
+    desk = ada(
+        [route(), look()],
+        [say("I have Tuesday at 16:00 or 16:30 with Dr. Mara Quinn.")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say(asked)],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("All set.")],
+    )
+    desk.receive(Inbound("+1", "something tomorrow late afternoon for a first visit?"))
+    desk.receive(Inbound("+1", "where are you, by the way?"))
+    desk.receive(Inbound("+1", then))
+    return desk, results(desk, 5)[1]
+
+
+def test_a_booking_the_person_was_never_asked_about_is_not_made(ada, agenda):
+    desk, result = proposed_then(ada, "Our address is 12 Quay Street.")
+    assert result["status"] == "waiting for the person's yes" and result["next"].startswith("Nothing changed")
+    assert agenda.appointments(ADA) == []
+    assert desk.store.proposal(1, 1)["message_id"] == desk.store.last_message(1) - 1, "proposed again: the yes must come after an ask"
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Shall I book Tuesday, 2026-03-03, at 16:00?",
+        "Shall I book tomorrow at 4 pm with Dr. Quinn?",
+        "So: Tuesday at 4:00 PM. OK?",
+        "March 3rd at 16:00 then?",
+        "Confirma terça, 03/03, às 16h00?",
+    ],
+)
+def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, asked):
+    _, result = proposed_then(ada, asked, "yes")
+    assert result["status"] == "booked", asked
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Shall I book Tuesday at 16:30?",
+        "Shall I book Wednesday at 16:00?",
+        "Shall I book it for you?",
+        "Shall I book Monday at 16:00 or Tuesday at 16:30?",
+    ],
+)
+def test_an_ask_that_names_another_day_or_time_or_none_is_no_ask(ada, agenda, asked):
+    _, result = proposed_then(ada, asked, "yes")
+    assert result["status"] == "waiting for the person's yes", asked
+    assert agenda.appointments(ADA) == []
+
+
+def test_the_agenda_gets_the_name_and_the_fields_the_business_asked_for(ada, agenda, config):
+    named = dataclasses.replace(
+        config,
+        registration=tuple(
+            dataclasses.replace(f, role="name" if f.name == "full_name" else "", agenda=f.name in ("full_name", "birth_date"))
+            for f in config.registration
+        ),
+    )
+    seen = []
+    book = agenda.book
+
+    def spy(person, *args):
+        seen.append(person)
+        return book(person, *args)
+
+    agenda.book = spy
+    desk = ada(
+        [route(), look()],
+        [say("I have Tuesday at 16:00.")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Tuesday, 2026-03-03, at 16:00: shall I book it?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Booked.")],
+        config=named,
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow afternoon?", name="Ada on WhatsApp"))
+    desk.receive(Inbound("+1", "16:00"))
+    desk.receive(Inbound("+1", "yes"))
+    (person,) = seen
+    assert person.name == RECORD["full_name"], "the record's name, not the one the channel shows"
+    assert person.details == {"full_name": RECORD["full_name"], "birth_date": RECORD["birth_date"]}

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person
-from .config import OutreachConfig, OutreachRule
+from .config import Config, OutreachConfig, OutreachRule
 from .mcp import McpError
 from .operator import Notice
 from .store import Contact
@@ -146,7 +146,7 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
     if store.reached(a.id, occasion.when, occasion.key):
         return None
     contact = store.contact(occasion.person.channel, occasion.person.address, occasion.person.name)
-    text = fill(desk.config.message(rule.message), fields(desk.config.business.name, config, occasion, contact))
+    text = fill(desk.config.message(rule.message), fields(desk.config, config, occasion, contact))
     about = describe(occasion)
 
     def settle(status: str) -> bool:
@@ -185,8 +185,8 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
         return None  # not settled: the next pass after the quiet hours handles it
     if not settle("sent"):
         return None
-    store.add_note(contact.id, told(desk, text, about))
-    return desk._send(contact, text, "approved", template=rule.message, fields=fields(desk.config.business.name, config, occasion, contact))
+    store.add_note(contact.id, *told(desk, text, about))
+    return desk._send(contact, text, "approved", template=rule.message, fields=fields(desk.config, config, occasion, contact))
 
 
 def unanswered(desk, config: OutreachConfig, held: list[Booked], now: datetime) -> None:
@@ -214,10 +214,10 @@ def quiet(config: OutreachConfig, now: datetime) -> bool:
     return first <= at < last if first <= last else at >= first or at < last
 
 
-def fields(business: str, config: OutreachConfig, occasion: Occasion, contact: Contact) -> dict[str, str]:
+def fields(desk_config: Config, config: OutreachConfig, occasion: Occasion, contact: Contact) -> dict[str, str]:
     a, old = occasion.appointment, occasion.old
-    record = contact.registration
-    name = (record.get("full_name") or record.get("name") or occasion.person.name or contact.name or "").strip()
+    business = desk_config.business.name
+    name = (desk_config.name_of(contact.registration) or occasion.person.name or contact.name or "").strip()
 
     def day(d: str) -> tuple[str, str]:
         when = date.fromisoformat(d)
@@ -255,10 +255,13 @@ def describe(occasion: Occasion) -> str:
     return line
 
 
-def told(desk, text: str, about: str) -> str:
-    """What the agent reads, at the person's next message, about a message it did not write."""
+def told(desk, text: str, about: str) -> tuple[str, str]:
+    """What the agent reads, at the person's next message, about a message it did not write: when and what
+    for, as the system's note, and the message itself, which carries what the person's record put in it, as
+    people's words."""
     now = desk.clock().astimezone(desk.config.business.zone)
-    return f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved: «{text}» What it was about: {about}."
+    note = f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved, quoted in `about_them`. What it was about: {about}."
+    return note, f"The message the system sent them on {now:%Y-%m-%d, at %H:%M}: «{text}»"
 
 
 def _remembered(row: dict) -> Appointment:

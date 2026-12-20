@@ -75,6 +75,13 @@ class Field:
     label: str
     kind: str = "text"
     required: bool = True
+    # "name": the field that holds the person's name, for the agenda, the reminders and the team
+    role: str = ""
+    # whether the model is shown the value, or only that the record has it: a date of birth is the
+    # business's to keep, and the agent has nothing to do with it
+    shown: bool = True
+    # whether the value goes to the agenda with a booking, for the business's own record of the person
+    agenda: bool = False
 
 
 @dataclass(frozen=True)
@@ -249,6 +256,17 @@ class Config:
     def message(self, key: str) -> str:
         return self.messages[key]
 
+    def name_of(self, record: dict) -> str | None:
+        """The person's name as their record has it: the field whose role is the name, else one called
+        `full_name` or `name`."""
+        named = next((f.name for f in self.registration if f.role == "name"), None)
+        found = record.get(named) if named else record.get("full_name") or record.get("name")
+        return str(found).strip() or None if found else None
+
+    def for_agenda(self, record: dict) -> dict[str, str]:
+        """The record's fields the business wants in its agenda with a booking."""
+        return {f.name: record[f.name] for f in self.registration if f.agenda and record.get(f.name)}
+
 
 def find_config(path: str | os.PathLike | None = None, cwd: str | os.PathLike | None = None) -> Path | None:
     """`path`, then $AI_FRONTDESK_CONFIG, then frontdesk.toml in the working folder or any folder above it."""
@@ -396,7 +414,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         where = f"[[registration]] #{i}"
         if not isinstance(f, dict):
             raise ConfigError(f"{where} must be a table")
-        _only(f, ("name", "label", "kind", "required"), where)
+        _only(f, ("name", "label", "kind", "required", "role", "shown", "agenda"), where)
         name = _text(f, "name", where)
         if not NAME.match(name):
             raise ConfigError(f"{where}: `name` is lowercase letters, digits and _, starting with a letter")
@@ -405,7 +423,22 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         kind = f.get("kind", "text")
         if kind not in FIELD_KINDS:
             raise ConfigError(f"{where}: `kind` must be one of {', '.join(FIELD_KINDS)}")
-        fields.append(Field(name=name, label=_text(f, "label", where, name), kind=kind, required=_flag(f, "required", where, True)))
+        role = f.get("role", "")
+        if role not in ("", "name"):
+            raise ConfigError(f'{where}: `role` can only be "name": the field that holds the person\'s name')
+        if role and any(x.role == role for x in fields):
+            raise ConfigError(f"{where}: another field already has the role {role!r}")
+        fields.append(
+            Field(
+                name=name,
+                label=_text(f, "label", where, name),
+                kind=kind,
+                required=_flag(f, "required", where, True),
+                role=role,
+                shown=_flag(f, "shown", where, True),
+                agenda=_flag(f, "agenda", where, False),
+            )
+        )
 
     m = _table(data, "model")
     _only(m, ("name", "effort", "max_tokens", "fallbacks", "prices", "provider", "command", "home"), "[model]")

@@ -122,11 +122,17 @@ about = "A letter from the professional who referred them."
 [[registration]]
 name = "full_name"
 label = "Full name"
+# the person's name: for the agenda, the reminders and the team. And sent to the agenda with a booking
+role = "name"
+agenda = true
 
 [[registration]]
 name = "birth_date"
 label = "Date of birth"
 kind = "date"
+agenda = true
+# the agent is told the record has it, never what it is: it has nothing to do with it
+shown = false
 
 [[registration]]
 name = "email"

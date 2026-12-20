@@ -77,7 +77,8 @@ def test_a_reminder_goes_a_day_before_and_once(desk_of, agenda, wednesday, clock
     # the answer has something to be an answer to: the agent is told what was sent, and about which appointment
     out = desk.receive(Inbound("+1", "yes, I'll be there"))
     told = desk.model.requests[0]["messages"][1]["content"]
-    assert f"the system sent the person a message the team approved: «{REMINDER}»" in told
+    assert "the system sent the person a message the team approved, quoted in `about_them`" in told
+    assert f"«{REMINDER}»" in desk.model.requests[0]["messages"][0]["content"][0]["text"]
     assert (
         "What it was about: reminder: appointment A001, Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00."
         in told
@@ -138,11 +139,9 @@ def test_what_the_team_changes_is_told(desk, agenda, wednesday, clock):
     assert notice.reason == "cancelled: appointment A001, Check-up and cleaning with Dr. Mara Quinn on Thursday, 2026-03-05, at 14:00"
     sent = desk.approve(notice.draft_id)
     assert (sent.kind, sent.text) == ("approved", notice.text)
-    notes = desk.store.take_notes(1)
-    assert (
-        len(notes) == 2
-        and "the system sent the person a message the team approved: «Hi Ada, this is Harbor Dental. We're sorry" in notes[1]
-    )
+    notes, said = desk.store.take_notes(1)
+    assert len(notes) == 2 and "the system sent the person a message the team approved, quoted in `about_them`" in notes[1]
+    assert "«Hi Ada, this is Harbor Dental. We're sorry" in said[-1], "what it said carries the person's name: theirs to have written"
 
 
 def test_a_message_the_team_rewrites_or_drops(desk_of, agenda, wednesday, clock):
@@ -152,7 +151,7 @@ def test_a_message_the_team_rewrites_or_drops(desk_of, agenda, wednesday, clock)
     desk.tick()
     (first,) = desk.operator.take()
     sent = desk.approve(first.draft_id, "Ada, we had to cancel Wednesday. Call us?")
-    assert sent.kind == "team" and "«Ada, we had to cancel Wednesday. Call us?»" in desk.store.take_notes(1)[0]
+    assert sent.kind == "team" and "«Ada, we had to cancel Wednesday. Call us?»" in desk.store.take_notes(1)[1][0]
 
     other = agenda.book(BO, CLEANING, "2026-03-05", "09:00", THEO)
     desk.tick()
@@ -160,7 +159,7 @@ def test_a_message_the_team_rewrites_or_drops(desk_of, agenda, wednesday, clock)
     desk.tick()
     (second,) = desk.operator.take()
     desk.discard(second.draft_id)
-    assert desk.store.take_notes(2) == [], "the agent did not write it, and is not told it was dropped"
+    assert desk.store.take_notes(2) == ([], []), "the agent did not write it, and is not told it was dropped"
 
     agenda.book(BO, CLEANING, "2026-03-06", "09:00", THEO)
     desk.tick()

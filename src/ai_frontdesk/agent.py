@@ -35,7 +35,7 @@ from .knowledge import Knowledge
 from .mcp import McpError
 from .model import Model, ModelError
 from .operator import Notice, Operator, Recorder, Waiting
-from .prompt import build, context, prefix_hash
+from .prompt import about_them, build, context, prefix_hash
 from .store import Contact, Conversation, Draft, Store, parse_stamp, utcnow
 from .tools import ToolBox, Turn
 
@@ -64,6 +64,8 @@ GUIDANCE_GONE = " was withdrawn: none is in force now."
 GUIDANCE_LENGTH = 400
 # how many times one turn's reply may be held back and written again
 SECOND_TRIES = 1
+# tools whose result repeats what the person wrote: theirs, like their messages, and no source of a price
+ECHOES = ("save_registration",)
 
 
 @dataclass(frozen=True)
@@ -94,8 +96,10 @@ class Outbound:
     fields: dict = field(default_factory=dict)
 
 
-def user(text: str) -> dict:
-    return {"role": "user", "content": [{"type": "text", "text": text}]}
+def user(text: str, about: str = "") -> dict:
+    """A user message: the person's words, after `about` (what people wrote that comes with them) when there is any."""
+    blocks = [{"type": "text", "text": about}] if about else []
+    return {"role": "user", "content": [*blocks, {"type": "text", "text": text}]}
 
 
 def system(text: str) -> dict:
@@ -251,7 +255,7 @@ class Frontdesk:
         self.store.close_notices(draft_id=draft_id)
         if draft.origin == "outreach":
             # a message the desk would start: the agent did not write it, and is told it went
-            self.store.add_note(contact.id, outreach.told(self, sent, draft.about))
+            self.store.add_note(contact.id, *outreach.told(self, sent, draft.about))
             return self._send(contact, sent, "team" if edited else "approved")
         if edited:
             self.store.add_note(contact.id, f"The team rewrote your last reply before sending it. The person received: «{sent}»")
@@ -342,7 +346,12 @@ class Frontdesk:
         said = self.store.messages(contact.id, since_id=handoff.after_message)
         lines = [f"- {'the person' if m['direction'] == 'in' else 'the team'}: {m['text']}" for m in said]
         note = "A person from the team handled the conversation since your last message, and has now given it back to you."
-        self.store.add_note(contact.id, note + (" What was said meanwhile:\n" + "\n".join(lines) if lines else ""))
+        if lines:
+            # what was said is people's words: it goes with the person's next message, not in the system's
+            note += " What was said meanwhile is in `about_them`."
+        self.store.add_note(
+            contact.id, note, "What was said while a person from the team had the conversation:\n" + "\n".join(lines) if lines else ""
+        )
         return True
 
     def _send(self, contact: Contact, text: str, kind: str, template: str = "", fields: dict | None = None) -> Outbound:
@@ -408,8 +417,8 @@ class _TurnRun:
             self.store.set_opted_out(self.contact.id, True)
             self.store.add_note(
                 self.contact.id,
-                f'The person wrote "{self.text}", and the system recorded that they want no more of the messages the business '
-                f"starts. It answered: «{self.config.message(reach.stopped)}»",
+                "The person asked to stop the messages the business starts, and the system recorded that they want no more "
+                f"of them. It answered: «{self.config.message(reach.stopped)}»",
             )
             if handoff:
                 self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject))
@@ -426,14 +435,15 @@ class _TurnRun:
             self.store.set_disclosed(self.contact.id)
 
         hit = guards.signal(self.text, self.config.subjects)
-        notes = [*self.store.take_notes(self.contact.id), *self.file_notes]
+        told, said = self.store.take_notes(self.contact.id)
+        notes = [*told, *self.file_notes]
         if self.store.pending_drafts(self.contact.id, origin="reply"):
             notes.append("An earlier reply of yours is still waiting for the team to read it: the person has not received it.")
         if hit:
             notes.append(
                 f'The person\'s message has a phrase the team listed as a sign of an emergency ("{hit[1]}"): the system called a person without asking you.'
             )
-        self.open(notes)
+        self.open(notes, said)
         if hit:
             self.turn.subject = hit[0]
             return self.to_person("signal", f'the person wrote "{hit[1]}"', hit[0].reply)
@@ -444,7 +454,7 @@ class _TurnRun:
         for note in self.file_notes:
             self.store.add_note(self.contact.id, note)
 
-    def open(self, notes: list[str]) -> None:
+    def open(self, notes: list[str], said: list[str]) -> None:
         """Find the conversation this message continues, or start one, and append the turn's first messages."""
         now = self.desk.clock()
         limits = self.config.limits
@@ -459,30 +469,34 @@ class _TurnRun:
             self.conversation = current
             self.transcript = self.store.transcript(current.id)
             told = context(self.config, now, notes=notes)
+            about = about_them(self.config, said=said)
         else:
             self.conversation = self.store.start_conversation(self.contact.id, self.desk.prefix, self.before)
             kinds = {k.name: k.label for k in self.config.documents.kinds} if self.config.documents else {}
             waiting = [kinds[k] for k in self.store.waiting(self.contact.id) if k in kinds]
             if waiting:
                 notes = [f"The business is waiting for these documents from them: {', '.join(waiting)}.", *notes]
-            told = context(self.config, now, contact=self.contact, notes=notes, previous=self.previous())
+            ended, recent = self.previous()
+            told = context(self.config, now, contact=self.contact, notes=notes, previous=ended)
+            about = about_them(self.config, self.contact, said=[*recent, *said])
         self.turn.conversation = self.conversation.id
-        self.append(user(self.text), system(told))
+        self.append(user(self.text, about), system(told))
 
-    def previous(self) -> str:
-        """What a new conversation is told of the one before it: its subject, how it ended, its last messages."""
+    def previous(self) -> tuple[str, list[str]]:
+        """What a new conversation is told of the one before it: its subject and how it ended, for the system
+        to say, and its last messages, which are people's words."""
         last = self.store.last_closed(self.contact.id)
         if last is None:
-            return ""
+            return "", []
         zone = self.config.business.zone
-        lines = [
-            f"Their previous conversation ({last.last_at.astimezone(zone):%Y-%m-%d}) was about {last.subject or 'nothing routed'}; it ended: {last.outcome or 'unanswered'}."
-        ]
+        ended = f"Their previous conversation ({last.last_at.astimezone(zone):%Y-%m-%d}) was about {last.subject or 'nothing routed'}; it ended: {last.outcome or 'unanswered'}."
         recent = [m for m in self.store.messages(self.contact.id) if m["id"] <= self.before][-6:]
-        if recent:
-            names = {"in": "the person", "out": "you", "team": "the team"}
-            lines.append("The last messages exchanged:\n" + "\n".join(f"- {names[m['direction']]}: {m['text']}" for m in recent))
-        return "\n".join(lines)
+        if not recent:
+            return ended, []
+        names = {"in": "the person", "out": "you", "team": "the team"}
+        return ended, [
+            "The last messages of their previous conversation:\n" + "\n".join(f"- {names[m['direction']]}: {m['text']}" for m in recent)
+        ]
 
     def loop(self) -> list[Outbound]:
         desk, turn = self.desk, self.turn
@@ -588,29 +602,42 @@ class _TurnRun:
             before=self.before,
             now=now.astimezone(self.config.business.zone).replace(tzinfo=None),
         )
-        notes = [*self.store.take_notes(self.contact.id), AGAIN.format(reason=reason)]
+        told, said = self.store.take_notes(self.contact.id)
+        notes = [*told, AGAIN.format(reason=reason)]
         guidance = self.guidance()
-        self.append(user(NOBODY), system(context(self.config, now, notes=notes + ([guidance] if guidance else []))))
+        self.append(
+            user(NOBODY, about_them(self.config, said=said)),
+            system(context(self.config, now, notes=notes + ([guidance] if guidance else []))),
+        )
         return self.loop()
 
     def check(self, reply: str) -> str | None:
         """Why this reply must not be sent, or None."""
         if guards.quotes(reply, self.desk.prompt.protected):
             return "quoted the instructions"
-        missing = guards.ungrounded(reply, self.evidence())
+        missing = guards.ungrounded(reply, *self.evidence())
         return "unsourced: " + ", ".join(missing) if missing else None
 
-    def evidence(self) -> list[str]:
-        """Everything a reply's facts may come from: the business's description and fixed messages, what the
-        system said, what the person wrote, and what the tools returned. Not what the agent itself wrote."""
-        texts = [self.desk.prompt.about, *self.config.messages.values()]
+    def evidence(self) -> tuple[list[str], list[str]]:
+        """Everything a reply's facts may come from, in two parts. The sources: the business's description and
+        fixed messages, what the system said, what the tools returned. And what people wrote: the person's
+        messages, `about_them`, and a tool's result that repeats them, which source a time or a date but never
+        a price. Never what the agent itself wrote."""
+        sources, said = [self.desk.prompt.about, *self.config.messages.values()], []
+        echoes: set[str] = set()
         for message in self.transcript:
             if message["role"] == "system":
                 if not message["content"].startswith(HELD):
-                    texts.append(message["content"])
-            elif message["role"] == "user":
-                texts.extend(b.get("text") or b.get("content") or "" for b in message["content"])
-        return texts
+                    sources.append(message["content"])
+            elif message["role"] == "assistant":
+                echoes.update(b["id"] for b in message["content"] if b.get("type") == "tool_use" and b.get("name") in ECHOES)
+            else:
+                for b in message["content"]:
+                    if b.get("type") == "tool_result":
+                        (said if b.get("tool_use_id") in echoes else sources).append(_text(b.get("content")))
+                    else:
+                        said.append(b.get("text") or "")
+        return sources, said
 
     # --- how a turn ends
 
@@ -712,3 +739,10 @@ class _TurnRun:
         self.cost += reply.usage.cost(self.desk.model.prices(reply.model or None))
         for key, n in zip(self.tokens, (reply.usage.input, reply.usage.output, reply.usage.cache_read, reply.usage.cache_write)):
             self.tokens[key] += n
+
+
+def _text(content) -> str:
+    """A tool result's content, which the API takes as a string or as blocks."""
+    if isinstance(content, list):
+        return " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+    return str(content or "")

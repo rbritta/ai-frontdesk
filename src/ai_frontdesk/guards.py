@@ -6,7 +6,10 @@ The prompt asks for the right behavior; these make three of the failures impossi
 - an invented fact: every price, time, date, percentage and phone number in a reply must appear in something
   the conversation actually holds (a search result, a tool result, the business's own description, what
   the person wrote). The model may phrase; it may not supply the number. How it is written is the
-  model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own;
+  model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own. A price and a
+  percentage are read as one: $40 needs a source that says 40 as money, which "40 minutes" or 18:40 is not,
+  and it never comes from the person, who may write any price they like. A price spelled out in words
+  ("two hundred dollars") needs the same words in a source;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
 
 A reply that fails is not sent. The agent is told why and writes it once more; a second failure goes to a
@@ -19,12 +22,12 @@ import unicodedata
 
 from .config import Subject
 
-CURRENCY = r"(?:R\$|US\$|A\$|C\$|\$|€|£)"
-CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|euros?|reais|pounds?)"
+CURRENCY = r"(?:R\$|US\$|A\$|C\$|\$|€|£|\b(?:USD|BRL|EUR|GBP)\b)"
+CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|d[oó]lares|bucks|euros?|reais|reales|pounds?)"
 # a number ends on a digit: the full stop after "$95." is the sentence's
 DIGITS = r"\d(?:[\d.,]*\d)?"
 MONEY = re.compile(rf"{CURRENCY}\s?({DIGITS})|(?<![\w.,])({DIGITS})\s?{CURRENCY_WORD}\b", re.I)
-PERCENT = re.compile(rf"(?<![\w.,])({DIGITS})\s?%")
+PERCENT = re.compile(rf"(?<![\w.,])({DIGITS})(?:\s?%|\s(?:percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w))", re.I)
 ISO_DATE = re.compile(r"(?<![\w.,-])\d{4}-(\d{2})-(\d{2})(?![\w-])")
 # 21/12, 21/12/2026, 21.12.2026: a dotted date needs its year, or every decimal would be one
 DATE = re.compile(r"(?<![\w/.])(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4})(?![\w/])")
@@ -34,7 +37,20 @@ CLOCK = re.compile(rf"(?<![\w:.,])(\d{{1,2}})[:h](\d{{2}})(?!\d)(?:\s?{HALF}(?![
 # sources, never demanded of a reply.
 BARE_HOUR = re.compile(r"(?<![\w:.,])(\d{1,2})\s?h(?![\w])", re.I)
 PHONE = re.compile(r"(?<![\w/])\+?\d[\d\s().-]{5,}\d(?![\w/])")
-NUMBER = re.compile(r"\d[\d.,]*")
+# a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
+NUMBER_WORD = (
+    r"(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|half|"
+    r"um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|"
+    r"dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|"
+    r"trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|"
+    r"uno|dos|cuatro|siete|ocho|nueve|diez|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|"
+    r"ciento|doscientos|trescientos|quinientos)"
+)
+SPELLED = re.compile(
+    rf"(?<!\w)({NUMBER_WORD}(?:[\s-]+(?:and|e|y|{NUMBER_WORD}))*)\s+"
+    r"(dollars?|bucks|euros?|reais|real|pounds?|pesos?|percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w)"
+)
 # how many of the prompt's own words in a row count as quoting it
 SHINGLE = 10
 
@@ -153,29 +169,37 @@ def phone_key(written: str) -> str | None:
     return digits if 7 <= len(digits) <= 15 else None
 
 
-def ungrounded(reply: str, evidence: list[str]) -> list[str]:
-    """The facts in a reply that nothing in the evidence states, as the reply wrote them. A time that may
-    be either half of the day is stated when the evidence has either."""
+def ungrounded(reply: str, sources: list[str], said: list[str] = ()) -> list[str]:
+    """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
+    the business and the tools said; `said` is what the person wrote, which may source a time, a date or a
+    phone number (theirs to give) but never a price or a percentage. A time that may be either half of the
+    day is stated when the evidence has either."""
     stated = readings(reply)
-    if not stated:
+    spelled = [m.group(0) for m in SPELLED.finditer(fold(reply))]
+    if not stated and not spelled:
         return []
     known: set[tuple[str, str]] = set()
-    numbers: set[str] = set()
     digits = ""
-    for text in evidence:
+    for text in sources:
         known.update((kind, value) for kind, values, _ in readings(text, lenient=True) for value in values)
-        numbers.update(n for n in map(amount, NUMBER.findall(text)) if n)
+        digits += " " + re.sub(r"[\s().+-]", "", text)
+    for text in said:
+        known.update(
+            (kind, value) for kind, values, _ in readings(text, lenient=True) if kind not in ("money", "percent") for value in values
+        )
         digits += " " + re.sub(r"[\s().+-]", "", text)
     missing = []
     for kind, values, written in stated:
-        if kind in ("money", "percent"):
-            ok = values[0] in numbers
-        elif kind == "phone":
+        if kind == "phone":
             ok = values[0] in digits
         else:
             ok = any((kind, value) in known for value in values)
         if not ok and written not in missing:
             missing.append(written)
+    folded = " ".join(fold(" ".join(sources)).split())
+    for phrase in spelled:
+        if " ".join(phrase.split()) not in folded and phrase not in missing:
+            missing.append(phrase)
     return missing
 
 
