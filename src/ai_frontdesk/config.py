@@ -254,7 +254,8 @@ class OutreachConfig:
     rules: tuple[OutreachRule, ...] = ()
     # nothing is sent between these two times of the business's day: it waits for the next pass
     quiet: tuple[time, time] | None = None
-    # a message that is only one of these stops the messages the desk starts, without asking the model
+    # stops the messages the desk starts, without asking the model: a one-word phrase when it is the whole
+    # message, a longer one wherever it is in it
     stop: tuple[str, ...] = ()
     # the approved message that answers it
     stopped: str = "stopped"

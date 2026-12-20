@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person
+from . import guards
 from .config import Config, OutreachConfig, OutreachRule
 from .mcp import McpError
 from .operator import Notice
@@ -269,6 +270,11 @@ def _remembered(row: dict) -> Appointment:
 
 
 def stops(text: str, phrases: tuple[str, ...]) -> bool:
-    """Whether a message is nothing but one of the stop phrases."""
-    said = re.sub(r"[\W_]+", " ", text.casefold()).strip()
-    return any(said == re.sub(r"[\W_]+", " ", p.casefold()).strip() for p in phrases)
+    """Whether a message asks to stop: it is one of the phrases, or it contains one of more than one word.
+    A single word counts only alone, because "stop" is in "please stop the bleeding" too."""
+    said = f" {guards.fold(re.sub(r'[\W_]+', ' ', text)).strip()} "
+    for phrase in phrases:
+        p = guards.fold(re.sub(r"[\W_]+", " ", phrase)).strip()
+        if p and (said.strip() == p or (" " in p and f" {p} " in said)):
+            return True
+    return False

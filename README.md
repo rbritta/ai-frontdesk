@@ -74,7 +74,7 @@ A reminder before a visit, a notice that the team moved or cancelled an appointm
 ```toml
 [outreach]
 quiet = ["20:00", "08:00"]        # nothing is sent between these; it waits
-stop = ["stop", "unsubscribe"]    # a message that is only this ends them, without asking the model
+stop = ["stop", "unsubscribe", "stop sending"]    # one word alone, or a longer phrase anywhere, ends them without asking the model
 
 [[outreach.messages]]
 when = "reminder"                 # booked | moved | cancelled | reminder | after | missed

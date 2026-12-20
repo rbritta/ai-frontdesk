@@ -278,6 +278,23 @@ def test_stop_is_honored_by_code(desk, agenda, wednesday, clock):
     assert not stops("please stop the bleeding", ("stop",)) and stops("Unsubscribe.", ("stop", "unsubscribe"))
 
 
+@pytest.mark.parametrize(
+    "text, stopped",
+    [
+        ("STOP", True),
+        ("Please stop sending me reminders!", True),
+        ("no more messages, thanks", True),
+        ("Pare de mandar mensagens, por favor", True),
+        ("please stop the bleeding", False),
+        ("I want to stop by on Friday", False),
+        ("can you stop sendingthe invoice", False),
+        ("unsubscribe me", False),
+    ],
+)
+def test_a_phrase_of_more_than_one_word_stops_wherever_it_is_and_a_word_only_alone(text, stopped):
+    assert stops(text, ("stop", "unsubscribe", "stop sending", "no more messages", "pare de mandar")) is stopped
+
+
 def test_stop_reaches_the_team_too_when_a_person_has_the_conversation(desk_of, agenda):
     desk = desk_of([call("route", subject="prices")], agenda=agenda)
     desk.receive(Inbound("+1", "how much is an implant?"))

@@ -37,7 +37,7 @@ notice_hours = 24
 # waits for the team, person only tells the team it is due.
 [outreach]
 quiet = ["20:00", "08:00"]
-stop = ["stop", "unsubscribe"]
+stop = ["stop", "unsubscribe", "stop sending", "no more messages", "stop the reminders"]
 
 [[outreach.messages]]
 when = "reminder"
