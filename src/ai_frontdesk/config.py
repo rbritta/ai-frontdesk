@@ -11,7 +11,7 @@ import os
 import re
 import string
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -293,6 +293,8 @@ class TeamConfig:
     commands: dict[str, str] = field(default_factory=dict)
     # the language the agent writes in for the team (a handoff's reason, a note), when not English
     language: str = ""
+    # the registration field whose role is the name: the name the team's lines give a person the channel gave none
+    named: str = ""
 
     def limit(self, what: str) -> float:
         """The limit, in minutes, of a kind of wait: urgent, person or draft."""
@@ -358,9 +360,7 @@ class Config:
     def name_of(self, record: dict) -> str | None:
         """The person's name as their record has it: the field whose role is the name, else one called
         `full_name` or `name`."""
-        named = next((f.name for f in self.registration if f.role == "name"), None)
-        found = record.get(named) if named else record.get("full_name") or record.get("name")
-        return str(found).strip() or None if found else None
+        return name_in(record, next((f.name for f in self.registration if f.role == "name"), ""))
 
     def for_agenda(self, record: dict) -> dict[str, str]:
         """The record's fields the business wants in its agenda with a booking."""
@@ -632,8 +632,15 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         outreach=outreach,
         documents=_documents(data, root) if "documents" in data else None,
         whatsapp=_whatsapp(data, messages) if "whatsapp" in data else None,
-        team=_team(data, messages),
+        team=replace(_team(data, messages), named=next((f.name for f in fields if f.role == "name"), "")),
     )
+
+
+def name_in(record: dict, key: str = "") -> str | None:
+    """The person's name as their record has it: `key`, the field whose role is the name when there is
+    one, else one called `full_name` or `name`."""
+    found = record.get(key) if key else record.get("full_name") or record.get("name")
+    return str(found).strip() or None if found else None
 
 
 def _team(data: dict, messages: dict[str, str]) -> TeamConfig:

@@ -25,7 +25,7 @@ the defaults are in config.TEAM_TEXTS."""
 from __future__ import annotations
 
 from .agent import Frontdesk, Outbound
-from .config import TEAM_TEXTS, TeamConfig
+from .config import TEAM_TEXTS, TeamConfig, name_in
 from .metrics import NEEDED_A_PERSON
 from .operator import Notice, Waiting
 from .store import Contact
@@ -38,7 +38,7 @@ def who(contact: Contact | None, team: TeamConfig = PLAIN) -> str:
     """A person as the team sees them: the desk's number for them, and their name when there is one."""
     if contact is None:
         return team.text("desk")
-    name = contact.name or contact.registration.get("full_name") or contact.registration.get("name")
+    name = contact.name or name_in(contact.registration, team.named)
     return f"#{contact.id} {name}" if name else f"#{contact.id}"
 
 

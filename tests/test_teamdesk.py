@@ -6,13 +6,14 @@ import dataclasses
 
 import pytest
 
-from ai_frontdesk import Attachment, Inbound
+from ai_frontdesk import Attachment, Inbound, parse_config
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.mcp import McpError
 from ai_frontdesk.team import HELP, TeamDesk, announce, card, who
 from ai_frontdesk.testing import call, say
 
 from conftest import lookup, with_mode
+from test_config import parsed
 
 ANSWER = "We're open Monday to Friday, 8:00 to 18:00, and Saturday 9:00 to 13:00."
 SHORT = "Weekdays 8:00 to 18:00, Saturday 9:00 to 13:00."
@@ -38,6 +39,14 @@ def test_a_person_is_named_by_the_desks_number_for_them(desk_of):
     store.save_registration(2, {"full_name": "Bo Li"})
     assert who(store.contact("whatsapp", "12075550101")) == "#2 Bo Li", "the name they registered, when the channel showed none"
     assert who(None) == "the desk"
+
+
+def test_a_person_is_named_by_the_field_whose_role_is_the_name(desk_of, tmp_path):
+    named = parse_config(parsed(registration=[{"name": "nome", "label": "Nome", "role": "name"}]), tmp_path)
+    store = desk_of(config=named).store
+    store.save_registration(store.contact("whatsapp", "12075550100").id, {"nome": "Maria Silva", "full_name": "M. S."})
+    assert who(store.contact("whatsapp", "12075550100"), named.team) == "#1 Maria Silva"
+    assert named.name_of({"nome": "Maria Silva"}) == "Maria Silva"
 
 
 def test_each_notice_says_who_what_and_what_can_be_answered(desk_of, drafting, agenda):
