@@ -534,9 +534,14 @@ class ToolBox:
         return any(_names(text, day, at, turn.today, self._weekdays(), also) for text in sent)
 
     def _weekdays(self) -> tuple[tuple[str, ...], ...]:
-        """Each weekday's names, from Monday: in English, and as the business writes them."""
+        """Each weekday's names, from Monday: in English, as the business writes them, and the first word of
+        a name of two ("segunda" for "segunda-feira"), which is how a chat writes it."""
         own = self.config.outreach.weekdays if self.config.outreach else WEEKDAYS
-        return tuple((guards.fold(a), guards.fold(b)) for a, b in zip(WEEKDAYS, own))
+        names = []
+        for english, theirs in zip(WEEKDAYS, own):
+            folded = (guards.fold(english), guards.fold(theirs))
+            names.append(tuple(dict.fromkeys((*folded, re.split(r"[-\s]+", folded[1])[0]))))
+        return tuple(names)
 
     def _find_times(self) -> Tool:
         def run(turn: Turn, args: dict) -> dict:

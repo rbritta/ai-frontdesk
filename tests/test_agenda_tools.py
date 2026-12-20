@@ -444,6 +444,33 @@ def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, a
 @pytest.mark.parametrize(
     "asked",
     [
+        "Confirma terça às 16h com a Dra. Mara?",  # pt-BR
+        "Posso marcar para terça às 16:00?",  # pt-BR
+        "Confirma amanhã às 16h?",  # pt-BR
+        "Posso marcar terça-feira às 16 horas?",  # pt-BR
+        "Shall I book Tuesday at 4?",
+    ],
+)
+def test_an_ask_in_the_words_of_a_chat_is_an_ask(ada, agenda, config, asked):
+    pt = dataclasses.replace(  # pt-BR
+        config,
+        outreach=dataclasses.replace(
+            config.outreach,
+            weekdays=("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"),  # pt-BR
+        ),
+    )
+    original = ada
+
+    def with_pt(*steps, **options):
+        return original(*steps, config=pt, **options)
+
+    _, result = proposed_then(with_pt, asked, "sim")
+    assert result["status"] == "booked", asked
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
         "Shall I book Tuesday at 16:30?",
         "Shall I book Wednesday at 16:00?",
         "Shall I book it for you?",
