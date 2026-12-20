@@ -36,6 +36,8 @@ MONTHS = (
     ("november", "novembro", "noviembre"),
     ("december", "dezembro", "diciembre"),
 )
+# where a sentence ends: not after a.m. or p.m., which end a time
+SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 # a day said by its place: the day of the turn, and the one after
 TODAY = ("today", "hoje", "hoy")
 TOMORROW = ("tomorrow", "amanha", "manana")
@@ -672,10 +674,14 @@ class ToolBox:
 
 
 def _names(text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None = None) -> bool:
-    """Whether a message asks about this day (YYYY-MM-DD) and this time (HH:MM), however it writes them: the
-    day as a date, by its weekday, by its month and number, or as today or tomorrow. And about these alone:
-    another time, date or weekday in it ("Monday at 16:00 or Tuesday at 16:30?") makes it no ask about one
-    of them, unless it is `also`'s, the appointment a move starts from."""
+    """Whether a sentence of a message names this day (YYYY-MM-DD) and this time (HH:MM), however it writes
+    them: the day as a date, by its weekday, by its month and number, or as today or tomorrow. And names these
+    alone: another time, date or weekday in the same sentence ("Monday at 16:00 or Tuesday at 16:30?") makes
+    it no ask about one of them, unless it is `also`'s, the appointment a move starts from."""
+    return any(_sentence_names(s, day, at, today, weekdays, also) for s in SENTENCE.split(text))
+
+
+def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None) -> bool:
     try:
         when = date.fromisoformat(day)
         other = date.fromisoformat(also[0]) if also else None

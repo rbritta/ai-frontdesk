@@ -433,6 +433,7 @@ def test_a_booking_the_person_was_never_asked_about_is_not_made(ada, agenda):
         "So: Tuesday at 4:00 PM. OK?",
         "March 3rd at 16:00 then?",
         "Confirma terça, 03/03, às 16h00?",
+        "You asked about the address: 12 Quay Street. Tuesday at 4 p.m. with Dr. Quinn, then? On Wednesday we also have 9:00.",
     ],
 )
 def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, asked):
