@@ -55,9 +55,14 @@ class People(Base):
         )
         return [self._contact(r) for r in rows.fetchall()]
 
-    def contacts_since(self, since: str | None = None) -> list[Contact]:
-        """Everyone who first wrote on or after `since`."""
-        rows = self._run("SELECT * FROM contacts WHERE created_at >= ? ORDER BY id", since or "")
+    def first_wrote_since(self, since: str | None = None) -> list[Contact]:
+        """Everyone whose first message came on or after `since`: people who wrote, not people the desk only
+        wrote to (a reminder) or saw in the agenda."""
+        rows = self._run(
+            "SELECT c.* FROM contacts c JOIN (SELECT contact_id, MIN(at) AS first FROM messages WHERE direction = 'in' "
+            "GROUP BY contact_id) m ON m.contact_id = c.id WHERE m.first >= ? ORDER BY c.id",
+            since or "",
+        )
         return [self._contact(r) for r in rows.fetchall()]
 
     def set_disclosed(self, contact_id: int) -> None:

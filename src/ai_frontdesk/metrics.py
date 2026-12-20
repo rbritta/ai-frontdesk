@@ -67,17 +67,19 @@ def appointments(store: Store, since: str | None) -> dict:
 
 
 def new_people(store: Store, config: Config | None, since: str | None) -> dict:
-    """How far the people who first wrote in the period got: registered, booked, attended."""
+    """How far the people who first wrote in the period got: registered, booked (by the agent, or by the team
+    after it), attended. Someone the desk only wrote to, or only saw in the agenda, did not write."""
     required = [f.name for f in config.registration if f.required] if config else []
     seen = store.seen().values()
     has = {(a["channel"], a["address"]) for a in seen}
     came = {(a["channel"], a["address"]) for a in seen if a["status"] == "done"}
     booked = {c["contact_id"] for c in store.changes() if c["action"] == "booked"}
-    people = store.contacts_since(since)
+    people = store.first_wrote_since(since)
     return {
         "wrote": len(people),
         "registered": sum(1 for p in people if p.registration and all(p.registration.get(name) for name in required)),
-        "booked": sum(1 for p in people if p.id in booked or (p.channel, p.address) in has),
+        "booked_by_the_agent": sum(1 for p in people if p.id in booked),
+        "booked_by_the_team": sum(1 for p in people if p.id not in booked and (p.channel, p.address) in has),
         "attended": sum(1 for p in people if (p.channel, p.address) in came),
     }
 
@@ -226,7 +228,8 @@ def render(r: dict) -> str:
         )
     if people and people["wrote"]:
         lines.append(
-            f"New people: {people['wrote']} wrote, {people['registered']} registered, {people['booked']} booked, {people['attended']} attended."
+            f"New people: {people['wrote']} wrote, {people['registered']} registered, {people['booked_by_the_agent']} booked by the agent "
+            f"and {people['booked_by_the_team']} by the team, {people['attended']} attended."
         )
     names = {"urgent": "an urgent call", "person": "a call for a person", "draft": "a draft to read"}
     rows = []

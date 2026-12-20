@@ -205,8 +205,10 @@ def test_appointments_and_new_people_are_counted(desk_of, agenda, clock):
         desk.receive(Inbound("+1", text))
     bo = Person("console", "+2", "Bo Li")
     desk.store.contact(bo.channel, bo.address, bo.name)
+    desk.store.log(2, "in", "can I book a follow-up?")
     desk.store.save_registration(2, {"full_name": "Bo Li"})
     theirs = agenda.book(bo, "Follow-up", "2026-03-03", "09:00", "Dr. Theo Lund")
+    # someone the desk only saw in the agenda, or wrote to first, did not write
     desk.store.contact("console", "+3")
     desk.tick()
     clock.advance(hours=34)  # Tuesday, 19:00
@@ -221,13 +223,32 @@ def test_appointments_and_new_people_are_counted(desk_of, agenda, clock):
         "missed": 1,
         "missed_share": 0.5,
     }
-    assert r["new_people"] == {"wrote": 3, "registered": 1, "booked": 2, "attended": 1}, "Bo was booked by the team, and has half a record"
+    assert r["new_people"] == {"wrote": 2, "registered": 1, "booked_by_the_agent": 1, "booked_by_the_team": 1, "attended": 1}, (
+        "Bo was booked by the team, and has half a record"
+    )
     text = render(r)
     assert "In the agenda the agent booked 1, moved 0, cancelled 0 and confirmed 0." in text
     assert "Appointments the desk saw end: 1 attended, 1 missed (50% missed)." in text
-    assert "New people: 3 wrote, 1 registered, 2 booked, 1 attended." in text
+    assert "New people: 2 wrote, 1 registered, 1 booked by the agent and 1 by the team, 1 attended." in text
 
     assert report(desk.store)["new_people"]["registered"] == 2, "without the configuration, anyone with something on record"
     later = report(desk.store, "2027-01-01", desk.config)
-    assert later["new_people"] == {"wrote": 0, "registered": 0, "booked": 0, "attended": 0}
+    assert later["new_people"] == {"wrote": 0, "registered": 0, "booked_by_the_agent": 0, "booked_by_the_team": 0, "attended": 0}
     assert later["appointments"]["missed_share"] is None and not any(later["appointments"]["by_the_agent"].values())
+
+
+def test_since_is_a_date_where_the_business_is(tmp_path, clock, capsys):
+    folder = shutil.copytree(CLINIC, tmp_path / "clinic", ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    config = load_config(folder)
+    clock.advance(hours=12)  # Monday, 21:00 in New York: already Tuesday in UTC
+    with Store(config.store, clock) as store:
+        Frontdesk(config, ScriptedModel(lookup(), [say(ANSWER)]), store=store, knowledge=Shelf(HOURS), clock=clock).receive(
+            Inbound("+1", "hours?")
+        )
+    assert main(["report", "--config", str(folder), "--json", "--since", "2026-03-03"]) == 0
+    assert json.loads(capsys.readouterr().out)["subjects"] == {}, "Monday evening is Monday"
+    assert main(["report", "--config", str(folder), "--json", "--since", "2026-03-02"]) == 0
+    assert json.loads(capsys.readouterr().out)["subjects"]["information"]["outcomes"] == {"answered": 1}
+    for wrong in ("yesterday", "2026-3-2x", "03/02/2026"):
+        assert main(["report", "--config", str(folder), "--since", wrong]) == 2
+        assert "--since is a date, YYYY-MM-DD" in capsys.readouterr().err

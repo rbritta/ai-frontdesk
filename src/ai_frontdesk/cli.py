@@ -62,10 +62,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "check":
         return show(config, offline=args.offline)
-    if args.command == "corrections":
-        return corrections(config, args.since)
-    if args.command == "report":
-        return numbers(config, args.since, args.json)
+    if args.command in ("corrections", "report"):
+        try:
+            since = start_of(args.since, config.business.zone)
+        except ValueError:
+            print(f"ai-frontdesk: --since is a date, YYYY-MM-DD, and {args.since!r} is not one", file=sys.stderr)
+            return 2
+        return corrections(config, since) if args.command == "corrections" else numbers(config, since, args.json)
     if args.command == "serve":
         return serve(config, args.host, args.port)
     if args.command in ("export", "forget"):
@@ -130,7 +133,9 @@ def agenda_check(config) -> tuple[list[str], bool]:
 
     settings, lines = config.agenda, []
     if settings.url and settings.token_env and not os.environ.get(settings.token_env, "").strip():
-        lines.append(f"warning: [agenda] sends the token in {settings.token_env}, which is not set: a server that wants one will refuse the desk")
+        lines.append(
+            f"warning: [agenda] sends the token in {settings.token_env}, which is not set: a server that wants one will refuse the desk"
+        )
     try:
         agenda = open_agenda(settings, config.root)
     except (McpError, AgendaError, OSError) as e:
@@ -168,6 +173,15 @@ def rules(config) -> list[str]:
     if agenda and agenda.notice_hours:
         lines.append(f"the team moves or cancels an appointment less than {agenda.notice_hours:g} hours away")
     return lines
+
+
+def start_of(day: str | None, zone) -> str | None:
+    """A date as the store's time of its first moment where the business is: what --since cuts at."""
+    from datetime import date, datetime, time
+
+    from .store import stamp
+
+    return stamp(datetime.combine(date.fromisoformat(day), time(), tzinfo=zone)) if day else None
 
 
 def corrections(config, since: str | None) -> int:
