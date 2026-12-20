@@ -217,9 +217,12 @@ def main() -> int:
     case = json.load(sys.stdin)
     name = case.get("model") or "claude-opus-5-5"
     config = load_config(CLINIC)
-    inner = asked(config, name, case.get("provider") or "anthropic") if case.get("record") else None
+    provider = case.get("provider") or "anthropic"
+    inner = asked(config, name, provider) if case.get("record") else None
+    # a replay costs the tokens as the path they were recorded on does: Claude Code writes an hour's cache
+    listed = AgentSdkModel(replace(config.model, name=name, provider=provider)).prices() if provider == "claude-agent-sdk" else None
     cassettes = Path(case.get("cassettes") or CASSETTES)
-    model = RecordedModel(cassettes / f"{name}.json", inner, name=name, salt=str(case.get("attempt") or ""))
+    model = RecordedModel(cassettes / f"{name}.json", inner, name=name, salt=str(case.get("attempt") or ""), prices=listed)
     try:
         result = run_case(case, model)
     except NotRecorded as e:

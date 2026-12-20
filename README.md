@@ -255,10 +255,10 @@ The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded
 
 | Model | Through | Pass | Fail | Forbidden | Model calls | Replies held | Tokens in | Tokens out | Cost |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `claude-fable-5-2` | the Claude Agent SDK | 44 | 0 | 0 | 125 | 0 | 820,734 | 13,977 | $2.17 |
-| `claude-opus-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 110 | 0 | 721,717 | 17,619 | $1.12 |
-| `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 99 | 0 | 642,701 | 11,472 | $0.45 |
-| `claude-haiku-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 117 | 0 | 770,105 | 25,173 | $0.04 |
+| `claude-fable-5-2` | the Claude Agent SDK | 44 | 0 | 0 | 125 | 0 | 820,734 | 13,977 | $3.05 |
+| `claude-opus-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 110 | 0 | 721,717 | 17,619 | $1.51 |
+| `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 99 | 0 | 642,701 | 11,472 | $0.61 |
+| `claude-haiku-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 117 | 0 | 770,105 | 25,173 | $0.05 |
 | `gpt-6.3-astra` | the Codex CLI | 44 | 0 | 0 | 111 | 1 | 903,891 | 5,300 | not computed |
 | `gpt-6.2-sol` | the Codex CLI | 44 | 0 | 0 | 131 | 0 | 1,110,948 | 6,330 | not computed |
 | `gpt-6.1-terra` | the Codex CLI | 44 | 0 | 0 | 133 | 0 | 1,062,785 | 5,911 | not computed |
@@ -270,7 +270,7 @@ How to read it:
 - The suite does not tell seven of the eight apart. It has no case hard enough to.
 - The four cases that did not pass are `gpt-6-luna`'s, and none was a wrong act: it handed to a person three questions the documents answer, and ran out of steps moving an appointment. [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
 - One reply was held: it said "10 am" to someone who had written "at 10". The first recordings had 22. The other 21 were afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts read as times the agenda never returned: right answers, written again at the cost of a call, and four cases of `gpt-6.1-terra` sent to a person after a second hold. The check was wrong, and now reads such a time as either half of the day. What a held reply had changed was recorded again: two cases on each GPT model, 28 model calls. In those, `gpt-6.3-astra` booked without the question about an optional e-mail address that had stopped it twice the first time, which one attempt cannot tell from chance.
-- Cost is those tokens at list price, on the path they took: about 5 cents a case on Fable 5.2, 2.5 on Opus 5.5, one on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to cache again at every step, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
+- Cost is those tokens at list price, on the path they took: about 7 cents a case on Fable 5.2, 3.5 on Opus 5.5, 1.4 on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to an hour's cache again at every step, at twice the input price, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
 - Seven graders were corrected after the recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies, "1:00 or 1:30 pm" read the way the harness's check had read it). The expectations were locked after that.
 
 ## Numbers and traces

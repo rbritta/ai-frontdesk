@@ -84,18 +84,30 @@ class RecordedModel:
 
     `salt` tells apart attempts at the same request, to record how often a model gets a case right."""
 
-    def __init__(self, cassette: str | os.PathLike, model: Model | None = None, *, name: str | None = None, salt: str = ""):
+    def __init__(
+        self,
+        cassette: str | os.PathLike,
+        model: Model | None = None,
+        *,
+        name: str | None = None,
+        salt: str = "",
+        prices: Prices | None = None,
+    ):
         if model is None and not name:
             raise ValueError("a replay needs the name of the model that was recorded")
         self.path = Path(cassette)
         self.inner = model
+        # what the recorded model's tokens cost on the path the recording took: a replay has no model to ask
+        self.listed = prices
         self.name = model.name if model is not None else name
         self.salt = salt
         self.replies = self._read()
         self.recorded = 0
 
     def prices(self, model: str | None = None) -> Prices | None:
-        return self.inner.prices(model) if self.inner is not None else PRICES.get(model or self.name)
+        if self.inner is not None:
+            return self.inner.prices(model)
+        return self.listed if self.listed is not None and model in (None, self.name) else PRICES.get(model or self.name)
 
     def key(self, system: str, tools: list[dict], messages: list[dict]) -> str:
         asked = {"model": self.name, "salt": self.salt, "system": system, "tools": tools, "messages": messages}

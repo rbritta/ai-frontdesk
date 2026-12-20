@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -100,6 +101,15 @@ def test_prices_are_the_recorded_models(tmp_path):
     assert RecordedModel(tmp_path / "m.json", name="claude-haiku-5-5").prices() == PRICES["claude-haiku-5-5"]
     assert RecordedModel(tmp_path / "m.json", name="claude-opus-5-5").prices("claude-opus-4-8") == PRICES["claude-opus-4-8"]
     assert RecordedModel(tmp_path / "m.json", ScriptedModel(prices=PRICES["claude-opus-5"])).prices() == PRICES["claude-opus-5"]
+
+
+def test_a_replay_can_be_told_what_the_recorded_path_charges(tmp_path):
+    hour = replace(PRICES["claude-opus-5-5"], cache_write=8.0)
+    replay = RecordedModel(tmp_path / "m.json", name="claude-opus-5-5", prices=hour)
+    assert replay.prices() == replay.prices("claude-opus-5-5") == hour
+    assert replay.prices("claude-opus-4-8") == PRICES["claude-opus-4-8"], "another model keeps its own"
+    asked = RecordedModel(tmp_path / "m.json", ScriptedModel(prices=PRICES["claude-opus-5"]), prices=hour)
+    assert asked.prices() == PRICES["claude-opus-5"], "a model that is asked answers for itself"
 
 
 # --- the eval bridge
