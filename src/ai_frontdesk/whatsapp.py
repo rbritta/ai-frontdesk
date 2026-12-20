@@ -234,7 +234,7 @@ def read(payload, phone_number_id: str) -> tuple[list[Received], list[Failed]]:
             value = _d(_d(change).get("value"))
             if _d(change).get("field") != "messages" or _d(value.get("metadata")).get("phone_number_id") != phone_number_id:
                 continue  # another number of the same app, or something that is not a message
-            names = {_d(c).get("wa_id"): _d(_d(c).get("profile")).get("name") for c in _l(value.get("contacts"))}
+            names = {digits(str(_d(c).get("wa_id", ""))): _d(_d(c).get("profile")).get("name") for c in _l(value.get("contacts"))}
             for m in _l(value.get("messages")):
                 message = _received(_d(m), names)
                 if message:

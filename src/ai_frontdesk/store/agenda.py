@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+from ..addresses import canonical
 from .base import Base, parse_stamp
 
 
@@ -71,6 +72,7 @@ class Agenda(Base):
     def see(self, channel: str, address: str, name: str | None, appointment) -> None:
         """Remember an appointment as it is now: a later difference is something that happened to it."""
         a = appointment
+        address = canonical(channel, address)
         self._run(
             "INSERT INTO agenda_seen (appointment, channel, address, name, service, date, time, professional, minutes, status, seen_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (appointment) DO UPDATE SET channel = excluded.channel, "

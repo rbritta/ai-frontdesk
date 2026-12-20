@@ -6,12 +6,14 @@ import json
 import sqlite3
 from datetime import datetime
 
+from ..addresses import canonical
 from .base import Base, Contact, Conversation, parse_stamp, written
 
 
 class People(Base):
     def contact(self, channel: str, address: str, name: str | None = None) -> Contact:
         """The person behind an address, created the first time they write."""
+        address = canonical(channel, address)
         with self._lock:
             # looked up first: an insert that meets the address would still use up a number
             if self._one("SELECT id FROM contacts WHERE channel = ? AND address = ?", channel, address) is None:

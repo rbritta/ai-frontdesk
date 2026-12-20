@@ -16,6 +16,8 @@ from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .addresses import digits
+
 CONFIG_NAME = "frontdesk.toml"
 # autonomous: the agent answers. draft: the agent writes, the team sends. person: the agent only calls someone.
 MODES = ("autonomous", "draft", "person")
@@ -692,11 +694,6 @@ def _team(data: dict, messages: dict[str, str]) -> TeamConfig:
         commands=dict(names),
         language=str(t.get("language", "")).strip(),
     )
-
-
-def digits(number: str) -> str:
-    """A phone number as WhatsApp writes it: the digits, with the country code and no plus sign."""
-    return "".join(c for c in number if c.isdigit())
 
 
 def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
