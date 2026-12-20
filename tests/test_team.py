@@ -341,24 +341,35 @@ def test_the_console_shows_the_queue_and_clears_notes(desk_of, config):
     )
     console = Console(desk, "+1", name="Ada", out=lines.append)
     console.handle("/queue")
-    assert lines == ["team: nothing is waiting"]
+    assert lines == ["team: Nothing is waiting."]
     console.handle("I'm bringing my son along")
     desk.receive(Inbound("+2", "how much is an implant?"))
+    desk.operator.take()
     del lines[:]
     console.handle("/team")
-    assert lines == ["team: note for +1: the agent left a note: Will bring her son."]
+    assert lines == [
+        "team: #1 Ada, waiting since 2026-03-02 09:00",
+        "",
+        "      #1 Ada, note: the agent left a note: Will bring her son.",
+        "      > /clear #1",
+    ]
     del lines[:]
     console.handle("/queue")
     assert lines == [
-        "team: +1 (Ada), waiting since 2026-03-02 09:00:",
-        "  note for +1: the agent left a note: Will bring her son.",
-        "team: +2, waiting since 2026-03-02 09:00:",
-        "  a person is needed [prices]: subject: prices",
+        "team: #1 Ada, waiting since 2026-03-02 09:00",
+        "",
+        "      #1 Ada, note: the agent left a note: Will bring her son.",
+        "      > /clear #1",
+        "team: #2, waiting since 2026-03-02 09:00",
+        "",
+        "      #2 needs a person [prices]: subject: prices",
+        "      They wrote: how much is an implant?",
+        "      > /say #2 text | /back #2",
     ]
     del lines[:]
     console.handle("/clear")
     console.handle("/team")
-    assert lines == ["team: 1 cleared", "team: nothing is waiting"]
+    assert lines == ["team: 1 cleared.", "team: Nothing is waiting."]
 
 
 def test_the_teams_methods_take_the_person_as_a_notice_names_them_and_create_no_one(desk_of):

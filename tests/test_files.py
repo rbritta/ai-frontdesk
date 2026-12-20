@@ -218,9 +218,10 @@ def test_the_console_sends_and_lists_files(desk_of, filing, tmp_path):
     console.handle(f"/file {path} my referral")
     assert lines[0] == "desk (fixed message): " + desk.config.message("disclosure")
     assert lines[1] == "desk: Received, thank you."
-    assert lines[2].startswith('team: a file arrived for +1: "scan.pdf" (application/pdf, 1 KB): file 1, kept at ')
+    assert lines[2].startswith('team: #1 sent a file: "scan.pdf" (application/pdf, 1 KB): file 1, kept at ')
+    assert lines[3] == "      > /clear #1"
     console.handle("/team")
-    assert lines[3].startswith('team: file 1 [not filed] "scan.pdf" at ')
+    assert lines[6] == "      " + lines[2].removeprefix("team: ")
     console.handle(f"/file {tmp_path / 'missing.pdf'}")
     assert lines[-1].startswith("team: ") and "missing.pdf" in lines[-1]
     assert desk.model.requests[0]["messages"][0]["content"][0]["text"] == "my referral"

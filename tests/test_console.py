@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import shutil
 
 import pytest
@@ -40,7 +41,7 @@ def test_a_line_is_the_person_and_the_reply_is_shown(typed):
     type_ = typed(lookup(), [say(ANSWER)])
     shown = type_("", "what time do you open?")
     assert shown == [f"desk (fixed message): {type_.console.desk.config.message('disclosure')}", f"desk: {ANSWER}"]
-    assert type_("/team") == ["team: nothing is waiting"]
+    assert type_("/team") == ["team: Nothing is waiting."]
 
 
 def test_the_teams_side_of_a_handoff(typed):
@@ -48,16 +49,23 @@ def test_the_teams_side_of_a_handoff(typed):
     desk = type_.console.desk
     shown = type_("how much is an implant?")
     assert shown[1] == f"desk (fixed message): {desk.config.message('prices')}"
-    assert shown[2] == "team: a person is needed [prices]: subject: prices"
-    assert type_("hello?") == ["team: the person wrote while a person has the conversation: hello?"]
-    assert type_("/team") == ["team: a person has the conversation (subject: prices); /back returns it to the agent"]
-    assert type_("/say Hi, Nell here.") == ["desk (a person): Hi, Nell here."]
-    assert type_("/back", "/back") == ["team: the agent has the conversation again", "team: no one had taken it"]
+    assert shown[2:] == [
+        "team: #1 Ada needs a person [prices]: subject: prices",
+        "      They wrote: how much is an implant?",
+        "      > /say #1 text | /back #1",
+    ], "as the team reads it on a chat, with the commands as they are typed here"
+    assert type_("hello?") == ["team: #1 Ada wrote: hello?", "      > /say #1 text | /back #1"]
+    assert type_("/team")[0] == "team: #1 Ada, waiting since 2026-03-02 09:00"
+    assert type_("/say Hi, Nell here.") == ["desk (a person): Hi, Nell here."], "the person typing, when no one is named"
+    assert type_("/back", "/back #1") == [
+        "team: The agent has #1 Ada's conversation again.",
+        "team: No one had taken #1 Ada's conversation.",
+    ]
     assert type_("and the hours?") == [f"desk: {ANSWER}"]
 
 
 def test_an_urgent_handoff_says_so(typed):
-    assert 'team: URGENT, a person is needed [emergency]: the person wrote "bleeding"' in typed()("my gum is bleeding")
+    assert 'team: URGENT. #1 Ada needs a person [emergency]: the person wrote "bleeding"' in typed()("my gum is bleeding")
 
 
 def test_the_teams_side_of_a_draft(typed, config):
@@ -72,28 +80,44 @@ def test_the_teams_side_of_a_draft(typed, config):
         config=with_mode(config, "information", "draft"),
     )
     shown = type_("hours?")
-    assert shown[-1] == f"team: draft 1 [information] waits for /send 1 or /drop 1 reason: {ANSWER}"
-    assert type_("/team") == [f"team: draft 1 [information]: {ANSWER}"]
-    assert type_("/send 1") == [f"desk: {ANSWER}"]
+    assert shown[-3:] == ["team: #1 Ada, draft 1 [information]:", f"      {ANSWER}", "      > /send 1 | /send 1 new text | /drop 1 reason"]
+    assert type_("/team")[-3:] == [
+        "      #1 Ada, draft 1 [information]:",
+        f"      {ANSWER}",
+        "      > /send 1 | /send 1 new text | /drop 1 reason",
+    ]
+    assert type_("/send 1") == ["team: Sent to #1 Ada.", f"desk: {ANSWER}"]
     type_("hours again?")
-    assert type_("/send 2 We open at 8:00 sharp.") == ["desk (a person): We open at 8:00 sharp."]
+    assert type_("/send 2 We open at 8:00 sharp.") == ["team: Sent to #1 Ada.", "desk (a person): We open at 8:00 sharp."]
     type_("and again?")
-    assert type_("/drop 3") == ["team: say why: the agent is told the reason and writes the reply again"]
+    assert type_("/drop 3") == ["team: Not done: say why: the agent is told the reason and writes the reply again"]
     assert type_("/drop 3 Shorter, please.") == [
-        "team: draft 3 dropped; /keep 3 makes that reason guidance for its subject",
-        "team: draft 4 [information] waits for /send 4 or /drop 4 reason: Weekdays 8:00 to 18:00, Saturday 9:00 to 13:00.",
+        "team: Draft 3 dropped. `keep 3` makes that reason guidance for its subject.",
+        "team: #1 Ada, draft 4 [information]:",
+        "      Weekdays 8:00 to 18:00, Saturday 9:00 to 13:00.",
+        "      > /send 4 | /send 4 new text | /drop 4 reason",
     ]
-    assert type_("/send 3") == ["team: draft 3 was already discarded"]
-    assert type_("/keep 3", "/guide") == ["team: guidance 1 for `information` (2026-03-02): Shorter, please."] * 2
-    assert type_("/guide other Always greet by name.") == ["team: guidance 2 for `other` (2026-03-02): Always greet by name."]
+    assert type_("/send 3") == ["team: Not done: draft 3 was already discarded"]
+    assert type_("/keep 3", "/guide") == ["team: Guidance 1 for `information` (2026-03-02): Shorter, please."] * 2
+    assert type_("/guide other Always greet by name.") == ["team: Guidance 2 for `other` (2026-03-02): Always greet by name."]
     assert type_("/forget 1", "/forget 1", "/forget 2", "/guide") == [
-        "team: guidance 1 withdrawn",
-        "team: no guidance 1 in force",
-        "team: guidance 2 withdrawn",
-        "team: no guidance in force",
+        "team: Guidance 1 withdrawn.",
+        "team: No guidance 1 in force.",
+        "team: Guidance 2 withdrawn.",
+        "team: No guidance in force.",
     ]
-    assert type_("/send 9") == ["team: no draft 9"]
-    assert type_("/send x") == ["team: invalid literal for int() with base 10: 'x'"]
+    assert type_("/send 9") == ["team: Not done: no draft 9"]
+    assert type_("/send x") == ["team: Not done: a draft goes by its number, and 'x' is not one"]
+
+
+def test_the_console_reads_the_teams_lines_as_the_teams_chat_does(typed, config):
+    """One reader for the team's lines, with the business's words for them."""
+    own = dataclasses.replace(
+        config, team=dataclasses.replace(config.team, messages={"nothing_waiting": "All clear."}, commands={"line": "queue"})
+    )
+    type_ = typed(config=own)
+    assert type_("/line", "/queue") == ["team: All clear."] * 2
+    assert type_("/forget x") == ["team: Not done: a piece of guidance goes by its number, and 'x' is not one"]
 
 
 def test_anything_else_with_a_slash_shows_the_commands(typed):
@@ -108,7 +132,7 @@ def test_leaving(typed, desk_of):
     fed = iter(["/team", "/quit", "never read"])
     out: list[str] = []
     Console(desk_of(), out=out.append).run(read=lambda prompt: next(fed))
-    assert out[0].startswith("Type as the person") and out[1] == "team: nothing is waiting" and next(fed) == "never read"
+    assert out[0].startswith("Type as the person") and out[1] == "team: Nothing is waiting." and next(fed) == "never read"
 
     def closed(prompt):
         raise EOFError
@@ -261,37 +285,40 @@ def test_the_desk_starts_its_messages_on_tick(desk_of, agenda, clock):
     desk = desk_of([call("route", subject="prices")], agenda=agenda)
     lines: list[str] = []
     console = Console(desk, "+1", out=lines.append)
-    console.handle("/tick")
-    assert lines == ["team: nothing to send now"]
+
+    def typed(line: str) -> list[str]:
+        del lines[:]
+        console.handle(line)
+        return list(lines)
+
+    assert typed("/tick") == ["team: nothing to send now"]
     clock.advance(hours=25, minutes=30)
     agenda.cancel(Person("console", "+1"), mine.id)
-    console.handle("/tick")
-    assert lines[1].startswith("desk (fixed message) to +9: Hi Bo! This is Harbor Dental. You have a Check-up and cleaning")
+    shown = typed("/tick")
+    assert shown[0].startswith("desk (fixed message) to +9: Hi Bo! This is Harbor Dental. You have a Check-up and cleaning")
     assert (
-        lines[2].startswith("team: draft 1 [cancelled: appointment A002, Follow-up with Dr. Theo Lund")
-        and "waits for /send 1 or /drop 1 reason" in lines[2]
+        shown[1]
+        == "team: #1 Ada Byron, draft 1 [cancelled: appointment A002, Follow-up with Dr. Theo Lund on Wednesday, 2026-03-04, at 11:00]:"
     )
-    console.handle("/team")
-    assert lines[3].startswith("team: draft 1 [a message the desk starts]: Hi Ada, this is Harbor Dental. We're sorry")
-    console.handle("/send 1")
-    assert lines[4].startswith("desk (fixed message): Hi Ada, this is Harbor Dental.")
+    assert (
+        shown[2].startswith("      Hi Ada, this is Harbor Dental. We're sorry")
+        and shown[3] == "      > /send 1 | /send 1 new text | /drop 1 reason"
+    )
+    assert typed("/team")[2:] == ["      " + shown[1].removeprefix("team: "), shown[2], shown[3]]
+    assert typed("/send 1")[1].startswith("desk (fixed message): Hi Ada, this is Harbor Dental.")
 
     agenda.book(Person("console", "+1"), "Follow-up", "2026-03-06", "09:00", "Dr. Theo Lund")
-    console.handle("how much is an implant?")
-    assert lines[-1] == (
-        "team: a person is needed [prices]: subject: prices\n      next appointment: Follow-up with Dr. Theo Lund on Friday, 2026-03-06, at 09:00 (booked)"
-    )
+    assert typed("how much is an implant?")[-2:] == [
+        "      next appointment: Follow-up with Dr. Theo Lund on Friday, 2026-03-06, at 09:00 (booked)",
+        "      > /say #1 text | /back #1",
+    ]
     clock.advance(hours=21)
-    console.handle("/tick")
-    assert lines[-2].startswith("team: note for +9: reminded and still not confirmed (reminder: appointment A001")
-    assert lines[-1].startswith("team: late for +1: ") and lines[-1].endswith(" minutes waiting for a person; the limit is 60")
-
-
-def test_a_note_about_the_desk_itself():
-    from ai_frontdesk.console import describe
-    from ai_frontdesk.operator import Notice
-
-    assert describe(Notice("alert", None, reason="the agenda could not be read")) == "team: note: the agenda could not be read"
+    shown = typed("/tick")
+    assert (
+        shown[0].startswith("team: #2 Bo Li, note: reminded and still not confirmed (reminder: appointment A001")
+        and shown[1] == "      > /clear #2"
+    )
+    assert shown[2].startswith("team: LATE. #1 Ada Byron: ") and shown[2].endswith(" minutes waiting for a person; the limit is 60")
 
 
 def test_who_the_person_is_in_the_console(typed):
@@ -299,8 +326,9 @@ def test_who_the_person_is_in_the_console(typed):
     type_("hours?")
     shown = type_("/who")
     assert shown[0].startswith("team: #1") and shown[0].endswith("(console +1)")
-    assert shown[1] == "team: wrote first on 2026-03-02, last on 2026-03-02; 1 conversation, the last about information (answered)"
-    assert shown[-1] == "team: a person was needed in 0 of 1 turn"
+    assert shown[1] == "      wrote first on 2026-03-02, last on 2026-03-02; 1 conversation, the last about information (answered)"
+    assert shown[-1] == "      a person was needed in 0 of 1 turn"
+    assert type_("/who #1") == shown and type_("/who Ada") == ["team: #1 Ada"]
 
 
 # --- check opens the agenda
