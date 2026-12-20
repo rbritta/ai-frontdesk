@@ -131,6 +131,10 @@ class Frontdesk:
         self.model = model
         self.clock = clock
         self._own_store = store is None
+        # what `open` started for this desk, closed with it
+        self._owned: list = []
+        if config.agenda and agenda is None:
+            log.warning("the configuration has an [agenda] and none was given: this desk answers without it (Frontdesk.open opens it)")
         self.store = store or Store(config.store, clock)
         self.operator = operator or Recorder()
         # spans go to the tracer provider the application registered, or to the one given; with neither, nowhere
@@ -143,9 +147,37 @@ class Frontdesk:
         self._locks: dict[tuple[str, str], list] = {}
         self._locks_lock = threading.Lock()
 
+    @classmethod
+    def open(cls, config: Config, model: Model | None = None, **options) -> "Frontdesk":
+        """A front desk with everything its configuration names: the documents' search, the agenda (its
+        server started, when it is a command) and the model, unless one is given. Closing the desk closes
+        them. A deployment's agenda that does not open raises (McpError, AgendaError), and nothing stays open."""
+        from .knowledge import RecallKnowledge
+        from .model import open_model
+
+        owned: list = []
+        try:
+            if "knowledge" not in options and config.knowledge:
+                options["knowledge"] = RecallKnowledge(config.knowledge)
+                owned.append(options["knowledge"])
+            if "agenda" not in options and config.agenda:
+                from .agenda import open_agenda
+
+                options["agenda"] = open_agenda(config.agenda, config.root)
+                owned.append(options["agenda"])
+            desk = cls(config, model or open_model(config.model), **options)
+        except BaseException:
+            for thing in reversed(owned):
+                thing.close()
+            raise
+        desk._owned = owned
+        return desk
+
     def close(self) -> None:
         if self._own_store:
             self.store.close()
+        while self._owned:
+            self._owned.pop().close()
 
     def __enter__(self) -> "Frontdesk":
         return self

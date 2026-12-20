@@ -213,13 +213,15 @@ After a long silence, past a size, or when the configuration changes, the next m
 ## In code
 
 ```python
-from ai_frontdesk import AnthropicModel, Frontdesk, Inbound, RecallKnowledge, load_config
+from ai_frontdesk import Frontdesk, Inbound, load_config
 
 config = load_config("examples/clinic")
-with Frontdesk(config, AnthropicModel(config.model), knowledge=RecallKnowledge(config.knowledge)) as desk:
+with Frontdesk.open(config) as desk:  # the documents, the agenda and the model the configuration names
     for message in desk.receive(Inbound(address="+12075550100", text="What time do you open?", channel="whatsapp")):
         send(message.address, message.text)  # your channel
 ```
+
+`Frontdesk.open(config, model)` takes another model (a `ScriptedModel`, for a test), and any part can be given instead of opened (`knowledge=`, `agenda=`, `store=`). Built with `Frontdesk(...)` directly, a desk has only what it is given: one whose configuration has an `[agenda]` and is given none says so in the log, and answers without it.
 
 `desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), a wait past the team's limit, and alerts nobody is waiting on. `queue`, `approve`, `discard`, `keep`, `guide`, `clear`, `say` and `release` are the team's side, and `tick` is the pass for the messages the desk starts and for the waits past their limit. `ai_frontdesk.whatsapp.WhatsApp` is a channel and an operator built on these, and `ai_frontdesk.team.TeamDesk` reads the team's lines for any channel that is a chat.
 

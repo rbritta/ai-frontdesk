@@ -360,3 +360,21 @@ def test_check_says_why_the_agenda_did_not_open_and_which_token_is_missing(copy,
         "warning: [agenda] sends the token in AGENDA_TOKEN, which is not set: a server that wants one will refuse the desk",
         "error: the agenda did not open: the server answered 401 Unauthorized",
     ]
+
+
+def test_open_starts_what_the_configuration_names_and_close_stops_it(copy, caplog):
+    import logging
+
+    from ai_frontdesk import Inbound, load_config
+
+    config = load_config(copy)
+    closed = []
+    with Frontdesk.open(config, ScriptedModel(lookup(), [say("We open at 8:00.")])) as desk:
+        assert desk.toolbox.agenda is not None and "find_times" in [t["name"] for t in desk.tools]
+        for part in desk._owned:
+            part.close = lambda close=part.close, name=type(part).__name__: closed.append(name) or close()
+        desk.receive(Inbound("+1", "hours?"))
+    assert closed == ["McpAgenda", "RecallKnowledge"] and desk._owned == []
+    with caplog.at_level(logging.WARNING, logger="ai_frontdesk.agent"):
+        Frontdesk(config, ScriptedModel(), store=Store(":memory:")).close()
+    assert "has an [agenda] and none was given" in caplog.text

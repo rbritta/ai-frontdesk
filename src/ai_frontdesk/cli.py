@@ -318,26 +318,16 @@ def _interrupt(signum, frame) -> None:
 
 def with_desk(config, use) -> int:
     """Open the deployment (its knowledge, its agenda, the model), hand its front desk to `use`, and close it."""
-    from .agenda import AgendaError, open_agenda
+    from .agenda import AgendaError
     from .agent import Frontdesk
     from .mcp import McpError
-    from .knowledge import RecallKnowledge
-    from .model import open_model
 
-    knowledge = RecallKnowledge(config.knowledge) if config.knowledge else None
-    agenda = None
     try:
-        agenda = open_agenda(config.agenda, config.root) if config.agenda else None
-        with Frontdesk(config, open_model(config.model), knowledge=knowledge, agenda=agenda) as desk:
+        with Frontdesk.open(config) as desk:
             use(desk)
     except (McpError, AgendaError) as e:
         print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)
         return 1
-    finally:
-        if knowledge:
-            knowledge.close()
-        if agenda:
-            agenda.close()
     return 0
 
 

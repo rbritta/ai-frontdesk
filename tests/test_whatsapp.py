@@ -529,7 +529,7 @@ def test_what_does_not_reach_the_team_is_logged_and_still_waits(channel_of, grap
     with caplog.at_level(logging.WARNING, logger="ai_frontdesk.whatsapp"):
         post(channel, delivery(wrote("What time do you open?")))
         post(channel, delivery(statuses=(not_delivered("wamid.anything", TEAM),)))
-    assert [r.getMessage() for r in caplog.records] == [
+    assert [r.getMessage() for r in caplog.records if r.name == "ai_frontdesk.whatsapp"] == [
         f"a message to the team's number ending in 9999 did not go out: {LATE}",
         f"a message to the team's number ending in 9999 was not delivered: {LATE}",
     ]
