@@ -365,6 +365,18 @@ def test_a_configuration_names_who_serves_the_model(tmp_path):
     assert (own.command, own.home) == ("/opt/codex/bin/codex", tmp_path / "state" / "codex")
 
 
+def test_how_long_the_model_and_a_turn_may_take(tmp_path):
+    plain = parse_config(parsed(), tmp_path)
+    assert (plain.model.timeout, plain.model.retries, plain.limits.turn_seconds) == (60.0, 1, 180.0)
+    # a program that runs the model in a process of its own starts slower
+    assert parse_config(parsed(model__provider="codex", model__name="gpt-6.2-sol"), tmp_path).model.timeout == 300.0
+    own = parse_config(parsed(model__timeout=20, model__retries=0, limits__turn_seconds=45), tmp_path)
+    assert (own.model.timeout, own.model.retries, own.limits.turn_seconds) == (20.0, 0, 45.0)
+    refuses("`timeout` must be a number, 1 or more", model__timeout=0)
+    refuses("`retries` must be a number, 0 or more", model__retries=-1)
+    refuses("`turn_seconds` must be a number, 10 or more", limits__turn_seconds=5)
+
+
 def test_what_the_model_table_refuses_about_providers():
     refuses("`provider` must be one of anthropic, claude-agent-sdk, codex", model__provider="openai")
     refuses('`home` is for `provider = "codex"`', model__home="x")

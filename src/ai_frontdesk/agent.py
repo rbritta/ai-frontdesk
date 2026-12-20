@@ -17,11 +17,13 @@ the team edited a draft, a person handled a stretch) is appended as a message fr
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Callable
+from typing import Callable, Iterator
 
 from opentelemetry import trace
 
@@ -33,11 +35,13 @@ from .config import Config, Subject
 from .files import Attachment
 from .knowledge import Knowledge
 from .mcp import McpError
-from .model import Model, ModelError
+from .model import Model, ModelError, Unanswered
 from .operator import Notice, Operator, Recorder, Waiting
 from .prompt import about_them, build, context, prefix_hash
 from .store import Contact, Conversation, Draft, Store, parse_stamp, utcnow
 from .tools import ToolBox, Turn
+
+log = logging.getLogger(__name__)
 
 # a turn the harness reopens has to start with a user message; this is the one that carries no one's words
 NOBODY = "(no new message from the person)"
@@ -135,7 +139,8 @@ class Frontdesk:
         self.prompt = build(config, appointments=self.toolbox.agenda_subject if agenda is not None else None)
         self.tools = self.toolbox.definitions()
         self.prefix = prefix_hash(config, self.prompt, self.tools)
-        self._locks: dict[tuple[str, str], threading.Lock] = {}
+        # one lock per person with a turn running or waiting, and how many hold or wait for it
+        self._locks: dict[tuple[str, str], list] = {}
         self._locks_lock = threading.Lock()
 
     def close(self) -> None:
@@ -171,9 +176,20 @@ class Frontdesk:
             span.set_attribute("frontdesk.waits_late", waits.check(self))
             return out
 
-    def _lock_for(self, who: tuple[str, str]) -> threading.Lock:
+    @contextmanager
+    def _lock_for(self, who: tuple[str, str]) -> Iterator[None]:
+        """One person's turn at a time. The lock is kept while someone holds it or waits for it, and no longer."""
         with self._locks_lock:
-            return self._locks.setdefault(who, threading.Lock())
+            entry = self._locks.setdefault(who, [threading.Lock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._locks_lock:
+                entry[1] -= 1
+                if not entry[1]:
+                    del self._locks[who]
 
     def about(self, contact: Contact) -> tuple[str, ...]:
         """What the agenda knows of a person, for the team: the next appointment, the last one, and how many
@@ -249,7 +265,14 @@ class Frontdesk:
         if draft.status != "pending":
             raise ValueError(f"draft {draft_id} was already {draft.status}")
         contact = self.store.contact_by_id(draft.contact_id)
-        sent = (text or draft.text).strip()
+        with self._lock_for((contact.channel, contact.address)):
+            return self._approve(draft, contact, text, reason)
+
+    def _approve(self, draft: Draft, contact: Contact, text: str | None, reason: str) -> Outbound:
+        draft_id = draft.id
+        sent = (draft.text if text is None else text).strip()
+        if not sent:
+            raise ValueError("there is nothing to send: write the text, or send the draft as it is")
         edited = sent != draft.text
         self.store.resolve_draft(draft_id, "edited" if edited else "sent", sent, " ".join(reason.split()) if edited else "")
         self.store.close_notices(draft_id=draft_id)
@@ -331,6 +354,8 @@ class Frontdesk:
 
     def say(self, address: str, text: str, channel: str = "console") -> Outbound:
         """A person from the team writes to the person."""
+        if not text.strip():
+            raise ValueError("there is nothing to send")
         contact = self.store.contact(channel, address)
         # whoever waited for the team has been answered
         self.store.close_notices(contact_id=contact.id, kinds=("late",))
@@ -505,10 +530,17 @@ class _TurnRun:
         while True:
             if self.calls >= self.config.limits.rounds:
                 return self.fail("the turn took more steps than the limit allows")
+            if time.perf_counter() - self.started > self.config.limits.turn_seconds:
+                return self.fail(f"the turn took longer than {self.config.limits.turn_seconds:g} seconds")
             try:
                 reply = desk.model.respond(system=desk.prompt.system, tools=desk.tools, messages=self.transcript)
             except ModelError as e:
                 return self.fail(f"the model could not be reached ({e})")
+            except Unanswered:
+                raise
+            except Exception as e:  # a connector's own bug: the person is still answered, by a person
+                log.exception("the model's connector failed")
+                return self.fail(f"the call to the model failed ({type(e).__name__})")
             self.account(reply)
             if reply.stop_reason == "refusal":
                 return self.fail("the model declined to answer")

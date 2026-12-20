@@ -175,6 +175,7 @@ class ReferenceAgenda:
     # --- writing
 
     def book(self, person: Person, service: str, date: str, time: str, professional: str) -> Appointment:
+        date, time = _day(date).isoformat(), f"{_time(time):%H:%M}"  # one form on record: 20260303 and 2026-03-03 are one day
         with self._lock:
             chosen = self._service(service)
             self._bookable(chosen, date, time, professional)
@@ -192,6 +193,7 @@ class ReferenceAgenda:
             return self._get(row["id"])
 
     def move(self, person: Person, appointment: str, date: str, time: str, professional: str) -> Appointment:
+        date, time = _day(date).isoformat(), f"{_time(time):%H:%M}"
         with self._lock:
             row = self._own(person, appointment)
             self._bookable(self._service(row["service"]), date, time, professional, moving=row["id"])
@@ -298,7 +300,7 @@ def _day(text: str) -> date:
 
 def _time(text: str) -> time:
     try:
-        return datetime.strptime(str(text), "%H:%M").time()
+        return datetime.strptime(str(text).strip(), "%H:%M").time()
     except ValueError:
         raise AgendaError(f"{text!r} is not a time in the form HH:MM") from None
 

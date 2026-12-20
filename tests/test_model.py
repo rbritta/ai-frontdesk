@@ -195,3 +195,10 @@ def test_a_replys_text_skips_what_is_not_text():
         content=[THINKING, {"type": "text", "text": " "}, {"type": "text", "text": "One."}, TOOL_USE, {"type": "text", "text": "Two. "}]
     )
     assert reply.text == "One.\nTwo."
+
+
+def test_the_client_waits_and_retries_as_configured(monkeypatch):
+    made = {}
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kwargs: made.update(kwargs) or object())
+    AnthropicModel(ModelConfig(timeout=20.0, retries=0))
+    assert made == {"timeout": 20.0, "max_retries": 0}

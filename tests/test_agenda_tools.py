@@ -318,7 +318,7 @@ def test_an_agenda_that_cannot_be_reached_ends_with_a_person(ada, agenda):
     agenda.slots = down
     out = desk.receive(Inbound("+1", "a first visit tomorrow?"))
     failed = desk.model.requests[1]["messages"][-1]["content"][1]
-    assert failed["is_error"] is True and "The tool failed (McpError)" in failed["content"]
+    assert failed["is_error"] is True and failed["content"].startswith("The agenda did not answer.")
     assert out[-1].text == desk.config.message("handoff") and desk.store.turns()[0]["outcome"] == "handoff"
 
 
@@ -487,3 +487,66 @@ def test_the_agenda_gets_the_name_and_the_fields_the_business_asked_for(ada, age
     (person,) = seen
     assert person.name == RECORD["full_name"], "the record's name, not the one the channel shows"
     assert person.details == {"full_name": RECORD["full_name"], "birth_date": RECORD["birth_date"]}
+
+
+# --- a change the agenda did not answer
+
+
+def unanswered(ada, agenda, *, made: bool, readable: bool = True):
+    """A booking whose call to the agenda gets no answer: made or not, and the agenda readable afterwards or not."""
+    book, read = agenda.book, agenda.appointments
+    tried = []
+
+    def lost(*args):
+        tried.append(args)
+        if made:
+            book(*args)
+        raise McpError("the agenda server did not answer in 30 seconds")
+
+    def reads(*args, **kwargs):
+        if tried and not readable:
+            raise McpError("still down")
+        return read(*args, **kwargs)
+
+    desk = ada(
+        [route(), look()],
+        [say("I have Tuesday at 16:00.")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Tuesday, 2026-03-03, at 16:00: shall I book it?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Done.")],
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow afternoon?"))
+    desk.receive(Inbound("+1", "16:00"))
+    agenda.book, agenda.appointments = lost, reads
+    desk.receive(Inbound("+1", "yes"))
+    agenda.book, agenda.appointments = book, read
+    return desk, results(desk, 5)[1]
+
+
+def test_a_booking_the_agenda_made_without_answering_is_on_record(ada, agenda):
+    desk, result = unanswered(ada, agenda, made=True)
+    assert result["status"] == "booked" and result["appointment"]["id"] == "A001"
+    assert changed(desk) == [("booked", "A001", 31.0)], "the next pass over the agenda does not take it for the team's"
+
+
+def test_a_booking_the_agenda_did_not_make_is_said_to_be_undone(ada, agenda):
+    _, result = unanswered(ada, agenda, made=False)
+    assert result["status"] == "not done" and "nothing changed" in result["why"]
+    assert agenda.appointments(ADA) == []
+
+
+def test_a_booking_nobody_can_tell_was_made_goes_to_the_team_as_unknown(ada, agenda):
+    desk, result = unanswered(ada, agenda, made=True, readable=False)
+    assert result["status"] == "not known" and "Tell the person nothing about it" in result["why"]
+    assert any("whether it was made is not known" in (n.text or "") for n in desk.operator.take())
+
+
+def test_what_the_agenda_refuses_in_any_tool_is_its_own_reason(ada, agenda):
+    def refuses(*args, **kwargs):
+        raise AgendaError("this person is blocked in the clinic's system")
+
+    desk = ada([route(), call("my_appointments")], [say("Let me pass you to the team.")])
+    agenda.appointments = refuses
+    desk.receive(Inbound("+1", "what do I have booked?"))
+    assert results(desk, 1)[1] == {"status": "refused by the agenda", "why": "this person is blocked in the clinic's system"}

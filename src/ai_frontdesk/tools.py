@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Callable
 
@@ -19,6 +19,7 @@ from .agenda import MISSED, Agenda, AgendaError, Appointment, Person, Slot
 from .config import WEEKDAYS, Config, Field, Subject
 from .files import takes
 from .knowledge import Knowledge
+from .mcp import McpError
 from .store import Contact, Store
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -43,6 +44,12 @@ TODAY = ("today", "hoje", "hoy")
 TOMORROW = ("tomorrow", "amanha", "manana")
 # what the team reads when the agent's reading of the person's mood called it, or left it a note
 UPSET = "the person seems upset"
+UNREACHED = "The agenda did not answer. Do not try again now: hand the conversation off, saying what the person wanted."
+# what the model is told when the agenda did not answer a change, and reading it back did not settle whether it was made
+UNKNOWN = (
+    "The agenda did not answer, and whether it {action} is not known. Tell the person nothing about it either way: hand the "
+    "conversation off, saying exactly that, so that the team checks the agenda before anyone books again."
+)
 
 
 @dataclass
@@ -172,6 +179,10 @@ class ToolBox:
         turn.tools.append(tool.name)
         try:
             return result(tool.run(turn, call["input"]))
+        except AgendaError as e:
+            return result({"status": "refused by the agenda", "why": str(e)})
+        except McpError:
+            return result(UNREACHED, error=True)
         except Exception as e:  # a tool's bug must not strand the conversation: the model is told, and can hand off
             return result(f"The tool failed ({type(e).__name__}). Do not retry it; hand the conversation off.", error=True)
 
@@ -445,12 +456,47 @@ class ToolBox:
                 return {"status": done, "appointment": _shown(self._remember(turn, do(), done, was))}
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}
+            except McpError:
+                # no answer is not "not done": the agenda may have made the change and lost the reply. Read it back
+                return self._settle(turn, action, args, done, was, when)
         self.store.propose(turn.contact.id, turn.conversation, action, args)
         return {
             "status": "waiting for the person's yes",
             "to_confirm": summary,
             "next": "Nothing changed yet. Ask the person to confirm exactly this. Call this tool again with the same values only after "
             "they agree; if they want something else, propose that instead.",
+        }
+
+    def _settle(self, turn: Turn, action: str, args: dict, done: str, was: Appointment | None, when: tuple[str, str]) -> dict:
+        """After a change the agenda did not answer: whether it was made, from the person's appointments read again."""
+        day, at = when
+        try:
+            found = self.agenda.appointments(self._person(turn), since=turn.today.isoformat())
+        except (AgendaError, McpError):
+            found = None
+        if found is not None:
+            if action == "cancel":
+                landed = None if any(a.id == was.id for a in found) else replace(was, status="cancelled")
+            else:
+                landed = next(
+                    (
+                        a
+                        for a in found
+                        if (a.date, a.time, a.professional) == (day, at, args["professional"])
+                        and (a.id == was.id if action == "move" else a.service == args["service"])
+                    ),
+                    None,
+                )
+            if landed is not None:
+                return {"status": done, "appointment": _shown(self._remember(turn, landed, done, was))}
+            return {
+                "status": "not done",
+                "why": "The agenda did not answer, and read again it shows nothing changed. Tell the person, and hand off.",
+            }
+        turn.noted.append(f"The agenda did not answer a request to {action}, and whether it was made is not known: check the agenda.")
+        return {
+            "status": "not known",
+            "why": UNKNOWN.format(action={"book": "was booked", "move": "was moved", "cancel": "was cancelled"}[action]),
         }
 
     def _asked(self, turn: Turn, after: int, day: str, at: str, was: Appointment | None = None) -> bool:
@@ -635,6 +681,7 @@ class ToolBox:
                 summary,
                 lambda: self.agenda.cancel(self._person(turn), current.id),
                 "cancelled",
+                current,
                 when=(current.date, current.time),
             )
 

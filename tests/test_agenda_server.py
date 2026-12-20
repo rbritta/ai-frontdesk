@@ -82,6 +82,17 @@ def test_only_a_time_the_agenda_would_offer_can_be_booked(agenda, day, at, who, 
     assert agenda.appointments(ADA) == []
 
 
+@pytest.mark.parametrize("day, at", [("20260303", "08:00"), ("2026-03-03", "8:00"), ("2026-03-03", " 08:00 ")])
+def test_the_same_time_written_another_way_is_the_same_time(agenda, day, at):
+    booked = agenda.book(ADA, "First visit", day, at, MARA)
+    assert (booked.date, booked.time) == ("2026-03-03", "08:00")
+    with pytest.raises(AgendaError, match="no longer free"):
+        agenda.book(BO, "First visit", "2026-03-03", "08:00", MARA)
+    moved = agenda.move(ADA, booked.id, "20260304", "9:00", MARA)
+    assert (moved.date, moved.time) == ("2026-03-04", "09:00")
+    assert [(s.time, s.professional) for s in agenda.slots("First visit", "2026-03-04", "2026-03-04")].count(("09:00", MARA)) == 0
+
+
 def test_a_person_reaches_only_their_own_appointments(agenda):
     booked = agenda.book(ADA, "First visit", "2026-03-03", "08:00", MARA)
     for attempt in (

@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 
 from .config import Prices
-from .model import PRICES, Model, ModelReply, Usage
+from .model import PRICES, Model, ModelReply, Unanswered, Usage
 
 _ids = itertools.count(1)
 
@@ -56,7 +56,7 @@ class ScriptedModel:
         request = {"system": system, "tools": copy.deepcopy(tools), "messages": copy.deepcopy(messages)}
         self.requests.append(request)
         if not self.steps:
-            raise AssertionError("the script is over: the harness asked the model for one more reply than the test wrote")
+            raise ScriptOver("the script is over: the harness asked the model for one more reply than the test wrote")
         step = self.steps.pop(0)
         if callable(step):
             step = step(request)
@@ -69,7 +69,11 @@ class ScriptedModel:
         return ModelReply(content=blocks, stop_reason=stop, usage=copy.copy(self.usage), model=self.name)
 
 
-class NotRecorded(LookupError):
+class ScriptOver(Unanswered, AssertionError):
+    """The harness asked a scripted model for more replies than the test wrote."""
+
+
+class NotRecorded(Unanswered, LookupError):
     """Replay was asked for a request the recording does not hold: the case is new, or what the agent sends
     the model changed since (its prompt, its tools, what a search returned). Record again."""
 

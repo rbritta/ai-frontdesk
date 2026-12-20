@@ -33,6 +33,11 @@ class ModelError(RuntimeError):
     """The provider failed or declined: the turn goes to a person."""
 
 
+class Unanswered(Exception):
+    """An error a turn passes on instead of handing the person to the team: a test double's (a script that
+    ran out, a recording without the request), which the test or the eval is there to see."""
+
+
 @dataclass
 class Usage:
     input: int = 0
@@ -88,11 +93,11 @@ def open_model(config: ModelConfig) -> Model:
     if config.provider == "codex":
         from .codex import CodexModel
 
-        return CodexModel(config, home=config.home, command=config.command or "codex")
+        return CodexModel(config, home=config.home, command=config.command or "codex", timeout=config.timeout)
     if config.provider == "claude-agent-sdk":
         from .agent_sdk import AgentSdkModel
 
-        return AgentSdkModel(config, command=config.command or None)
+        return AgentSdkModel(config, command=config.command or None, timeout=config.timeout)
     return AnthropicModel(config)
 
 
@@ -115,7 +120,7 @@ class AnthropicModel:
         if client is None:
             import anthropic
 
-            client = anthropic.Anthropic()
+            client = anthropic.Anthropic(timeout=self.config.timeout, max_retries=self.config.retries)
         self._client = client
 
     def prices(self, model: str | None = None) -> Prices | None:

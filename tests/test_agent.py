@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
 
 import pytest
 
 from ai_frontdesk import Inbound, ModelError, ModelReply, Store, Usage
 from ai_frontdesk.agent import HELD, NOBODY, NOT_READ
 from ai_frontdesk.config import Prices
+from ai_frontdesk.model import Unanswered
 from ai_frontdesk.testing import call, say, thought
 
 from conftest import FIRST_VISIT, HOURS, Shelf, lookup, with_mode
@@ -284,6 +286,39 @@ def test_a_draft_sent_as_written(desk_of, drafting):
     assert "The team sent your last reply as you wrote it." in desk.model.requests[2]["messages"][-1]["content"]
 
 
+def test_two_people_sending_the_same_draft_at_once_send_it_once(desk_of, drafting):
+    desk = desk_of(lookup(), [say(ANSWER)], config=drafting)
+    desk.receive(Inbound("+1", "hours?"))
+    start, outcomes = threading.Barrier(2), []
+
+    def send():
+        start.wait()
+        try:
+            outcomes.append(desk.approve(1).kind)
+        except ValueError as e:
+            outcomes.append(str(e))
+
+    workers = [threading.Thread(target=send) for _ in range(2)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(5)
+    assert sorted(outcomes) == ["draft 1 was already sent", "reply"]
+    assert [m["text"] for m in desk.store.messages(1) if m["direction"] == "out"].count(ANSWER) == 1
+    assert desk._locks == {}, "a lock is kept only while someone holds it"
+
+
+def test_an_empty_text_is_never_sent(desk_of, drafting):
+    desk = desk_of(lookup(), [say(ANSWER)], config=drafting)
+    desk.receive(Inbound("+1", "hours?"))
+    with pytest.raises(ValueError, match="nothing to send"):
+        desk.approve(1, "   ")
+    with pytest.raises(ValueError, match="nothing to send"):
+        desk.say("+1", "\n ")
+    assert desk.store.draft(1).status == "pending"
+    assert desk.approve(1, "  We open at 8:00.  ").text == "We open at 8:00."
+
+
 def test_a_draft_the_team_rewrote_is_told_to_the_agent_and_becomes_a_source(desk_of, drafting):
     desk = desk_of(lookup(), [say(ANSWER)], lookup(), [say("Yes, on Saturdays we close at 12:30.")], config=drafting)
     desk.receive(Inbound("+1", "hours?"))
@@ -332,6 +367,35 @@ def test_a_failure_of_the_model_goes_to_a_person_with_the_fixed_message(desk_of,
     assert notice.kind == "handoff" and why in notice.reason
     assert desk.store.turns()[0]["outcome"] == "failed"
     assert [m["role"] for m in desk.store.transcript(1)] == ["user", "system", "assistant"]
+
+
+def test_whatever_the_model_raises_ends_with_a_person_and_not_with_the_process(desk_of):
+    desk = desk_of(PermissionError("the login expired"))
+    out = desk.receive(Inbound("+1", "hours?"))
+    assert texts(out) == [desk.config.message("disclosure"), desk.config.message("trouble")]
+    assert "the call to the model failed (PermissionError)" in desk.operator.take()[0].reason
+    assert desk._locks == {}
+
+
+def test_a_model_with_nothing_recorded_still_stops_the_run(desk_of):
+    with pytest.raises(Unanswered):
+        desk_of().receive(Inbound("+1", "hours?"))
+
+
+def test_a_turn_stops_when_it_has_taken_too_long(desk_of, monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr("ai_frontdesk.agent.time.perf_counter", lambda: now[0])
+
+    class Slow:
+        def search(self, query, k=4):
+            now[0] += 500
+            return []
+
+    desk = desk_of(lookup(), [say(ANSWER)], knowledge=Slow())
+    out = desk.receive(Inbound("+1", "hours?"))
+    assert texts(out)[-1] == desk.config.message("trouble")
+    assert len(desk.model.requests) == 1, "no second call after the limit"
+    assert "the turn took longer than 180 seconds" in desk.operator.take()[0].reason
 
 
 def test_a_turn_stops_at_the_limit_of_model_calls(desk_of, config):

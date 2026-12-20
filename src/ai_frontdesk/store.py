@@ -282,6 +282,26 @@ class Draft:
     at: datetime | None = None
 
 
+class _Done:
+    """A statement run to the end: its rows, and what it changed."""
+
+    __slots__ = ("rows", "rowcount", "lastrowid")
+
+    def __init__(self, cursor: sqlite3.Cursor):
+        self.rows = cursor.fetchall()
+        self.rowcount = cursor.rowcount
+        self.lastrowid = cursor.lastrowid
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self) -> list:
+        return self.rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
 class Store:
     def __init__(self, path: str | Path, clock: Callable[[], datetime] = utcnow):
         self.clock = clock
@@ -311,9 +331,11 @@ class Store:
     def _now(self) -> str:
         return stamp(self.clock())
 
-    def _run(self, sql: str, *args) -> sqlite3.Cursor:
+    def _run(self, sql: str, *args) -> "_Done":
+        # read to the end under the lock: a cursor read after it is released shares its statement with
+        # whichever thread runs the same query next, and comes back empty
         with self._lock:
-            return self._db.execute(sql, args)
+            return _Done(self._db.execute(sql, args))
 
     def _one(self, sql: str, *args):
         return self._run(sql, *args).fetchone()
@@ -621,15 +643,20 @@ class Store:
         return [self.draft(r["id"]) for r in rows]
 
     def resolve_draft(self, draft_id: int, status: str, sent_text: str | None = None, reason: str = "") -> Draft:
-        self._run(
-            "UPDATE drafts SET status = ?, sent_text = ?, reason = ?, resolved_at = ? WHERE id = ?",
+        """Settle a draft that is pending. Two numbers of the team may answer the same notice at once: the
+        second finds it settled, and a ValueError says by what."""
+        done = self._run(
+            "UPDATE drafts SET status = ?, sent_text = ?, reason = ?, resolved_at = ? WHERE id = ? AND status = 'pending'",
             status,
             sent_text,
             reason,
             self._now(),
             draft_id,
-        )
-        return self.draft(draft_id)
+        ).rowcount
+        draft = self.draft(draft_id)
+        if not done:
+            raise ValueError(f"draft {draft_id} was already {draft.status}")
+        return draft
 
     def draft_counts(self, since: str | None = None) -> list[dict]:
         """How many replies the agent wrote for the team became what, by subject."""

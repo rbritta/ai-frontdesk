@@ -107,6 +107,10 @@ class ModelConfig:
     # With the Claude Agent SDK: the `claude` to run, when it is not the one the SDK brings
     command: str = ""
     home: Path | None = None
+    # how long one call may take, in seconds, and how many times the API's client tries again: a model that
+    # does not answer must not hold a turn, and the person waiting on it, for the SDK's ten minutes
+    timeout: float = 60.0
+    retries: int = 1
 
 
 @dataclass(frozen=True)
@@ -119,6 +123,8 @@ class Limits:
     session_messages: int = 80
     # pieces of guidance the team may keep for one subject: the list is read by the agent in every conversation
     guidance: int = 12
+    # how long one turn may take, in seconds: past it, no more calls to the model, and a person takes the turn
+    turn_seconds: float = 180.0
 
 
 @dataclass(frozen=True)
@@ -441,7 +447,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         )
 
     m = _table(data, "model")
-    _only(m, ("name", "effort", "max_tokens", "fallbacks", "prices", "provider", "command", "home"), "[model]")
+    _only(m, ("name", "effort", "max_tokens", "fallbacks", "prices", "provider", "command", "home", "timeout", "retries"), "[model]")
     provider = m.get("provider", "anthropic")
     if provider not in PROVIDERS:
         raise ConfigError(f"[model]: `provider` must be one of {', '.join(PROVIDERS)}")
@@ -471,15 +477,19 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         provider=provider,
         command=_text(m, "command", "[model]") if "command" in m else ("codex" if provider == "codex" else ""),
         home=root / _text(m, "home", "[model]", ".frontdesk/codex") if provider == "codex" else None,
+        # the command-line connectors start a program at every call, which takes longer than the API
+        timeout=_number(m, "timeout", "[model]", 60.0 if provider == "anthropic" else 300.0, float, 1),
+        retries=_number(m, "retries", "[model]", 1, int, 0),
     )
 
     lim = _table(data, "limits")
-    _only(lim, ("rounds", "session_idle_hours", "session_messages", "guidance"), "[limits]")
+    _only(lim, ("rounds", "session_idle_hours", "session_messages", "guidance", "turn_seconds"), "[limits]")
     limits = Limits(
         rounds=_number(lim, "rounds", "[limits]", 6, int, 2),
         session_idle_hours=_number(lim, "session_idle_hours", "[limits]", 12.0, float, 0.01),
         session_messages=_number(lim, "session_messages", "[limits]", 80, int, 4),
         guidance=_number(lim, "guidance", "[limits]", 12, int, 0),
+        turn_seconds=_number(lim, "turn_seconds", "[limits]", 180.0, float, 10),
     )
 
     agenda = None
