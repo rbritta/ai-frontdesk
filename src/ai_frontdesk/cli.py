@@ -19,8 +19,9 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument("--config", help="the deployment's frontdesk.toml (default: the one here or above)")
     chat.add_argument("--as", dest="address", default="you", help="who is writing: an address, as a phone number would be")
     chat.add_argument("--name", help="the name the channel would show for them")
-    check = commands.add_parser("check", help="read the configuration and say what the agent would be told")
+    check = commands.add_parser("check", help="read the configuration, open the agenda, and say what the agent would be told")
     check.add_argument("--config")
+    check.add_argument("--offline", action="store_true", help="do not open the agenda")
     corrected = commands.add_parser("corrections", help="the replies the team rewrote or dropped, as eval cases still to confirm (JSONL)")
     corrected.add_argument("--config")
     corrected.add_argument("--since", help="only those resolved on or after this date (YYYY-MM-DD)")
@@ -60,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ai-frontdesk: {e}", file=sys.stderr)
         return 2
     if args.command == "check":
-        return show(config)
+        return show(config, offline=args.offline)
     if args.command == "corrections":
         return corrections(config, args.since)
     if args.command == "report":
@@ -76,8 +77,9 @@ def main(argv: list[str] | None = None) -> int:
     return talk(config, args.address, args.name)
 
 
-def show(config) -> int:
-    """What the model is sent before any conversation: the way to read a configuration as the agent will."""
+def show(config, offline: bool = False) -> int:
+    """What the model is sent before any conversation: the way to read a configuration as the agent will.
+    And whether the agenda it names answers, with the tools the desk needs: 1 when it does not."""
     from .prompt import build
 
     print(build(config, appointments=config.agenda.subject if config.agenda else None).system)
@@ -111,7 +113,36 @@ def show(config) -> int:
             if waiting
             else "  an answer the team sends after the person's last 24 hours is tried as text, and the team is told when WhatsApp refuses it"
         )
+    if config.agenda and not offline:
+        lines, opened = agenda_check(config)
+        for line in lines:
+            print(line)
+        return 0 if opened else 1
     return 0
+
+
+def agenda_check(config) -> tuple[list[str], bool]:
+    """Open the agenda as the desk would, and say what it offers. False when it did not open."""
+    import os
+
+    from .agenda import AgendaError, open_agenda
+    from .mcp import McpError
+
+    settings, lines = config.agenda, []
+    if settings.url and settings.token_env and not os.environ.get(settings.token_env, "").strip():
+        lines.append(f"warning: [agenda] sends the token in {settings.token_env}, which is not set: a server that wants one will refuse the desk")
+    try:
+        agenda = open_agenda(settings, config.root)
+    except (McpError, AgendaError, OSError) as e:
+        lines.append(f"error: the agenda did not open: {e}")
+        return lines, False
+    try:
+        lines.append(f"the agenda answers, with: {', '.join(sorted(t['name'] for t in agenda.client.tools()))}")
+        if config.outreach and not agenda.lists:
+            lines.append("warning: the agenda has no list_agenda, which [outreach] needs: the desk will start no message")
+    finally:
+        agenda.close()
+    return lines, True
 
 
 def rules(config) -> list[str]:

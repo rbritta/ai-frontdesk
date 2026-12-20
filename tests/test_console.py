@@ -7,6 +7,7 @@ import pytest
 import ai_frontdesk
 from ai_frontdesk import Frontdesk, Store
 from ai_frontdesk.cli import main
+from ai_frontdesk.mcp import McpError
 from ai_frontdesk.console import Console
 from ai_frontdesk.testing import ScriptedModel, call, say
 
@@ -146,7 +147,7 @@ def test_no_command_shows_the_help(capsys):
 
 
 def test_check_prints_what_the_agent_is_told(capsys):
-    assert main(["check", "--config", str(CLINIC)]) == 0
+    assert main(["check", "--offline", "--config", str(CLINIC)]) == 0
     out = capsys.readouterr().out
     assert "Harbor Dental" in out and "You answer these:" in out
     assert "emergency: person, signals: bleeding" in out and "information: autonomous" in out
@@ -181,7 +182,7 @@ def test_chat_runs_the_console_over_the_deployment(tmp_path, monkeypatch, capsys
 
 
 def test_check_shows_the_appointments_part_when_an_agenda_is_configured(capsys):
-    assert main(["check", "--config", str(CLINIC)]) == 0
+    assert main(["check", "--offline", "--config", str(CLINIC)]) == 0
     out = capsys.readouterr().out
     assert "## Appointments\n\nIn the `scheduling` subject" in out and "scheduling: autonomous" in out
     assert "## Messages the business starts" in out and "the desk starts: reminder (autonomous), with the message `reminder`" in out
@@ -300,3 +301,62 @@ def test_who_the_person_is_in_the_console(typed):
     assert shown[0].startswith("team: #1") and shown[0].endswith("(console +1)")
     assert shown[1] == "team: wrote first on 2026-03-02, last on 2026-03-02; 1 conversation, the last about information (answered)"
     assert shown[-1] == "team: a person was needed in 0 of 1 turn"
+
+
+# --- check opens the agenda
+
+
+@pytest.fixture
+def copy(tmp_path):
+    """A copy of the example, so that its agenda writes its database outside the repository."""
+    folder = tmp_path / "clinic"
+    shutil.copytree(CLINIC, folder, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    return folder
+
+
+def test_check_opens_the_agenda_and_says_what_it_offers(copy, capsys):
+    assert main(["check", "--config", str(copy)]) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("the agenda answers, with: book_appointment, cancel_appointment, confirm_appointment, find_slots, list_agenda")
+
+
+class Offering:
+    """An agenda that opened, offering what it is given."""
+
+    def __init__(self, *tools):
+        self.client = type("Client", (), {"tools": lambda client: [{"name": t} for t in tools]})()
+        self.lists = "list_agenda" in tools
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def test_check_warns_of_an_agenda_that_cannot_start_the_desks_messages(copy, capsys, monkeypatch):
+    offered = Offering("list_services", "find_slots", "list_appointments", "book_appointment")
+    monkeypatch.setattr("ai_frontdesk.agenda.open_agenda", lambda settings, root: offered)
+    assert main(["check", "--config", str(copy)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "warning: the agenda has no list_agenda, which [outreach] needs: the desk will start no message"
+    )
+    assert offered.closed
+
+
+def test_check_says_why_the_agenda_did_not_open_and_which_token_is_missing(copy, capsys, monkeypatch):
+    toml = copy / "frontdesk.toml"
+    text = toml.read_text(encoding="utf-8").replace(
+        'command = ["{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml"]',
+        'url = "https://agenda.example/mcp"\ntoken_env = "AGENDA_TOKEN"',
+    )
+    toml.write_text(text, encoding="utf-8")
+    monkeypatch.delenv("AGENDA_TOKEN", raising=False)
+
+    def refused(settings, root):
+        raise McpError("the server answered 401 Unauthorized")
+
+    monkeypatch.setattr("ai_frontdesk.agenda.open_agenda", refused)
+    assert main(["check", "--config", str(copy)]) == 1
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "warning: [agenda] sends the token in AGENDA_TOKEN, which is not set: a server that wants one will refuse the desk",
+        "error: the agenda did not open: the server answered 401 Unauthorized",
+    ]

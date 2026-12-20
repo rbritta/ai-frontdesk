@@ -227,7 +227,7 @@ def test_the_console_sends_and_lists_files(desk_of, filing, tmp_path):
 
 
 def test_check_says_where_files_go(capsys):
-    assert main(["check", "--config", str(CLINIC)]) == 0
+    assert main(["check", "--offline", "--config", str(CLINIC)]) == 0
     line = [text for text in capsys.readouterr().out.splitlines() if text.startswith("files are kept under ")][0]
     assert line.endswith("files: JPEG, PNG and PDF files up to 20 MB; it asks for: exam, insurance_card, referral")
 
