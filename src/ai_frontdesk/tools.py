@@ -373,10 +373,12 @@ class ToolBox:
 
     # --- the agenda
 
-    def _person(self, turn: Turn) -> Person:
+    def _person(self, turn: Turn, booking: bool = False) -> Person:
+        """Who is writing, for the agenda. The fields of the record the business wants in it go with a
+        booking only: they are personal data, and no other call needs them."""
         record = turn.contact.registration
         name = self.config.name_of(record) or turn.contact.name
-        return Person(turn.contact.channel, turn.contact.address, name, self.config.for_agenda(record))
+        return Person(turn.contact.channel, turn.contact.address, name, self.config.for_agenda(record) if booking else {})
 
     def _not_here(self, turn: Turn, writing: bool = False) -> dict | None:
         """Why an agenda tool does not run in this turn, or None."""
@@ -626,7 +628,13 @@ class ToolBox:
                 }
             summary = f"{service} with {who} on {_weekday(day)}, {day}, at {at}"
             return self._with_yes(
-                turn, "book", args, summary, lambda: self._agenda.book(self._person(turn), service, day, at, who), "booked", when=(day, at)
+                turn,
+                "book",
+                args,
+                summary,
+                lambda: self._agenda.book(self._person(turn, booking=True), service, day, at, who),
+                "booked",
+                when=(day, at),
             )
 
         return Tool(

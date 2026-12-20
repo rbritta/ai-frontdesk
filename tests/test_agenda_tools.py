@@ -491,14 +491,18 @@ def test_the_agenda_gets_the_name_and_the_fields_the_business_asked_for(ada, age
             for f in config.registration
         ),
     )
-    seen = []
-    book = agenda.book
+    seen, read = [], []
+    book, appointments = agenda.book, agenda.appointments
 
     def spy(person, *args):
         seen.append(person)
         return book(person, *args)
 
-    agenda.book = spy
+    def reading(person, *args, **options):
+        read.append(person)
+        return appointments(person, *args, **options)
+
+    agenda.book, agenda.appointments = spy, reading
     desk = ada(
         [route(), look()],
         [say("I have Tuesday at 16:00.")],
@@ -514,6 +518,7 @@ def test_the_agenda_gets_the_name_and_the_fields_the_business_asked_for(ada, age
     (person,) = seen
     assert person.name == RECORD["full_name"], "the record's name, not the one the channel shows"
     assert person.details == {"full_name": RECORD["full_name"], "birth_date": RECORD["birth_date"]}
+    assert read and all(p.details == {} for p in read), "with a booking only: no other call needs them"
 
 
 # --- a change the agenda did not answer

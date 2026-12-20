@@ -50,7 +50,7 @@ What a new person is asked, one table per field, in order. The agent collects it
 | `required` | `true` | A first booking waits for every required field. |
 | `role` | none | `name`: the field that holds the person's name, for the agenda, the reminders and the team. One field at most. |
 | `shown` | `true` | `false`: the model is told the record has it, never what it is. |
-| `agenda` | `false` | The value goes to the agenda with a booking, as `person.details`. |
+| `agenda` | `false` | The value goes to the agenda with a booking, as `person.details`, and with no other call. |
 
 ## [model]
 
