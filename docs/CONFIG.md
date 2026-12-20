@@ -159,7 +159,7 @@ Each message is one `[[outreach.messages]]`:
 | `secret_env` | `WHATSAPP_APP_SECRET` | The one with the app secret, which signs every delivery. |
 | `verify_env` | `WHATSAPP_VERIFY_TOKEN` | The one with the token Meta sends back when it checks the address. |
 | `api` | `https://graph.facebook.com/v26.0` | The Graph API's address. |
-| `wait_seconds` | `8` | Messages one person sends within this many seconds of each other are one turn. |
+| `wait_seconds` | `8` | Messages one person sends within this many seconds of each other are one turn. What they send while their turn runs is the next one. |
 | `tick_minutes` | `5` | How often the desk makes its pass over the agenda. |
 | `language` | `en_US` | The language code of the templates. |
 

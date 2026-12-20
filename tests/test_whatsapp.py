@@ -1056,3 +1056,48 @@ def test_a_turn_the_process_stopped_in_is_answered_after_a_restart(channel_of, g
     assert graph.texts(ADA) == [config.message("disclosure"), ANSWER], "answered, and told who answers"
     assert store.inbox("whatsapp") == []
     again.close()
+
+
+class Slow:
+    """A model that answers any turn (`route`, then "ok") and holds the turns of whoever writes "slow" until
+    released: one person's long turn, while someone else writes."""
+
+    name = "fake"
+
+    def __init__(self):
+        self.release = threading.Event()
+        self.turns: list[str] = []
+
+    def prices(self, model=None):
+        return None
+
+    def respond(self, *, system, tools, messages):
+        from ai_frontdesk.model import ModelReply
+
+        if messages[-1]["role"] == "system":
+            written = " ".join(b.get("text", "") for b in messages[-2]["content"] if b.get("type") == "text")
+            self.turns.append(written)
+            if "slow" in written:
+                self.release.wait(10)
+            return ModelReply([call("route", subject="other")], "tool_use")
+        return ModelReply([say("ok")])
+
+
+def test_one_person_writing_on_and_on_holds_one_turn_and_not_every_thread(channel_of, graph):
+    channel = channel_of(whatsapp=settings(graph, wait_seconds=0.02))
+    channel.desk.model = model = Slow()
+    for i in range(6):
+        post(channel, delivery(wrote(f"slow {i}")))
+        time.sleep(0.06)
+    post(channel, delivery(wrote("hello", sender=BO), names={BO: "Bo Li"}))
+    deadline = time.monotonic() + 3
+    while "ok" not in graph.texts(BO) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    try:
+        assert "ok" in graph.texts(BO), "Bo is answered while Ada's turn still runs"
+        assert channel.health()[1]["running"] == 1, "Ada holds one thread"
+    finally:
+        model.release.set()
+    assert channel.idle(5)
+    ada = [t for t in model.turns if "slow" in t]
+    assert len(ada) == 2 and "slow 5" in ada[-1], "what she wrote meanwhile is one more turn, after hers"

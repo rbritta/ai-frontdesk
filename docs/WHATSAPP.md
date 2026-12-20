@@ -182,4 +182,4 @@ A message the API refuses, and one WhatsApp accepts and later reports as failed,
 - An address is the digits of the person's number. A Brazilian mobile number is kept with its ninth digit however WhatsApp, the agenda or `team` write it, so its two forms are one person, and the desk sends to that form; whether Meta delivers to it for an account WhatsApp reports without the digit has not been tried ([AGENDA.md](AGENDA.md#the-tools)).
 - Messages the team sends from the WhatsApp Business app on the same number are not seen by the desk.
 - No message is marked as read, and no typing indicator is shown.
-- Up to four people are answered at the same time; the others wait their turn.
+- Up to four people are answered at the same time; the others wait their turn. One person has one turn at a time: what they write while it runs is the next turn, after it ends.

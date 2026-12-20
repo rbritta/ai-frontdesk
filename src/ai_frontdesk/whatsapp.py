@@ -305,6 +305,9 @@ class WhatsApp:
         # the rows of the store's inbox that hold what waits, by sender
         self._kept: dict[str, list[int]] = {}
         self._timers: dict[str, threading.Timer] = {}
+        # the senders with a turn queued or running: one each, so a person who keeps writing holds one thread,
+        # and what they write meanwhile is one more turn after it
+        self._running: set[str] = set()
         self._busy = 0
         # the turns run on a few threads of their own, started on the first turn; daemons, so that a
         # turn that never ends cannot keep the process from leaving
@@ -369,12 +372,16 @@ class WhatsApp:
 
     def _quiet(self, sender: str) -> None:
         with self._lock:
+            self._timers.pop(sender, None)
+            if sender in self._running:
+                return  # their turn that is running takes these when it ends
             messages = self._waiting.pop(sender, [])
             kept = self._kept.pop(sender, [])
-            self._timers.pop(sender, None)
-            self._busy += bool(messages)
-        if messages:
-            self._start(self._turn, messages, kept)
+            if not messages:
+                return
+            self._running.add(sender)
+            self._busy += 1
+        self._start(self._turn, messages, kept)
 
     def _do(self, work, *args) -> None:
         with self._lock:
@@ -415,6 +422,18 @@ class WhatsApp:
                 self._lock.notify_all()
 
     def _turn(self, messages: list[Received], kept: list[int] | tuple = ()) -> None:
+        sender = messages[0].sender
+        try:
+            self._answer(messages, kept)
+        finally:
+            with self._lock:
+                self._running.discard(sender)
+                # what they wrote while it ran, if they have stopped writing: the timer still running starts it otherwise
+                again = sender in self._waiting and sender not in self._timers
+            if again:
+                self._quiet(sender)
+
+    def _answer(self, messages: list[Received], kept: list[int] | tuple) -> None:
         sender = messages[0].sender
         try:
             self._give_held(sender)
@@ -608,7 +627,9 @@ class WhatsApp:
             rows.append(row)
         if taken:
             log.info("answering %d message(s) that arrived before the process last stopped", sum(len(m) for m, _ in taken.values()))
-        for messages, rows in taken.values():
+        for sender, (messages, rows) in taken.items():
+            with self._lock:
+                self._running.add(sender)
             self._do(self._turn, messages, rows)
 
     def health(self) -> tuple[int, dict]:
