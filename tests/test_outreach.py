@@ -284,7 +284,7 @@ def test_stop_is_honored_by_code(desk, agenda, wednesday, clock):
         ("STOP", True),
         ("Please stop sending me reminders!", True),
         ("no more messages, thanks", True),
-        ("Pare de mandar mensagens, por favor", True),
+        ("Pare de mandar mensagens, por favor", True),  # pt-BR
         ("please stop the bleeding", False),
         ("I want to stop by on Friday", False),
         ("can you stop sendingthe invoice", False),

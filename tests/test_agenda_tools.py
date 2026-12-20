@@ -432,7 +432,7 @@ def test_a_booking_the_person_was_never_asked_about_is_not_made(ada, agenda):
         "Shall I book tomorrow at 4 pm with Dr. Quinn?",
         "So: Tuesday at 4:00 PM. OK?",
         "March 3rd at 16:00 then?",
-        "Confirma terça, 03/03, às 16h00?",
+        "Confirma terça, 03/03, às 16h00?",  # pt-BR
         "You asked about the address: 12 Quay Street. Tuesday at 4 p.m. with Dr. Quinn, then? On Wednesday we also have 9:00.",
     ],
 )

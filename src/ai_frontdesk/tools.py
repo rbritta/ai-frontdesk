@@ -40,8 +40,8 @@ MONTHS = (
 # where a sentence ends: not after a.m. or p.m., which end a time
 SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 # a day said by its place: the day of the turn, and the one after
-TODAY = ("today", "hoje", "hoy")
-TOMORROW = ("tomorrow", "amanha", "manana")
+TODAY = ("today", "hoje", "hoy")  # pt-BR
+TOMORROW = ("tomorrow", "amanha", "manana")  # pt-BR
 # what the team reads when the agent's reading of the person's mood called it, or left it a note
 UPSET = "the person seems upset"
 UNREACHED = "The agenda did not answer. Do not try again now: hand the conversation off, saying what the person wanted."

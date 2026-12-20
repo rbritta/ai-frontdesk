@@ -4,7 +4,9 @@ It reads every file git would publish (tracked, plus new files that are not igno
 commit message, and fails on:
 
 - Portuguese: accented letters, or common Portuguese words (kept here as hashes, so the guard itself
-  contains none);
+  contains none). Except where it is meant: a line with a `# pt-BR` or `// pt-BR` comment (a list of
+  words the code reads in several languages, a test of them), and a Markdown code block opened with
+  `pt-BR` after its language (an example deployment in Portuguese);
 - personal data: drive-letter paths and email addresses outside the reserved example domains;
 - words from a private list that is never committed: .local/private-words.txt (one per line, # for
   comments), or the file named by AI_FRONTDESK_PRIVATE_WORDS.
@@ -38,6 +40,10 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 EMAIL_OK = re.compile(r"(^|\.)(example\.(com|org|net)|example|test|invalid|users\.noreply\.github\.com)$", re.I)
 BINARY = re.compile(r"\.(png|jpe?g|gif|ico|webp|npz|npy|whl|gz|zip|woff2?)$", re.I)
 WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+# where Portuguese is meant: a line that says so in a comment, and a Markdown block opened as ```toml pt-BR
+MEANT = re.compile(r"(?:#|//)\s*pt-BR\b")
+FENCE = re.compile(r"^\s*```")
+MEANT_BLOCK = re.compile(r"^\s*```\w*\s+pt-BR\b")
 
 
 def word_hash(w: str) -> str:
@@ -47,12 +53,17 @@ def word_hash(w: str) -> str:
 def scan_text(where: str, text: str, privates: list[str] = ()) -> list[str]:
     problems = []
     private_res = [re.compile(r"(?<![^\W_])" + re.escape(p) + r"(?![^\W_])", re.I) for p in privates]
+    block = meant_block = False
     for i, line in enumerate(str(text).splitlines(), 1):
         at = f"{where}:{i}"
-        if ACCENTS.search(line):
+        if where.endswith(".md") and FENCE.match(line):
+            block = not block
+            meant_block = block and bool(MEANT_BLOCK.match(line))
+        meant = (block and meant_block) or bool(MEANT.search(line))
+        if ACCENTS.search(line) and not meant:
             problems.append(f"{at}: an accented letter (Portuguese?): {line.strip()[:80]}")
         for w in WORD.findall(line):
-            if word_hash(w) in PORTUGUESE_WORDS:
+            if word_hash(w) in PORTUGUESE_WORDS and not meant:
                 problems.append(f'{at}: the Portuguese word "{w}"')
         if any(not re.sub(r"[\\/]+", "/", line[m.end() :]).startswith(EXAMPLE_PATHS) for m in DRIVE_PATH.finditer(line)):
             problems.append(f"{at}: a drive-letter path")

@@ -23,7 +23,7 @@ import unicodedata
 from .config import Subject
 
 CURRENCY = r"(?:R\$|US\$|A\$|C\$|\$|€|£|\b(?:USD|BRL|EUR|GBP)\b)"
-CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|d[oó]lares|bucks|euros?|reais|reales|pounds?)"
+CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|d[oó]lares|bucks|euros?|reais|reales|pounds?)"  # pt-BR
 # a number ends on a digit: the full stop after "$95." is the sentence's
 DIGITS = r"\d(?:[\d.,]*\d)?"
 MONEY = re.compile(rf"{CURRENCY}\s?({DIGITS})|(?<![\w.,])({DIGITS})\s?{CURRENCY_WORD}\b", re.I)
@@ -41,9 +41,9 @@ PHONE = re.compile(r"(?<![\w/])\+?\d[\d\s().-]{5,}\d(?![\w/])")
 NUMBER_WORD = (
     r"(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
     r"eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|half|"
-    r"um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|"
-    r"dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|"
-    r"trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|"
+    r"um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|"  # pt-BR
+    r"dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|"  # pt-BR
+    r"trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|"  # pt-BR
     r"uno|dos|cuatro|siete|ocho|nueve|diez|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|"
     r"ciento|doscientos|trescientos|quinientos)"
 )

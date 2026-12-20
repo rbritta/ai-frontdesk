@@ -1,0 +1,39 @@
+"""The publication guard (scripts/check_public.py): Portuguese only where it is marked as meant."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+GUARD = Path(__file__).resolve().parent.parent / "scripts" / "check_public.py"
+
+
+@pytest.fixture(scope="module")
+def guard():
+    spec = importlib.util.spec_from_file_location("check_public", GUARD)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_portuguese_is_refused_where_nothing_says_it_is_meant(guard):
+    assert guard.scan_text("a.py", 'TODAY = ("today", "hoje")')  # pt-BR
+    assert guard.scan_text("a.md", "Confirma ter\u00e7a?")
+
+
+def test_a_line_marked_pt_br_may_have_it(guard):
+    assert guard.scan_text("a.py", 'TODAY = ("today", "hoje")  # pt-BR') == []  # pt-BR
+    assert guard.scan_text("a.js", "const today = ['today', 'hoje']; // pt-BR") == []  # pt-BR
+
+
+def test_a_markdown_block_opened_as_pt_br_may_have_it_and_nothing_after_it(guard):
+    text = '```toml pt-BR\nquem = "who"\n```\nquem\n'  # pt-BR
+    assert [problem.split(":")[1] for problem in guard.scan_text("a.md", text)] == ["4"]
+    assert guard.scan_text("a.py", text), "outside Markdown a fence means nothing"
+
+
+def test_a_marked_line_is_still_read_for_personal_data(guard):
+    address = "someone@" + "mail.co"
+    assert guard.scan_text("a.py", f'TO = "{address}"  # pt-BR')

@@ -144,7 +144,7 @@ def test_a_price_needs_a_source_that_says_it_as_money():
     sources = [now, "It takes about 40 minutes. We close at 18:00 on 2026-03-04.", '{"minutes": 60}', "Implants: ask the team."]
     assert ungrounded("A whitening is $9 and you get 3% off.", sources) == ["$9", "3%"], "not the clock of the turn"
     assert ungrounded("It is $40, or $18, or $60, with 4% off.", sources) == ["$40", "$18", "$60", "4%"]
-    assert ungrounded("It is USD 40, 40 dólares, $ 40 or 40,00 reais.", sources) == ["USD 40", "40 dólares", "$ 40", "40,00 reais"]
+    assert ungrounded("It is USD 40, 40 dólares, $ 40 or 40,00 reais.", sources) == ["USD 40", "40 dólares", "$ 40", "40,00 reais"]  # pt-BR
     assert ungrounded("The implant is 1500.", ["The implant is 1500 in total."]) == [], "a plain number is not a price"
     assert ungrounded("That is $1,500.", ["The implant is 1500 in total."]) == ["$1,500"], "a source writes its prices as money"
 

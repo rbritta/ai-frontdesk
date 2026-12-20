@@ -280,12 +280,12 @@ PORTUGUESE = {
         "draft": "{person}, rascunho {draft} [{about}]:\n{text}",
         "answer_draft": "> {send} {draft} | {send} {draft} texto novo | {drop} {draft} motivo",
         "sent": "Enviado para {person}.",
-        "dropped_keep": "Rascunho {draft} descartado. `{keep} {draft}` torna o motivo uma orientação do assunto.",
+        "dropped_keep": "Rascunho {draft} descartado. `{keep} {draft}` torna o motivo uma orientação do assunto.",  # pt-BR
         "nothing_waiting": "Nada esperando.",
-        "card_wrote": "escreveu primeiro em {first}, por último em {last}",
-        "help": "    fila        o que espera\n    enviar 12   envia o rascunho 12",
+        "card_wrote": "escreveu primeiro em {first}, por último em {last}",  # pt-BR
+        "help": "    fila        o que espera\n    enviar 12   envia o rascunho 12",  # pt-BR
     },
-    "commands": {"fila": "queue", "enviar": "send", "descartar": "drop", "guardar": "keep", "quem": "who"},
+    "commands": {"fila": "queue", "enviar": "send", "descartar": "drop", "guardar": "keep", "quem": "who"},  # pt-BR
     "language": "Brazilian Portuguese",
 }
 
@@ -310,11 +310,11 @@ def test_the_team_reads_and_writes_in_its_own_words(desk_of, drafting):
     )
     assert team.handle("enviar 1")[0] == ["Enviado para #1 Ada."], "an alias does what its command does"
     desk.receive(Inbound("+1", "And on Saturday?"))
-    assert team.handle("drop 2 too long")[0] == ["Rascunho 2 descartado. `guardar 2` torna o motivo uma orientação do assunto."], (
+    assert team.handle("drop 2 too long")[0] == ["Rascunho 2 descartado. `guardar 2` torna o motivo uma orientação do assunto."], (  # pt-BR
         "the command's own name still works, and the hint names the alias"
     )
     listed = team.handle("fila")[0][0]
     assert listed.startswith("#1 Ada, waiting since ") and "rascunho 3 [information]" in listed, "a text not given stays as it was"
-    assert team.handle("quem #1")[0][0].splitlines()[1].startswith("escreveu primeiro em ")
+    assert team.handle("quem #1")[0][0].splitlines()[1].startswith("escreveu primeiro em ")  # pt-BR
     assert team.handle("hello") == ([PORTUGUESE["messages"]["help"]], [])
     assert "The team reads Brazilian Portuguese. Write what is for them in Brazilian Portuguese" in str(desk.model.requests[0]["system"])

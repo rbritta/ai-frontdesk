@@ -147,7 +147,7 @@ Anything else is answered with this list. People are named by their number at th
 
 Every text the team reads and every command has an English default, and the business can give its own:
 
-```toml
+```toml pt-BR
 [team]
 language = "Brazilian Portuguese"     # what the agent writes for the team: a handoff's reason, a note
 
