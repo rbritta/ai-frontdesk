@@ -705,3 +705,18 @@ def test_the_scripted_model_refuses_what_the_api_refuses():
         well_formed(
             [ok[0], {"role": "assistant", "content": "x"}, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t9"}]}]
         )
+
+
+def test_an_emergency_while_the_team_has_the_conversation_is_urgent_and_answered(desk_of, config):
+    desk = desk_of([call("route", subject="prices")])
+    desk.receive(Inbound("+1", "How much is an implant?"))
+    desk.operator.take()
+    out = desk.receive(Inbound("+1", "Now my face is swollen and I can’t breathe properly"))
+    assert [o.text for o in out] == [config.message("emergency")], "the approved message goes out, team or no team"
+    (notice,) = desk.operator.take()
+    assert notice.kind == "message" and notice.urgent and notice.subject == "emergency"
+    assert desk.store.handoff(1).urgent and desk.queue()[0].urgent
+    # what is not urgent stays the team's, quietly
+    assert desk.receive(Inbound("+1", "also, do you take Visa?")) == []
+    (notice,) = desk.operator.take()
+    assert notice.kind == "message"

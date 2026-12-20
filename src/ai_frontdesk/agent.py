@@ -494,7 +494,16 @@ class _TurnRun:
             self.later()
             return self.done("stopped")
         if handoff:
-            self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
+            hit = guards.signal(self.text, self.config.subjects)
+            if hit and hit[0].urgent:
+                # the team has the conversation, and an emergency outranks it: the approved message goes out now,
+                # and the team is told as urgently as if the desk had called them for it
+                reason = f'the person wrote "{hit[1]}" while the team had the conversation'
+                self.store.make_urgent(handoff.id, reason)
+                self.desk.notify(Notice("message", self.contact, text=self.text, subject=hit[0].name, reason=reason, urgent=True))
+                self.say(self.config.message(hit[0].reply), "approved")
+            else:
+                self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
             self.later()
             return self.done("quiet")
 

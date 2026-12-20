@@ -26,6 +26,10 @@ class Team(Base):
             )
             return written(self.handoff(contact_id), "the handoff")
 
+    def make_urgent(self, handoff_id: int, reason: str) -> None:
+        """A handoff that became urgent while the team had it: it goes to the top of the queue."""
+        self._run("UPDATE handoffs SET urgent = 1, reason = ? WHERE id = ?", reason, handoff_id)
+
     def handoff(self, contact_id: int) -> Handoff | None:
         """The handoff still open for this person: while there is one, the agent stays quiet."""
         row = self._one("SELECT * FROM handoffs WHERE contact_id = ? AND released_at IS NULL ORDER BY id DESC LIMIT 1", contact_id)
