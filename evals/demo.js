@@ -126,7 +126,7 @@ async function main() {
     '',
   ];
   const text = lines.join('\n');
-  // in this text a backslash is written twice: C:\\Users, where "options:\n" is only a line break
+  // in this text a backslash is written twice: a drive path has two after its colon, where "options:\n" has one
   if (/[A-Za-z]:\\\\|\/tmp\/|\/home\/|\/Users\/|AppData/.test(text)) throw new Error('a path of the machine that ran the cases is still in the data');
   if (process.argv.includes('--check')) {
     const kept = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n') : '';
