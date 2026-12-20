@@ -372,9 +372,20 @@ def test_open_starts_what_the_configuration_names_and_close_stops_it(copy, caplo
     with Frontdesk.open(config, ScriptedModel(lookup(), [say("We open at 8:00.")])) as desk:
         assert desk.toolbox.agenda is not None and "find_times" in [t["name"] for t in desk.tools]
         for part in desk._owned:
-            part.close = lambda close=part.close, name=type(part).__name__: closed.append(name) or close()
+            part.close = noting(part, closed)
         desk.receive(Inbound("+1", "hours?"))
     assert closed == ["McpAgenda", "RecallKnowledge"] and desk._owned == []
-    with caplog.at_level(logging.WARNING, logger="ai_frontdesk.agent"):
-        Frontdesk(config, ScriptedModel(), store=Store(":memory:")).close()
+    with caplog.at_level(logging.WARNING, logger="ai_frontdesk.agent"), Store(":memory:") as store:
+        Frontdesk(config, ScriptedModel(), store=store).close()
     assert "has an [agenda] and none was given" in caplog.text
+
+
+def noting(part, closed: list):
+    """`part.close`, noting the part's kind in `closed` first."""
+    close = part.close
+
+    def wrapped():
+        closed.append(type(part).__name__)
+        close()
+
+    return wrapped
