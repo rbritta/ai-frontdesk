@@ -285,6 +285,7 @@ def serve(config, host: str, port: int) -> int:
     import os
 
     from . import whatsapp
+    from .operator import Notice
 
     settings = config.whatsapp
     if settings is None:
@@ -301,6 +302,10 @@ def serve(config, host: str, port: int) -> int:
         cloud = whatsapp.Cloud(settings, secrets[settings.token_env])
         channel = whatsapp.WhatsApp(desk, cloud, secret=secrets[settings.secret_env], verify=secrets[settings.verify_env])
         http = whatsapp.server(channel, host, port)
+        if desk.agenda_later is not None:
+            # people are still answered: what needs the agenda goes to the team until it answers
+            why = f"the desk started without the agenda, which did not answer ({desk.agenda_later.down}): it is tried again at each pass"
+            desk.notify(Notice("alert", None, reason=why))
         channel.start()
         print(f"ai-frontdesk: the webhook is at http://{host}:{http.server_address[1]}{whatsapp.PATH}", file=sys.stderr)
         # a service manager stops a process with SIGTERM: it ends as Ctrl+C does, answering what already arrived
@@ -315,21 +320,21 @@ def serve(config, host: str, port: int) -> int:
             if previous is not None:
                 signal.signal(signal.SIGTERM, previous)
 
-    return with_desk(config, run)
+    return with_desk(config, run, wait_for_agenda=True)
 
 
 def _interrupt(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
-def with_desk(config, use) -> int:
+def with_desk(config, use, wait_for_agenda: bool = False) -> int:
     """Open the deployment (its knowledge, its agenda, the model), hand its front desk to `use`, and close it."""
     from .agenda import AgendaError
     from .agent import Frontdesk
     from .mcp import McpError
 
     try:
-        with Frontdesk.open(config) as desk:
+        with Frontdesk.open(config, wait_for_agenda=wait_for_agenda) as desk:
             use(desk)
     except (McpError, AgendaError) as e:
         print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)

@@ -31,7 +31,7 @@ from opentelemetry import trace
 from . import __version__
 from . import files as filing
 from . import guards, outreach, waits
-from .agenda import CANCELLED, DONE, MISSED, Agenda, AgendaError, Person
+from .agenda import CANCELLED, DONE, MISSED, Agenda, AgendaError, Person, Reopening
 from .config import Config, Subject
 from .files import Attachment
 from .knowledge import Knowledge
@@ -130,6 +130,7 @@ class Frontdesk:
         operator: Operator | None = None,
         clock: Callable[[], datetime] = utcnow,
         tracer_provider=None,
+        agenda_later: Reopening | None = None,
     ):
         self.config = config
         self.model = model
@@ -137,25 +138,37 @@ class Frontdesk:
         self._own_store = store is None
         # what `open` started for this desk, closed with it
         self._owned: list = []
-        if config.agenda and agenda is None:
+        if config.agenda and agenda is None and agenda_later is None:
             log.warning("the configuration has an [agenda] and none was given: this desk answers without it (Frontdesk.open opens it)")
         self.store = store or Store(config.store, clock)
         self.operator = operator or Recorder()
         # spans go to the tracer provider the application registered, or to the one given; with neither, nowhere
         self.tracer = trace.get_tracer("ai_frontdesk", __version__, tracer_provider=tracer_provider)
-        self.toolbox = ToolBox(config, self.store, knowledge, agenda, tracer=self.tracer)
-        self.prompt = build(config, appointments=self.toolbox.agenda_subject if agenda is not None else None)
-        self.tools = self.toolbox.definitions()
-        self.prefix = prefix_hash(config, self.prompt, self.tools)
+        self._knowledge = knowledge
+        self._equip(agenda)
+        # an agenda that did not answer when the desk opened: tried again at each pass, and the agent's from when it answers
+        self.agenda_later = agenda_later
         # one lock per person with a turn running or waiting, and how many hold or wait for it
         self._locks: dict[tuple[str, str], list] = {}
         self._locks_lock = threading.Lock()
 
+    def _equip(self, agenda: Agenda | None) -> None:
+        """The tools, the instructions and their hash, for the agenda the desk has: a change of them starts
+        each person's next conversation anew."""
+        toolbox = ToolBox(self.config, self.store, self._knowledge, agenda, tracer=self.tracer)
+        prompt = build(self.config, appointments=toolbox.agenda_subject if agenda is not None else None)
+        tools = toolbox.definitions()
+        self.toolbox, self.prompt, self.tools = toolbox, prompt, tools
+        self.prefix = prefix_hash(self.config, prompt, tools)
+
     @classmethod
-    def open(cls, config: Config, model: Model | None = None, **options) -> "Frontdesk":
+    def open(cls, config: Config, model: Model | None = None, *, wait_for_agenda: bool = False, **options) -> "Frontdesk":
         """A front desk with everything its configuration names: the documents' search, the agenda (its
         server started, when it is a command) and the model, unless one is given. Closing the desk closes
-        them. A deployment's agenda that does not open raises (McpError, AgendaError), and nothing stays open."""
+        them. A deployment's agenda that does not open raises (McpError, AgendaError), and nothing stays open;
+        with `wait_for_agenda`, the desk opens without one that does not answer (McpError), and each pass
+        (`tick`) tries it again: from when it answers, the agent has it. An agenda that goes away while the
+        desk runs is opened again when it is next needed."""
         from .knowledge import RecallKnowledge
         from .model import open_model
 
@@ -167,8 +180,17 @@ class Frontdesk:
             if "agenda" not in options and config.agenda:
                 from .agenda import open_agenda
 
-                options["agenda"] = open_agenda(config.agenda, config.root)
-                owned.append(options["agenda"])
+                settings, root = config.agenda, config.root
+                agenda = Reopening(lambda: open_agenda(settings, root))
+                owned.append(agenda)
+                try:
+                    agenda.open()
+                    options["agenda"] = agenda
+                except McpError as e:
+                    if not wait_for_agenda:
+                        raise
+                    log.warning("the agenda did not answer (%s): the desk starts without it, and tries again at each pass", e)
+                    options["agenda_later"] = agenda
             desk = cls(config, model or open_model(config.model), **options)
         except BaseException:
             for thing in reversed(owned):
@@ -207,10 +229,28 @@ class Frontdesk:
         on the team for longer than it allows itself (see waits.py). Returns what to send. Whoever runs the
         desk calls this every few minutes."""
         with self.tracer.start_as_current_span("frontdesk.tick") as span:
+            self._agenda_again()
             out = outreach.tick(self)
             span.set_attribute("frontdesk.messages_started", len(out))
             span.set_attribute("frontdesk.waits_late", waits.check(self))
             return out
+
+    def _agenda_again(self) -> None:
+        """An agenda the desk opened without, tried again: from when it answers, the agent has it."""
+        agenda = self.agenda_later
+        if agenda is None:
+            return
+        try:
+            agenda.open()
+        except McpError:
+            return
+        except AgendaError as e:
+            log.warning("the agenda answers, and is not usable: %s", e)
+            return
+        self._equip(agenda)
+        self.agenda_later = None
+        log.info("the agenda answers: the agent has it from each person's next conversation")
+        self.notify(Notice("alert", None, reason="the agenda answers again: the agent has it from each person's next conversation"))
 
     @contextmanager
     def _lock_for(self, who: tuple[str, str]) -> Iterator[None]:

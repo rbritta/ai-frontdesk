@@ -16,7 +16,7 @@ subject = "scheduling"            # the subject in which the agent works with th
 timeout = 30                      # seconds to wait for each answer, however it arrives
 ```
 
-A command runs from the folder of `frontdesk.toml`; `{python}` is the Python that runs the front desk. It is started as the head of a process group, so that stopping it stops what it started too: a launcher such as `npx` or `uv run` whose child holds the pipe does not keep the desk waiting. The client speaks protocol `2025-06-18` and makes one request at a time. At startup it lists the server's tools and refuses to go on if one of the seven is missing. `list_agenda` is the one a server may leave out: without it the desk answers and books, and starts no message of its own.
+A server that does not answer when `serve` starts, or that goes away later, is tried again ([OPERATING.md](OPERATING.md#the-process)): it is not needed to start. A command runs from the folder of `frontdesk.toml`; `{python}` is the Python that runs the front desk. It is started as the head of a process group, so that stopping it stops what it started too: a launcher such as `npx` or `uv run` whose child holds the pipe does not keep the desk waiting. The client speaks protocol `2025-06-18` and makes one request at a time. At startup it lists the server's tools and refuses to go on if one of the seven is missing. `list_agenda` is the one a server may leave out: without it the desk answers and books, and starts no message of its own.
 
 ## The tools
 

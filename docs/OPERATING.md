@@ -37,6 +37,8 @@ WantedBy=multi-user.target
 
 `GET /health` answers 200 with what is in flight, and 503 once the process is closing: point the monitor at it.
 
+The agenda is another system, and it is not needed to start. `serve` starts without an agenda that does not answer, and the team is told: people are still answered, and what needs the agenda goes to the team. Each pass over the agenda tries it again; from when it answers, the agent has it from each person's next conversation, and the team is told that too. An agenda that goes away while the process runs is opened again when it is next needed. One that answers without the contract's tools stops `serve` at the start, as a configuration error does. `chat` and `check` do not start without it.
+
 The log goes to standard error, at INFO. It says how many messages came from a number and how many went back, with the last four digits of the number, and what failed. It does not log what people wrote.
 
 ## TLS

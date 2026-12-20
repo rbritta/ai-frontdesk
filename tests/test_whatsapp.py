@@ -1083,6 +1083,36 @@ def test_serve_runs_the_channel_until_interrupted(clinic, monkeypatch, capsys):
     assert "ai-frontdesk: the webhook is at http://127.0.0.1:" in capsys.readouterr().err
 
 
+def test_serve_starts_without_an_agenda_that_does_not_answer_and_tells_the_team(clinic, monkeypatch, hangup):
+    """The agenda is someone else's system, and it goes down: information and emergencies are still answered."""
+    toml = clinic / "frontdesk.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace(
+            'command = ["{python}", "-m", "ai_frontdesk.agenda_server", "agenda.toml"]', f'url = "{hangup}/mcp"'
+        ),
+        encoding="utf-8",
+    )
+    for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
+    monkeypatch.setattr("logging.basicConfig", lambda **options: None)
+    told = []
+    monkeypatch.setattr(WhatsApp, "notify", lambda self, notice: told.append(notice.reason))
+    forever = ThreadingHTTPServer.serve_forever
+    checked = []
+
+    def until_interrupted(listener):
+        threading.Thread(target=forever, args=(listener,), daemon=True).start()
+        checked.append(ask(f"http://127.0.0.1:{listener.server_address[1]}/health")[0])
+        listener.shutdown()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", until_interrupted)
+    assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
+    assert checked == [200]
+    assert told[0].startswith("the desk started without the agenda, which did not answer (could not reach the server at ")
+
+
 def test_serve_ends_on_sigterm_as_on_ctrl_c(clinic, monkeypatch):
     for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
         monkeypatch.setenv(name, value)

@@ -402,10 +402,78 @@ def test_open_starts_what_the_configuration_names_and_close_stops_it(copy, caplo
         for part in desk._owned:
             part.close = noting(part, closed)
         desk.receive(Inbound("+1", "hours?"))
-    assert closed == ["McpAgenda", "RecallKnowledge"] and desk._owned == []
+    assert closed == ["Reopening", "RecallKnowledge"] and desk._owned == []
     with caplog.at_level(logging.WARNING, logger="ai_frontdesk.agent"), Store(":memory:") as store:
         Frontdesk(config, ScriptedModel(), store=store).close()
     assert "has an [agenda] and none was given" in caplog.text
+
+
+def test_a_desk_that_waits_for_its_agenda_opens_without_it_and_has_it_from_the_pass_after_it_answers(copy, monkeypatch, agenda):
+    """The agenda is someone else's system: down when the desk starts, the desk still answers, and takes it up
+    at a pass once it answers."""
+    from ai_frontdesk import Inbound, load_config
+
+    down = [True]
+
+    def opening(settings, root):
+        if down[0]:
+            raise McpError("could not reach the server")
+        return agenda
+
+    monkeypatch.setattr("ai_frontdesk.agenda.open_agenda", opening)
+    config = load_config(copy)
+    with pytest.raises(McpError):
+        Frontdesk.open(config, ScriptedModel())
+    model = ScriptedModel(lookup(), [say("We open at 8:00.")], lookup(), [say("We open at 8:00.")])
+    with Frontdesk.open(config, model, wait_for_agenda=True) as desk:
+        assert desk.toolbox.agenda is None and "find_times" not in [t["name"] for t in desk.tools]
+        assert desk.agenda_later.down == "could not reach the server"
+        assert desk.receive(Inbound("+1", "hours?"))[-1].text == "We open at 8:00.", "answered without it"
+        before = desk.prefix
+        desk.tick()
+        assert desk.toolbox.agenda is None, "still down"
+        down[0] = False
+        desk.tick()
+        assert desk.toolbox.agenda is not None and "find_times" in [t["name"] for t in desk.tools] and desk.agenda_later is None
+        assert "## Appointments" in desk.prompt.system and desk.prefix != before
+        assert desk.operator.take()[-1].reason == "the agenda answers again: the agent has it from each person's next conversation"
+        desk.receive(Inbound("+1", "and on Saturdays?"))
+        assert len(desk.store.conversations(1)) == 2, "their next conversation is a new one, with the agenda"
+
+
+def test_an_agenda_that_goes_away_is_opened_again_when_it_is_next_needed(agenda):
+    from ai_frontdesk.agenda import Reopening
+
+    class Flaky:
+        """The reference agenda behind a server that stops once."""
+
+        lists = True
+
+        def __init__(self):
+            self.closed = False
+            self.fail = False
+
+        def services(self):
+            if self.fail:
+                raise McpError("the server is gone")
+            return agenda.services()
+
+        def close(self):
+            self.closed = True
+
+    opened: list[Flaky] = []
+    reopening = Reopening(lambda: opened.append(Flaky()) or opened[-1], pause=0)
+    assert reopening.down == "it was not opened yet" and reopening.services() and len(opened) == 1
+    opened[0].fail = True
+    with pytest.raises(McpError, match="the server is gone"):
+        reopening.services()
+    assert opened[0].closed and reopening.down == "the server is gone"
+    assert reopening.services() and len(opened) == 2 and reopening.down is None
+    waiting = Reopening(lambda: (_ for _ in ()).throw(McpError("refused")), pause=60)
+    with pytest.raises(McpError, match="refused"):
+        waiting.services()
+    with pytest.raises(McpError, match=r"the agenda is not answering \(refused\)"):
+        waiting.services()  # not tried again so soon
 
 
 def noting(part, closed: list):

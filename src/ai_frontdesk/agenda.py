@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from .config import AgendaConfig
-from .mcp import McpClient
+from .mcp import McpClient, McpError
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -179,6 +181,90 @@ class McpAgenda:
 
     def confirm(self, person: Person, appointment: str) -> Appointment:
         return _appointment(self._call("confirm_appointment", person=_person(person), appointment=appointment)["appointment"])
+
+
+class Reopening:
+    """An agenda opened again when it went away: a server that stopped, or was not there when the desk
+    started. Until it answers, each call raises McpError, as a call to an agenda that does not answer does,
+    and a new try waits `pause` seconds after the last one failed."""
+
+    def __init__(self, opening: Callable[[], McpAgenda], pause: float = 30.0):
+        self._opening = opening
+        self._pause = pause
+        self._agenda: McpAgenda | None = None
+        self._failed: tuple[float, str] | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def lists(self) -> bool:
+        """Whether the server offers list_agenda: taken to, until it has answered."""
+        return getattr(self._agenda, "lists", True)
+
+    @property
+    def down(self) -> str | None:
+        """Why the agenda is not open, when it is not."""
+        return None if self._agenda is not None else self._failed[1] if self._failed else "it was not opened yet"
+
+    def open(self) -> McpAgenda:
+        """The agenda, opened now when it is not open. A server that answers without the contract's tools
+        is an AgendaError, as at the start."""
+        with self._lock:
+            if self._agenda is not None:
+                return self._agenda
+            try:
+                self._agenda = self._opening()
+            except McpError as e:
+                self._failed = (time.monotonic(), str(e))
+                raise
+            self._failed = None
+            return self._agenda
+
+    def close(self) -> None:
+        with self._lock:
+            agenda, self._agenda = self._agenda, None
+        if agenda is not None:
+            agenda.close()
+
+    def _use(self, method: str, *args):
+        failed = self._failed
+        if self._agenda is None and failed and time.monotonic() - failed[0] < self._pause:
+            raise McpError(f"the agenda is not answering ({failed[1]})")
+        agenda = self.open()
+        try:
+            return getattr(agenda, method)(*args)
+        except McpError as e:
+            # it went away: the next call opens it again, and this one is closed (a server process stopped)
+            with self._lock:
+                gone = self._agenda is agenda
+                if gone:
+                    self._agenda, self._failed = None, (time.monotonic(), str(e))
+            if gone:
+                agenda.close()
+            raise
+
+    def services(self) -> list[Service]:
+        return self._use("services")
+
+    def slots(self, service: str, start: str, end: str, professional: str | None = None, after: str | None = None) -> list[Slot]:
+        return self._use("slots", service, start, end, professional, after)
+
+    def appointments(self, person: Person, since: str | None = None) -> list[Appointment]:
+        return self._use("appointments", person, since)
+
+    def between(self, start: str, end: str) -> list[Booked]:
+        return self._use("between", start, end)
+
+    def book(self, person: Person, service: str, date: str, time: str, professional: str) -> Appointment:
+        return self._use("book", person, service, date, time, professional)
+
+    def cancel(self, person: Person, appointment: str) -> Appointment:
+        return self._use("cancel", person, appointment)
+
+    def move(self, person: Person, appointment: str, date: str, time: str, professional: str) -> Appointment:
+        return self._use("move", person, appointment, date, time, professional)
+
+    def confirm(self, person: Person, appointment: str) -> Appointment:
+        return self._use("confirm", person, appointment)
 
 
 def open_agenda(config: AgendaConfig, root: str | Path) -> McpAgenda:
