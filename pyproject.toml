@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ai-frontdesk"
 version = "0.1.0"
-description = "The front desk of an appointment-based business, on WhatsApp: an agent harness with a hand-written tool loop, guardrails in code, a mode per subject (draft, autonomous, person) and cost per conversation."
+description = "An agent for the front desk of an appointment-based business: a hand-written tool loop, guardrails in code, a mode per subject (autonomous, draft, person), the agenda over MCP, and cost per conversation."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

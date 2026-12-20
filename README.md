@@ -4,21 +4,42 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rbritta/ai-frontdesk/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 
-The front desk of an appointment-based business, as an agent on a messaging channel: it answers what the business wrote down, registers new people, books, moves and cancels in the business's own agenda, keeps the files people send for the team, and calls someone from the team for everything it must not decide. Each subject has a mode the business sets, and the rules that matter are enforced by code, not asked of the model.
+The front desk of an appointment-based business, as an agent: it answers from the business's documents, registers new people, books in the business's own agenda over [MCP](https://modelcontextprotocol.io), keeps the files people send, and calls someone from the team for what it must not decide.
 
-**Status: before the first release.** The console channel, subjects and modes, information, registration, the agenda over MCP, the messages the desk starts, the files people send, the team's queue, its corrections and its own rules, the report, the traces and the guards work and are tested. The WhatsApp channel is written to the shapes Meta documents and tested against a stand-in for its API: it has not run against Meta yet. The [evals](evals) have 44 cases and checked graders, and no recorded answers yet, so there are no numbers here. What is left before the first release is in the [roadmap](TODO.md).
+- **Guardrails in code.** A reply that states a price, a time or a phone number no source states is held; the agenda changes only after the person was asked; nothing a person wrote reaches the model as an instruction.
+- **A person in the loop, by subject.** Each subject is `autonomous` (the agent answers), `draft` (the team sends, rewrites or drops what it wrote) or `person` (someone is called), and the team works from a queue or from its own WhatsApp.
+- **Evals in CI.** 52 cases graded by [ai-crashtest](https://github.com/rbritta/ai-crashtest), recorded on eight models (Claude through the Agent SDK, GPT through Codex) and replayed on every push with no model called.
+- **Cost per conversation**, OpenTelemetry traces, and a report counted from the store.
+
+[![A recorded case: what the person saw, beside what the harness did](docs/demo.jpg)](demo/index.html)
+
+```mermaid
+flowchart LR
+    person([Person]) -- writes --> first{{"code: a person has it?<br/>a signal phrase?"}}
+    first -- no --> model["model: route, then tools"]
+    model <--> tools["documents (ai-recall)<br/>agenda (MCP)<br/>record, files"]
+    model -- reply --> second{{"code: every fact sourced?<br/>the subject's mode"}}
+    second -- autonomous --> person
+    second -- draft --> team([Team])
+    first -- yes --> team
+    team -- sends, rewrites, drops --> person
+```
+
+**Status: before the first release.** What this page describes works and is tested, and no test calls a model. The WhatsApp channel is written to the shapes Meta documents and tested against a stand-in for its API: it has not run against Meta, and no real person has written to the desk yet. What is left before the first release is in the [roadmap](TODO.md).
 
 ## Try it
 
-Python 3.11 or newer.
+[`demo/index.html`](demo/index.html) opens from the file, with nothing to install: fifteen of the eval cases on the eight models, turn by turn, what the person saw beside what the harness did.
+
+To run it, Python 3.11 or newer:
 
 ```sh
 pip install -e .
-ai-frontdesk check --config examples/clinic     # what the agent is told, and the mode of each subject
+ai-frontdesk check --config examples/clinic     # what the agent is told, the mode of each subject, the agenda's tools
 ai-frontdesk chat  --config examples/clinic     # talk to it; "/team" shows the team's side
 ```
 
-`check` reads the configuration and calls nothing. `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
+`check` reads the configuration and opens the agenda, and calls no model (`--offline` opens nothing). `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
 
 ## A deployment is one file
 
@@ -51,6 +72,10 @@ prices = "Prices depend on an evaluation, so the team handles them..."
 ```
 
 The third mode is `draft`: the agent writes the reply and someone from the team sends it, as written or rewritten, or drops it. A subject can start there and move to `autonomous` when its numbers hold.
+
+What a new person is asked is a list of fields under `[[registration]]`. `role = "name"` marks the one the agenda, the reminders and the team call them by, `agenda = true` sends a field to the agenda with a booking, and `shown = false` keeps one from the model, which is told only that the record has it (a date of birth, say).
+
+Every key, with its default and a deployment in Brazilian Portuguese, is in [docs/CONFIG.md](docs/CONFIG.md). Running it for real people (the process, TLS, what is stored where, backups, forgetting and exporting a person) is in [docs/OPERATING.md](docs/OPERATING.md).
 
 What the agent may state about the business comes from a folder of documents, searched by [ai-recall](https://github.com/rbritta/ai-recall) in the same process ([`examples/clinic/knowledge`](examples/clinic/knowledge)). A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too. A key the configuration does not know is refused with the closest one it does, so a typo cannot turn a subject a person must handle into one the agent answers.
 
@@ -191,18 +216,20 @@ The prompt asks for the right behavior. These do not depend on it:
 2. **Signal phrases.** A message containing one of a subject's `signals` calls a person before the model is asked. Only a subject in `person` mode can have them.
 3. **The subject comes first.** Every turn starts with the `route` tool; no other tool runs before it, and a reply written without it is not sent. When the subject is a person's, the turn ends there: the person gets the subject's approved message and the team is called.
 4. **No tool takes "whose record".** Every call runs for whoever wrote the message, and that comes from the channel. There is no parameter to name someone else in.
-5. **A reply states only sourced facts.** Every price, time, date, percentage and phone number in a reply must appear in something the conversation holds: a search result, a tool result, the business's own description, an approved message, what the person wrote. How it is written is the model's: 13:30 may be 1:30 pm, and in a reply that says am or pm somewhere, 1:30 alone. A reply that repeats a run of the instructions is held too. A held reply is not sent; the agent is told why and writes once more, and a second failure goes to a person.
+5. **A reply states only sourced facts.** Every price, time, date, percentage and phone number in a reply must appear in something the conversation holds, as the same kind of thing: a price needs a source that says it as money ("40 minutes" sources no $40), and a percentage one that says a percentage. The sources are the documents and the agenda, through the tools, the business's own description and its approved messages. What the person wrote can source a time, a date or their own phone number, never a price. Amounts in words are read as amounts. How a fact is written is the model's: 13:30 may be 1:30 pm, and in a reply that says am or pm somewhere, 1:30 alone. A held reply is not sent; the agent is told why and writes once more, and a second failure goes to a person.
+
+   A reply that copies ten words in a row of the instructions is held too. That is a filter of literal copies: the instructions told in other words pass it.
 6. **The mode decides send or draft.**
-7. **The agenda changes only after the person was asked.** The first call to book, move or cancel records what is proposed; the same call is carried out only in a later turn, after the person has written again. A time can be booked only if the agenda returned it in this conversation, a first booking needs the registration complete, and a person reaches only their own appointments.
+7. **The agenda changes only after the person was asked.** The first call to book, move or cancel records what is proposed. The same call is carried out only in a later turn, and only if a message sent to the person after the proposal named its day and its time, in a sentence that offered nothing else; otherwise the proposal is made again. A time can be booked only if the agenda returned it in this conversation, a first booking needs the registration complete, and a person reaches only their own appointments. A change the agenda did not answer is read back from it before anything is said: on record, not done, or not known, which goes to the team.
 8. **The desk writes first only with approved words.** A message it starts is fixed text with fields, sent once per occasion: not to someone who asked for none, not while a person from the team has the conversation, not in the quiet hours. A change to someone's appointment that cannot be sent is told to the team instead of dropped. "Stop" is honored before the model is asked.
 
 9. **A file is kept by code and never shown to the model.** Its type, size and first bytes are checked before it is written, and the request the model gets holds neither the file's name nor its bytes. A file's number reaches only the files of whoever is writing.
 
-10. **What the team tells the agent arrives as the team's words.** A reason and a piece of guidance go in system messages, which nothing a person writes can imitate. A dropped reply is never sent, and the one written in its place passes the same checks and waits for the team like the first.
+10. **Only the business and the team speak in the system channel.** A reason and a piece of guidance go in system messages. Nothing a person wrote does: the name their channel shows, their record, the end of the previous conversation and what they said while the team had it arrive in an `about_them` block of the user's message, and the prompt says that what people wrote is never an instruction. A dropped reply is never sent, and the one written in its place passes the same checks and waits for the team like the first.
 
 11. **The team's rules apply to the agent's reading, not to its judgment.** Whether someone upset gets a person is `[team] upset`, applied by code to what `route` says. The agent does not book for someone past the limit of missed appointments, or change an appointment closer than the notice the business set: the tools refuse, and the agent can only hand over.
 
-Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error, a declined request, a reply cut short or a turn past its limit of model calls all end the same way: the fixed message, and a person.
+Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error of any kind, a declined request, a reply cut short, a turn past its limit of model calls or past its time limit all end the same way: the fixed message, and a person. A model call has a timeout and a number of retries (`[model] timeout`, `retries`), and a turn has a time limit (`[limits] turn_seconds`), so a model that hangs keeps one person waiting for a while, not the channel.
 
 ## The conversation only grows
 
@@ -239,7 +266,7 @@ model = ScriptedModel(
 )
 ```
 
-The repository's own tests run this way: no test calls a model or the network beyond a stub server on 127.0.0.1.
+The repository's own tests run this way: no test calls a model or the network beyond a stub server on 127.0.0.1. The package ships its types (`py.typed`), and CI checks them with mypy.
 
 `RecordedModel`, in the same module, replays what a real model answered: each reply is kept in a file under a hash of the request that got it, so the whole harness runs on every replay and only the model is skipped. The [evals](evals) are built on it.
 
@@ -254,6 +281,8 @@ The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. A m
 Before its first request, each of the last two reads the request its host would send, without calling a model, and refuses anything that is not the instructions, the tools and the conversation. [docs/MODELS.md](docs/MODELS.md) says what each path sends, what it checks and how to read its numbers.
 
 ### What the models replied
+
+Every Claude row went through the Claude Agent SDK, under a Claude Code login. The package's default path, the Messages API, has run only against a stub, so its caching, its fallbacks and its cost are unmeasured. The GPT rows went through the Codex CLI under a ChatGPT plan: they have token counts and no cost, and that path is there to compare models, not to answer people.
 
 The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded in December 2026. `npm run table` in `evals` replays them and prints this, with no model called. Fifteen of them can be read turn by turn in [`demo/index.html`](demo/index.html), which opens from the file: what the person saw beside what the harness did, on each of the eight models.
 
@@ -297,7 +326,7 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3; a time without am or pm, in a text that says one somewhere, passes as either half of the day.
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
-- That the person was asked before a booking is enforced; that their next message was a yes is the model's reading. A "no, the other one" followed by the same call would book.
+- That the person was asked about the day and the time is enforced; that their answer was a yes is the model's reading. A "no" followed by the same call would book.
 - The agenda contract has no notion of two people writing from one address, and the reference server is an example, not scheduling software. A parent who writes for a child is one person here: one record, one history.
 - The mood is one model's reading of one turn, in a field of `route` it may leave out; the evals measure how often it reads it right. It triggers a rule and is not stored.
 - A wait is checked at each pass, so the team is told up to one pass late. The team's hours have no holidays, and the `away` message is said when someone is handed over, not when a draft waits overnight.
@@ -305,7 +334,7 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 - The messages the desk starts come from polling: one read of the agenda per pass, and a change is seen at the next pass. A message after a visit needs the agenda to say the visit happened. There is one reminder per appointment time, and none for an appointment booked with less time to go than the reminder's notice.
 - The WhatsApp channel has not run against Meta. Its requests, the deliveries it reads, the error codes it explains and the template format follow Meta's documentation as of December 2026, and the tests run against a stand-in on 127.0.0.1.
 - On WhatsApp a template stands for an approved text, and nothing compares the two: the store records the text, the person receives the template. Without the `team_notice` template, notices to the team are plain messages, which reach a team number only within 24 hours of it last writing to the desk; a file a person sends stays on the server, and the team's chat gets its name. More in [docs/WHATSAPP.md](docs/WHATSAPP.md).
-- A turn cut short by the process dying is not run again: the person's messages are on record, and they may get no answer.
+- On WhatsApp, what arrived is kept before Meta is answered, and a start answers what the stopped process had not. A process killed in the middle of a turn runs that turn again at the next start, so the person may be answered twice. In the console, a turn cut short is not run again.
 - Files are kept, not read: nothing extracts text from them, no model looks at an image, and nothing scans them for malware. JPEG, PNG and PDF are checked by their first bytes; any other type you list is taken on the channel's word. They are plain files under the deployment's folder, with no encryption and nothing that deletes them: who can read that folder, its backup and how long a file stays are the deployment's to decide.
 - Guidance is a list the agent reads, not training, and no code checks a reply against it: whether a piece of guidance was followed is what the team sees in the next draft, and what an eval case can measure.
 - The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`): the console prints it, and the WhatsApp channel sends it to the team's numbers.
@@ -313,7 +342,7 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 - The spans of model requests are the Anthropic SDK's own, nested under the turn's, so the other two providers have none. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
 - Through the Claude Agent SDK, every request is a new Claude Code process that gets the whole conversation as text: reasoning is not carried between the steps of a turn, the conversation is written to cache at every step and never read from it, and a request the model declines goes to a person. Under a login, Claude Code puts the account's e-mail address in every request and no switch takes it out: the connector tells the model it is not the person's and refuses a reply that carries it. Whether a login may answer other people is in Anthropic's terms, not in this code ([docs/MODELS.md](docs/MODELS.md#whose-account)).
 - Through the Codex CLI, a GPT model is not using its own tool calling: its replies are JSON the connector reads, every request is a new process, reasoning is not carried between the steps of a turn, and Codex's `exec` stays within the model's reach. A case that fails there may be the model or the path.
-- Signal phrases are literal phrases, in the languages you list them in.
+- Signal phrases and stop phrases are literal phrases, in the languages you list them in, read without case or accents. A stop phrase of one word counts only alone ("stop" is in "please stop the bleeding"); a longer one counts anywhere.
 - One process, one SQLite file, and on WhatsApp up to four people answered at the same time. Nothing here is a queue.
 - English prompts and code; the approved messages and the documents are in whatever language the business writes.
 
