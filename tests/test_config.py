@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -403,3 +404,12 @@ def test_the_team_reads_its_own_words_and_writes_its_own_commands(tmp_path):
     refuses("`enviar` stands for 'mandar', and the commands are", team__commands={"enviar": "mandar"})
     refuses("`drop` is already the name of a command", team__commands={"drop": "send"})
     refuses("`Enviar` must be one word in lowercase", team__commands={"Enviar": "send"})
+
+
+def test_the_deployment_in_portuguese_on_the_config_page_parses(tmp_path):
+    page = (Path(__file__).resolve().parent.parent / "docs" / "CONFIG.md").read_text(encoding="utf-8")
+    block = page.split("```toml pt-BR\n", 1)[1].split("```", 1)[0]
+    config = parse_config(tomllib.loads(block), tmp_path)
+    assert config.agenda.subject == "agenda" and config.outreach.date_format == "%d/%m/%Y"
+    assert config.team.command("fila") == "queue" and config.team.language == "Brazilian Portuguese"
+    assert [f.name for f in config.registration] == ["nome", "nascimento"]

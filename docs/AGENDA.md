@@ -22,7 +22,9 @@ A command runs from the folder of `frontdesk.toml`; `{python}` is the Python tha
 
 Dates are `YYYY-MM-DD` and times `HH:MM` (24 hours), both on the business's own clock: the server owns the time zone, and the front desk never converts.
 
-`person` is who an appointment is for: `{"channel": "whatsapp", "address": "+12075550100", "name": "Ada Byron"}`. The channel and the address are the ones the message arrived from, set by the harness and never by the model; `name` is there when the person is registered. Telling which of its own records that address belongs to is the server's job.
+`person` is who an appointment is for: `{"channel": "whatsapp", "address": "12075550100", "name": "Ada Byron"}`. The channel and the address are the ones the message arrived from, set by the harness and never by the model; `name` is there when the person is registered. Telling which of its own records that address belongs to is the server's job.
+
+On WhatsApp the address is the digits WhatsApp reports for the person (`wa_id`): the country code and the number, with no `+`, no spaces and no punctuation. It is not always the number people dial. A Brazilian mobile number can arrive without its ninth digit (`554199998888` for `+55 41 9 9999-8888`), so a server that matches people by phone must match both forms, or the person the desk knows and the one the agenda has are two people: the agent sees none of their appointments, and a reminder is not matched to their answer. The console channel's addresses are whatever was typed (`--as`).
 
 | Tool | Arguments | Answers |
 |---|---|---|

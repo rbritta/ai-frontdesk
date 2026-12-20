@@ -177,7 +177,7 @@ A message the API refuses, and one WhatsApp accepts and later reports as failed,
 - Without `team_notice`, notices to the team are plain messages, so they reach a team number only within 24 hours of that number last writing to the desk's. The queue is in the store either way: `queue` shows it.
 - A file a person sends stays on the server. The team's chat gets its name and where it was kept, not the file.
 - A turn cut short by the process dying is not run again: its messages are on record, and the person may get no answer. The team sees them with `who`.
-- An address is the digits WhatsApp reports for the person (`wa_id`), which in some countries is not the number people dial: a Brazilian mobile number can come without its ninth digit. The agenda must hold the same digits for a reminder to reach the same person the desk knows, and so must `team`.
+- An address is the digits WhatsApp reports for the person (`wa_id`), which in some countries is not the number people dial: a Brazilian mobile number can come without its ninth digit. The agenda must match both forms, and `team` must hold the digits WhatsApp reports ([AGENDA.md](AGENDA.md#the-tools)).
 - Messages the team sends from the WhatsApp Business app on the same number are not seen by the desk.
 - No message is marked as read, and no typing indicator is shown.
 - Up to four people are answered at the same time; the others wait their turn.
