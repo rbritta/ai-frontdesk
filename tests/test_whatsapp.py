@@ -11,6 +11,7 @@ import json
 import logging
 import shutil
 import signal
+import socket
 import threading
 import time
 import urllib.error
@@ -21,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from ai_frontdesk import ConfigError, Store, parse_config
+from ai_frontdesk import whatsapp
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.cli import main
 from ai_frontdesk.config import WhatsAppConfig
@@ -873,6 +875,93 @@ def test_a_fault_while_reading_a_delivery_is_a_500_and_is_logged(listening, monk
     with caplog.at_level(logging.ERROR, logger="ai_frontdesk.whatsapp"):
         assert ask(f"{at}/webhook", b"{}", {"X-Hub-Signature-256": sign(b"{}")})[0] == 500
     assert "a delivery from Meta could not be read" in caplog.text
+
+
+def closed_within(connection: socket.socket, seconds: float, answer: list | None = None) -> float | None:
+    """How long the server took to close the connection, or None if it was still open after `seconds`. What
+    it answered, if anything, goes in `answer`."""
+    start = time.monotonic()
+    connection.settimeout(seconds)
+    try:
+        while data := connection.recv(1024):
+            if answer is not None:
+                answer.append(data)
+    except TimeoutError:
+        return None
+    except ConnectionError:
+        pass
+    return time.monotonic() - start
+
+
+def opened(at: str, start: bytes) -> socket.socket:
+    host, port = at.removeprefix("http://").split(":")
+    connection = socket.create_connection((host, int(port)), timeout=5)
+    connection.sendall(start)
+    return connection
+
+
+SLOW = b"POST /webhook HTTP/1.1\r\nHost: x\r\nX-Hub-Signature-256: sha256=00\r\nContent-Length: 1000\r\n\r\n0123456789"
+
+
+@pytest.mark.parametrize("stalls_in", ["the body", "the headers", "the request line"])
+def test_a_client_that_stops_writing_is_closed(listening, monkeypatch, stalls_in):
+    monkeypatch.setattr(whatsapp, "READ_SECONDS", 0.3, raising=False)
+    channel, at = listening()
+    start = {"the body": SLOW, "the headers": SLOW[:40], "the request line": b"POST /web"}[stalls_in]
+    with opened(at, start) as connection:
+        took = closed_within(connection, 5)
+    assert took is not None and took < 3
+    assert channel.desk.model.requests == []
+
+
+def test_a_client_that_writes_a_byte_at_a_time_is_closed_when_its_time_is_up(listening, monkeypatch):
+    monkeypatch.setattr(whatsapp, "READ_SECONDS", 0.3, raising=False)
+    monkeypatch.setattr(whatsapp, "REQUEST_SECONDS", 0.8, raising=False)
+    _, at = listening()
+    start = time.monotonic()
+    with opened(at, SLOW) as connection:
+        try:
+            for _ in range(60):  # never quiet for long, and never done
+                connection.sendall(b"x")
+                time.sleep(0.05)
+        except ConnectionError:
+            pass
+        took = closed_within(connection, 5)
+    assert took is not None and time.monotonic() - start < 3.5
+
+
+def test_connections_past_the_limit_are_closed_and_the_next_are_served(listening, monkeypatch):
+    monkeypatch.setattr(whatsapp, "READ_SECONDS", 0.5, raising=False)
+    monkeypatch.setattr(whatsapp, "CONNECTIONS", 2, raising=False)
+    _, at = listening()
+    held = [opened(at, b"POST /web") for _ in range(2)]
+    time.sleep(0.1)
+    try:
+        with opened(at, b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n") as third:
+            answer = []
+            assert closed_within(third, 0.3, answer) is not None and answer == [], "closed unanswered while two are served"
+    finally:
+        for connection in held:
+            connection.close()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        try:
+            if ask(f"{at}/health")[0] == 200:
+                break
+        except (ConnectionError, urllib.error.URLError):
+            time.sleep(0.05)
+    else:
+        pytest.fail("not served once the others were closed")
+
+
+def test_an_unsigned_body_is_drained_and_never_reaches_the_channel(listening, monkeypatch):
+    channel, at = listening()
+    reads = []
+    monkeypatch.setattr(channel, "webhook", lambda body, signature: reads.append(body) or 200)
+    body = b"x" * 200_000
+    assert ask(f"{at}/webhook", body)[0] == 401
+    assert ask(f"{at}/elsewhere", body)[0] == 404
+    assert reads == []
 
 
 def test_the_verify_token_is_never_logged(listening, caplog):

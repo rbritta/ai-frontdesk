@@ -49,7 +49,7 @@ frontdesk.example.com {
 }
 ```
 
-Only `/webhook` and `/health` are served; anything else is a 404. Every delivery is checked against the app secret before it is read, whatever the proxy does.
+Only `/webhook` and `/health` are served; anything else is a 404. Every delivery is checked against the app secret before it is read, whatever the proxy does. A client that writes slowly cannot hold the process: a connection gets 10 seconds of silence and 30 in all, and 32 are served at once ([WHATSAPP.md](WHATSAPP.md#running-it)). A proxy that buffers the request and limits connections per address does this better.
 
 ## What it keeps, and where
 

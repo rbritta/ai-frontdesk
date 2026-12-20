@@ -18,12 +18,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import http.client
+import io
 import json
 import logging
 import mimetypes
 import queue
+import socket
 import string
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,6 +54,12 @@ WINDOW = timedelta(hours=24)
 TURNS = 4
 # a webhook body larger than this is refused unread
 BODY_LIMIT = 5 * 1_048_576
+# a connection that sends nothing for this many seconds is closed, and so is one whose request is not all in
+# after REQUEST_SECONDS: a client that writes slowly, on purpose or not, cannot hold a thread
+READ_SECONDS = 10
+REQUEST_SECONDS = 30
+# connections served at once; past these, a new one is closed unanswered
+CONNECTIONS = 32
 # how many message ids are remembered: to tell which message a late failure is about, and a delivery repeated
 REMEMBERED = 2000
 
@@ -689,12 +698,66 @@ def _loaded(body: str) -> Received:
     )
 
 
+class _Within(io.RawIOBase):
+    """A connection read against a deadline: past it, or after `READ_SECONDS` with nothing, the read times out."""
+
+    def __init__(self, connection: socket.socket, seconds: float):
+        self._connection = connection
+        self._end = time.monotonic() + seconds
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        left = self._end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the request was not all in within the time a request has")
+        self._connection.settimeout(min(left, READ_SECONDS))
+        return self._connection.recv_into(buffer)
+
+
+class _Server(ThreadingHTTPServer):
+    """One thread for each connection, up to `CONNECTIONS` at once."""
+
+    def __init__(self, address: tuple[str, int], handler, connections: int):
+        super().__init__(address, handler)
+        self._slots = threading.BoundedSemaphore(connections)
+        self._connections = connections
+        self._told = float("-inf")
+
+    def process_request(self, request, client_address) -> None:
+        if not self._slots.acquire(blocking=False):
+            if time.monotonic() - self._told > 60:  # once a minute at most: whoever does this does it a lot
+                self._told = time.monotonic()
+                log.warning("connections to the webhook are closed unanswered: %d are being served already", self._connections)
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
 def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> ThreadingHTTPServer:
-    """The webhook as an HTTP server: Meta's check of the address on GET, its deliveries on POST; and `/health`."""
+    """The webhook as an HTTP server: Meta's check of the address on GET, its deliveries on POST; and `/health`.
+    A connection gets `READ_SECONDS` of silence and `REQUEST_SECONDS` in all, and `CONNECTIONS` are served at once."""
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "ai-frontdesk"
         sys_version = ""
+        timeout = READ_SECONDS
+
+        def setup(self) -> None:
+            super().setup()
+            self.rfile.close()  # an open one would keep the connection open after it is closed
+            self.rfile = io.BufferedReader(_Within(self.connection, REQUEST_SECONDS))
 
         def do_GET(self) -> None:
             url = urllib.parse.urlsplit(self.path)
@@ -712,16 +775,28 @@ def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> Thre
                 return self._answer(411)
             if int(length) > BODY_LIMIT:
                 return self._answer(413)
-            # read before any answer: a body left unread resets the connection under the client's feet
-            body = self.rfile.read(int(length))
-            if urllib.parse.urlsplit(self.path).path != PATH:
+            signature = self.headers.get("X-Hub-Signature-256")
+            mine = urllib.parse.urlsplit(self.path).path == PATH
+            # read before any answer: a body left unread resets the connection under the client's feet; one that
+            # cannot be a delivery is read and not kept
+            body = self._body(int(length), keep=mine and signature is not None)
+            if not mine:
                 return self._answer(404)
+            if signature is None:
+                return self._answer(401)
             try:
-                status = channel.webhook(body, self.headers.get("X-Hub-Signature-256"))
+                status = channel.webhook(body, signature)
             except Exception:
                 log.exception("a delivery from Meta could not be read")
                 status = 500
             return self._answer(status)
+
+        def _body(self, length: int, keep: bool) -> bytes:
+            if keep:
+                return self.rfile.read(length)
+            while length > 0 and (chunk := self.rfile.read(min(length, 65536))):
+                length -= len(chunk)
+            return b""
 
         def _answer(self, status: int, text: str = "", kind: str = "text/plain") -> None:
             data = text.encode()
@@ -735,4 +810,4 @@ def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> Thre
             # never the query string: Meta's check of the address carries the verify token in it
             log.debug("%s %s", getattr(self, "command", "?"), urllib.parse.urlsplit(getattr(self, "path", "")).path)
 
-    return ThreadingHTTPServer((host, port), Handler)
+    return _Server((host, port), Handler, CONNECTIONS)
