@@ -13,13 +13,11 @@ class People(Base):
     def contact(self, channel: str, address: str, name: str | None = None) -> Contact:
         """The person behind an address, created the first time they write."""
         with self._lock:
-            self._run(
-                "INSERT INTO contacts (channel, address, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (channel, address) DO NOTHING",
-                channel,
-                address,
-                name,
-                self._now(),
-            )
+            # looked up first: an insert that meets the address would still use up a number
+            if self._one("SELECT id FROM contacts WHERE channel = ? AND address = ?", channel, address) is None:
+                self._run(
+                    "INSERT INTO contacts (channel, address, name, created_at) VALUES (?, ?, ?, ?)", channel, address, name, self._now()
+                )
             if name:
                 self._run("UPDATE contacts SET name = ? WHERE channel = ? AND address = ? AND name IS NULL", name, channel, address)
             return self._contact(self._one("SELECT * FROM contacts WHERE channel = ? AND address = ?", channel, address))

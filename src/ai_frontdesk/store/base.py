@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass, field
@@ -11,7 +12,7 @@ from typing import Callable, Self, TypeVar
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS contacts (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   channel TEXT NOT NULL,
   address TEXT NOT NULL,
   name TEXT,
@@ -57,7 +58,7 @@ CREATE TABLE IF NOT EXISTS handoffs (
   released_at TEXT
 );
 CREATE TABLE IF NOT EXISTS drafts (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   contact_id INTEGER NOT NULL REFERENCES contacts(id),
   subject TEXT,
   text TEXT NOT NULL,
@@ -77,7 +78,7 @@ CREATE TABLE IF NOT EXISTS guidance (
   removed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS notices (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   contact_id INTEGER,
   kind TEXT NOT NULL,
   text TEXT NOT NULL DEFAULT '',
@@ -210,6 +211,10 @@ CREATE TABLE IF NOT EXISTS held (
   sent_at TEXT
 );
 """
+# tables whose ids the team uses ("#5", "send 12"): a deleted one's number is never given to another row
+NEVER_REUSED = ("contacts", "drafts", "notices")
+# what waits for the quiet hours to end: the team's changes to tell people, kept between passes
+OUTREACH_WAITING = "outreach_waiting"
 # columns added after a table first existed: a file from an earlier version gets them when it is opened
 ADDED = (
     ("contacts", "opted_out_at", "TEXT"),
@@ -344,6 +349,31 @@ class Base:
         for table, column, kind in ADDED:
             if column not in {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        for table in NEVER_REUSED:
+            self._never_reuse(table)
+
+    def _never_reuse(self, table: str) -> None:
+        """Give a table from an earlier version AUTOINCREMENT ids: the team names people, drafts and notices
+        by their number, and without it SQLite gives a deleted one's number to the next row."""
+        sql = self._db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()["sql"]
+        if "AUTOINCREMENT" in sql.upper():
+            return
+        new = re.sub(r"\bid INTEGER PRIMARY KEY\b", "id INTEGER PRIMARY KEY AUTOINCREMENT", sql, count=1)
+        new = re.sub(rf'^CREATE TABLE\s+"?{table}"?', f"CREATE TABLE {table}_rebuilt", new)
+        self._db.execute("PRAGMA foreign_keys=OFF")
+        try:
+            self._db.execute("BEGIN")
+            self._db.execute(new)
+            self._db.execute(f"INSERT INTO {table}_rebuilt SELECT * FROM {table}")
+            self._db.execute(f"DROP TABLE {table}")
+            self._db.execute(f"ALTER TABLE {table}_rebuilt RENAME TO {table}")
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        finally:
+            self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.executescript(SCHEMA)
 
     def close(self) -> None:
         with self._lock:

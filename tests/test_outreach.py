@@ -520,3 +520,32 @@ def test_a_yes_to_a_reminder_is_not_a_yes_to_what_the_agent_proposed(desk_of, ag
     desk.receive(Inbound("+1", "Yes! See you then"))
     assert agenda.appointments(ADA)[0].status != "cancelled"
     assert json.loads(desk.model.requests[3]["messages"][-1]["content"][1]["content"])["status"] == "waiting for the person's yes"
+
+
+def test_after_a_person_is_forgotten_their_appointments_are_not_news(desk_of, agenda, wednesday, clock, config):
+    desk = desk_of(config=rules(config, OutreachRule("booked", "reminder", "autonomous")), agenda=agenda)
+    desk.tick()
+    ada = desk.store.contact("console", "+1", "Ada Byron")
+    desk.store.forget(ada.id)
+    assert {(r["channel"], r["address"], r["name"]) for r in desk.store.seen().values()} == {("", "", None)}
+    clock.advance(minutes=10)
+    assert desk.tick() == [], "an appointment the desk had seen is not one the team just booked"
+
+
+def test_a_forgotten_person_is_not_told_what_waited_for_the_morning(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=12)  # Monday 21:00
+    agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
+    desk.tick()
+    gone, _ = desk.store.forget(desk.store.contact("console", "+1").id)
+    assert gone["outreach_waiting"] == 1
+    clock.advance(hours=11, minutes=5)  # Tuesday 08:05
+    assert [o.template for o in desk.tick()] == [], "nothing that waited for the morning is left with their address"
+
+
+def test_an_appointment_a_forgotten_person_had_is_not_told_cancelled_to_nobody(desk, agenda, wednesday, clock):
+    desk.tick()
+    desk.store.forget(desk.store.contact("console", "+1").id)
+    agenda._db.execute("DELETE FROM appointments")  # a server that deletes what it cancels
+    clock.advance(minutes=10)
+    assert desk.tick() == [] and desk.operator.take() == [] and desk.store.outreach() == []

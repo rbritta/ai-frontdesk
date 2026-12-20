@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .base import Base
+from .base import OUTREACH_WAITING, Base
 
 # the tables whose rows are one person's, by their `contact_id`
 OWN = (
@@ -85,7 +85,16 @@ class Privacy(Base):
                     gone[table] = self._run(f"DELETE FROM {table} WHERE contact_id = ?", contact_id).rowcount
                 gone["conversations"] = self._run("DELETE FROM conversations WHERE contact_id = ?", contact_id).rowcount
                 who = (contact["channel"], contact["address"])
-                gone["agenda_seen"] = self._run("DELETE FROM agenda_seen WHERE channel = ? AND address = ?", *who).rowcount
+                # what the desk saw in the agenda stays, without who it was for: the next pass must not take
+                # their appointments for new ones the team just booked, and announce them
+                gone["agenda_seen"] = self._run(
+                    "UPDATE agenda_seen SET channel = '', address = '', name = NULL, service = '' WHERE channel = ? AND address = ?", *who
+                ).rowcount
+                waiting = json.loads(self.meta(OUTREACH_WAITING) or "[]")
+                kept = [w for w in waiting if (w["person"]["channel"], w["person"]["address"]) != who]
+                if len(kept) != len(waiting):
+                    self.set_meta(OUTREACH_WAITING, json.dumps(kept))
+                    gone["outreach_waiting"] = len(waiting) - len(kept)
                 gone["inbox"] = self._run("DELETE FROM inbox WHERE channel = ? AND sender = ?", *who).rowcount
                 gone["contacts"] = self._run("DELETE FROM contacts WHERE id = ?", contact_id).rowcount
                 self._run("COMMIT")

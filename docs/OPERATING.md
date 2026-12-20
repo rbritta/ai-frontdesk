@@ -68,7 +68,7 @@ chown -R frontdesk: /srv/frontdesk/clinic/.frontdesk
 chmod -R go-rwx /srv/frontdesk/clinic/.frontdesk
 ```
 
-Nothing deletes them on a schedule: how long a message or a file stays is the deployment's decision. `ai-frontdesk forget #5 --yes` deletes everything about one person (their messages, record, drafts, turns, the files they sent) and says what it deleted; without `--yes` it only says what would go. `ai-frontdesk export #5` prints it all as JSON first. The agenda keeps its own record of them, which is the agenda's to delete.
+Nothing deletes them on a schedule: how long a message or a file stays is the deployment's decision. `ai-frontdesk forget #5 --yes` deletes everything about one person (their messages, record, drafts, turns, the files they sent) and says what it deleted; without `--yes` it only says what would go. `ai-frontdesk export #5` prints it all as JSON first. Their number is never given to anyone else, so a notice the team still has that says #5 reaches nobody. The appointments the desk had seen stay, without who they were for, so the next pass does not take them for new ones and announce them; a change that waited for the quiet hours to end is dropped. The agenda keeps its own record of them, which is the agenda's to delete: while it still holds their appointments, the desk reads them again at the next pass, with their address, and its reminders go.
 
 ## Backups
 

@@ -137,3 +137,39 @@ def test_when_a_person_last_wrote(store, clock):
     store.log(ada.id, "out", "hello!")
     store.log(ada.id, "team", "a person here")
     assert store.last_from(ada.id) == wrote, "what the desk and the team sent does not count"
+
+
+def test_a_forgotten_persons_number_is_never_given_to_someone_else(store):
+    store.contact("whatsapp", "+1", "Ada")
+    bo = store.contact("whatsapp", "+2", "Bo")
+    draft = store.add_draft(bo.id, "information", "hi Bo")
+    store.forget(bo.id)
+    cy = store.contact("whatsapp", "+3", "Cy")
+    assert cy.id == 3, "the team may still have a notice that says #2"
+    assert store.add_draft(cy.id, "information", "hi Cy").id == draft.id + 1
+    with pytest.raises(LookupError, match="no contact 2"):
+        store.contact_by_id(2)
+    store.contact("whatsapp", "+1")
+    assert store.contact("whatsapp", "+4").id == 4, "writing again uses up no number"
+
+
+def test_a_file_from_before_gets_numbers_that_are_never_reused(tmp_path, clock):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    with Store(path, clock) as store:
+        store.contact("whatsapp", "+1", "Ada")
+        store.contact("whatsapp", "+2", "Bo")
+    db = sqlite3.connect(path)  # as an earlier version made it: ids SQLite may reuse
+    old = db.execute("SELECT sql FROM sqlite_master WHERE name = 'contacts'").fetchone()[0].replace(" AUTOINCREMENT", "")
+    db.executescript(
+        "PRAGMA foreign_keys=OFF; BEGIN;"
+        f"{old.replace('CREATE TABLE contacts', 'CREATE TABLE contacts_old')};"
+        "INSERT INTO contacts_old SELECT * FROM contacts; DROP TABLE contacts; ALTER TABLE contacts_old RENAME TO contacts; COMMIT;"
+    )
+    db.close()
+    with Store(path, clock) as store:
+        assert "AUTOINCREMENT" in store._one("SELECT sql FROM sqlite_master WHERE name = 'contacts'")["sql"]
+        assert store.contact("whatsapp", "+2").name == "Bo", "the rows are kept"
+        store.forget(2)
+        assert store.contact("whatsapp", "+3").id == 3

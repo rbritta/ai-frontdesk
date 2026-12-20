@@ -28,6 +28,7 @@ from .config import Config, OutreachConfig, OutreachRule
 from .mcp import McpError
 from .operator import Notice
 from .store import Contact
+from .store.base import OUTREACH_WAITING
 
 # how long after its moment a message is still worth sending: a desk that was down for a week does not
 # come back asking how a visit of nine days ago went
@@ -37,7 +38,7 @@ UNTIL = "agenda_until"
 DOWN = "agenda_down"
 # the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
 # until a pass outside those hours sends them
-WAITING = "outreach_waiting"
+WAITING = OUTREACH_WAITING
 # what `deliver` returns for an occasion that waits for the quiet hours to end
 LATER = object()
 CHANGES = ("booked", "moved", "cancelled")
@@ -159,6 +160,8 @@ def changes(store, held: list[Booked], first: date, last: date, now: datetime) -
     for was in before.values():
         # one the agenda no longer shows at all, inside the dates asked for: a server that deletes what it cancels
         gone = was["appointment"] not in current and first.isoformat() <= was["date"] <= last.isoformat() and was["status"] in STANDING
+        # a forgotten person's appointment is remembered without them: there is nobody to tell
+        gone = gone and bool(was["address"])
         if gone:
             a = _remembered({**was, "status": CANCELLED})
             person = Person(was["channel"], was["address"], was["name"])
