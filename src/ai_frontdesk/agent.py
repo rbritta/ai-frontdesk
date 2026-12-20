@@ -70,6 +70,9 @@ GUIDANCE_LENGTH = 400
 SECOND_TRIES = 1
 # tools whose result repeats what the person wrote: theirs, like their messages, and no source of a price
 ECHOES = ("save_registration",)
+# results that report what did not happen, or restate what the agent asked for: a refusal repeats the
+# agent's own arguments back ("Dr. Promo $99 does not do..."), so it can source a time but never a price
+UNSOURCED = ("not done", "refused by the agenda", "not known", "waiting for the person's yes")
 
 
 @dataclass(frozen=True)
@@ -708,9 +711,10 @@ class _TurnRun:
 
     def evidence(self) -> tuple[list[str], list[str]]:
         """Everything a reply's facts may come from, in two parts. The sources: the business's description and
-        fixed messages, what the system said, what the tools returned. And what people wrote: the person's
-        messages, `about_them`, and a tool's result that repeats them, which source a time or a date but never
-        a price. Never what the agent itself wrote."""
+        fixed messages, what the system said, the data the tools returned. And what people wrote: the person's
+        messages, `about_them`, a tool's result that repeats them, and a tool's error, refusal or proposal,
+        which repeat what the agent asked for: these source a time or a date but never a price. Never what
+        the agent itself wrote."""
         sources: list[str] = [self.desk.prompt.about, *self.config.messages.values()]
         said: list[str] = []
         echoes: set[str] = set()
@@ -723,7 +727,9 @@ class _TurnRun:
             else:
                 for b in message["content"]:
                     if b.get("type") == "tool_result":
-                        (said if b.get("tool_use_id") in echoes else sources).append(_text(b.get("content")))
+                        text = _text(b.get("content"))
+                        data = b.get("tool_use_id") not in echoes and not b.get("is_error") and _data(text)
+                        (sources if data else said).append(text)
                     else:
                         said.append(b.get("text") or "")
         return sources, said
@@ -848,6 +854,15 @@ def finished(transcript: list[dict]) -> bool:
         return False
     content = transcript[-1]["content"]
     return isinstance(content, str) or not any(b.get("type") == "tool_use" for b in content)
+
+
+def _data(text: str) -> bool:
+    """Whether a tool's result is data a tool looked up, rather than the harness's words or a refusal."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return False  # the harness's own sentences ("Not run: ...") are not data
+    return not (isinstance(body, dict) and body.get("status") in UNSOURCED)
 
 
 def _text(content) -> str:

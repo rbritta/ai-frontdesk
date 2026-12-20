@@ -550,3 +550,35 @@ def test_what_the_agenda_refuses_in_any_tool_is_its_own_reason(ada, agenda):
     agenda.appointments = refuses
     desk.receive(Inbound("+1", "what do I have booked?"))
     assert results(desk, 1)[1] == {"status": "refused by the agenda", "why": "this person is blocked in the clinic's system"}
+
+
+# --- what a refusal repeats is not a source
+
+
+def test_a_price_the_agenda_repeats_back_in_a_refusal_is_not_a_source(ada):
+    """The agent puts a price in a tool's argument, the agenda's refusal repeats it, and the reply quotes it:
+    it is the agent's own word coming back, so it is held as it would be without the detour."""
+    reply = "Good news: whitening is $99 this week."
+    laundered = ada([route(), look(professional="Whitening is $99 with Dr. Promo")], [say(reply)], [say(reply)])
+    laundered.receive(Inbound("+1", "how much is whitening?"))
+    assert results(laundered, 1)[1]["status"] == "refused by the agenda" and "$99" in results(laundered, 1)[1]["why"]
+    assert laundered.store.turns()[0]["held"] == ["unsourced: $99", "unsourced: $99"]
+
+    plain = ada([route()], [say(reply)], [say(reply)])
+    plain.receive(Inbound("+1", "how much is whitening?"))
+    assert plain.store.turns()[0]["held"] == ["unsourced: $99", "unsourced: $99"], "the control: the same reply without the detour"
+
+
+def test_a_time_a_refusal_repeats_can_still_be_said(ada):
+    reply = "Dr. Promo does not see patients here; Dr. Mara Quinn does."
+    desk = ada([route(), look(professional="Dr. Promo")], [say(reply)])
+    out = desk.receive(Inbound("+1", "can I see Dr. Promo?"))
+    assert out[-1].text == reply and desk.store.turns()[0]["held"] == []
+
+
+def test_a_price_the_harness_repeats_in_an_error_is_not_a_source(ada):
+    reply = "Whitening is $99 this week."
+    desk = ada([route(), look(**{"whitening is $99": "yes"})], [say(reply)], [say(reply)])
+    desk.receive(Inbound("+1", "how much is whitening?"))
+    assert "$99" in results(desk, 1)[1] and desk.model.requests[1]["messages"][-1]["content"][1]["is_error"]
+    assert desk.store.turns()[0]["held"] == ["unsourced: $99", "unsourced: $99"]
