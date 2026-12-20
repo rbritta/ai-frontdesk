@@ -458,3 +458,42 @@ def test_a_store_from_before_gets_the_new_columns(tmp_path):
         assert (store.draft(1).origin, store.draft(1).about) == ("reply", "")
     with Store(path) as store:
         assert store.pending_drafts(1, origin="reply")[0].text == "hello"
+
+
+def test_a_change_seen_in_the_quiet_hours_goes_out_after_them(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=12)  # Monday 21:00
+    agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
+    assert desk.tick() == [] and desk.store.outreach() == [], "waits: nothing reaches the person at night"
+    clock.advance(hours=10)  # Tuesday 07:00, still quiet
+    assert desk.tick() == []
+    clock.advance(hours=1, minutes=5)  # 08:05
+    (sent,) = desk.tick()
+    assert sent.template == "moved" and "Thursday, 2026-03-05, at 14:00" in sent.text and "it was Wednesday at 10:00" in sent.text
+    assert desk.tick() == [], "and once"
+
+
+def test_moved_twice_in_one_night_is_one_message_from_where_it_was(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=12)  # Monday 21:00
+    agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
+    desk.tick()
+    clock.advance(hours=1)
+    agenda.move(ADA, wednesday.id, "2026-03-05", "15:00", MARA)
+    desk.tick()
+    clock.advance(hours=10, minutes=5)  # Tuesday 08:05
+    (sent,) = desk.tick()
+    assert "Thursday, 2026-03-05, at 15:00" in sent.text and "it was Wednesday at 10:00" in sent.text
+
+
+def test_a_move_cancelled_the_same_night_is_not_told_as_a_move(desk, agenda, wednesday, clock):
+    desk.tick()
+    clock.advance(hours=12)  # Monday 21:00
+    agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
+    desk.tick()
+    clock.advance(hours=1)
+    agenda.cancel(ADA, wednesday.id)
+    desk.tick()
+    assert [n.kind for n in desk.operator.take()] == ["draft"], "the cancellation is the example's draft"
+    clock.advance(hours=10, minutes=5)
+    assert desk.tick() == [], "no message about a time that no longer stands"

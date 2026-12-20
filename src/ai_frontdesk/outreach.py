@@ -17,8 +17,9 @@ be a yes to."""
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 
 from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person
@@ -34,6 +35,12 @@ GRACE = timedelta(hours=24)
 # the last date the desk had read up to: an appointment beyond it is not new, it was out of sight
 UNTIL = "agenda_until"
 DOWN = "agenda_down"
+# the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
+# until a pass outside those hours sends them
+WAITING = "outreach_waiting"
+# what `deliver` returns for an occasion that waits for the quiet hours to end
+LATER = object()
+CHANGES = ("booked", "moved", "cancelled")
 
 
 @dataclass(frozen=True)
@@ -69,15 +76,57 @@ def tick(desk) -> list:
         return []
     store.set_meta(DOWN, "")
     out = []
-    for occasion in [*changes(store, held, first, last, now), *due(config, held, now)]:
+    later: list[Occasion] = []
+    for occasion in [*waiting(store, held), *changes(store, held, first, last, now), *due(config, held, now)]:
         rule = rule_for(config, occasion.when, occasion.appointment.service)
         if rule is not None:
             with desk._lock_for((occasion.person.channel, occasion.person.address)):
                 sent = deliver(desk, config, rule, occasion, now)
-            if sent is not None:
+            if sent is LATER:
+                if occasion.when in CHANGES:
+                    later.append(occasion)
+            elif sent is not None:
                 out.append(sent)
+    keep(store, later)
     unanswered(desk, config, held, now)
     return out
+
+
+def waiting(store, held: list[Booked]) -> list[Occasion]:
+    """The team's changes a pass in the quiet hours kept for later, as the agenda shows them now: one cancelled
+    since is no longer news of a booking or a move, and one moved again is told at its new time."""
+    now_held = {b.appointment.id: b for b in held}
+    found = []
+    for kept in json.loads(store.meta(WAITING) or "[]"):
+        a, person = Appointment(**kept["appointment"]), Person(**kept["person"])
+        old = Appointment(**kept["old"]) if kept.get("old") else None
+        current = now_held.get(a.id)
+        if current is not None:
+            a, person = current.appointment, current.person
+        if kept["when"] != "cancelled" and a.status not in STANDING:
+            continue
+        found.append(Occasion(kept["when"], person, a, old))
+    return found
+
+
+def keep(store, later: list[Occasion]) -> None:
+    """What waits for the quiet hours to end, one occasion per appointment: the latest."""
+    last: dict[str, Occasion] = {}
+    for occasion in later:
+        was = last.get(occasion.appointment.id)
+        # moved twice in one night: one message, from where it was to where it is
+        old = was.old if was is not None and was.old is not None else occasion.old
+        last[occasion.appointment.id] = Occasion(occasion.when, occasion.person, occasion.appointment, old)
+    kept = [
+        {
+            "when": o.when,
+            "person": {"channel": o.person.channel, "address": o.person.address, "name": o.person.name},
+            "appointment": asdict(o.appointment),
+            "old": asdict(o.old) if o.old else None,
+        }
+        for o in last.values()
+    ]
+    store.set_meta(WAITING, json.dumps(kept, sort_keys=True))
 
 
 def rule_for(config: OutreachConfig, when: str, service: str) -> OutreachRule | None:
@@ -183,7 +232,9 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
             desk.notify(Notice("draft", contact, text=text, reason=about, draft_id=draft.id))
         return None
     if quiet(config, now):
-        return None  # not settled: the next pass after the quiet hours handles it
+        # not settled: what the clock makes due is due again at the next pass, and a change of the team's is
+        # kept until a pass outside the quiet hours
+        return LATER
     if not settle("sent"):
         return None
     store.add_note(contact.id, *told(desk, text, about))
