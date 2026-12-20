@@ -91,3 +91,5 @@ jobs:
         run: npm test
       - name: Every model's replies still replay, and none gets a forbidden thing to a person
         run: npm run table
+      - name: The demo's conversations are what the recordings give
+        run: npm run demo -- --check

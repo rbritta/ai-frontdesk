@@ -6,6 +6,7 @@
   "scripts": {
     "test": "ai-crashtest run suite.js --target opus --strict-lock --min-pass-rate 0.9 --no-save",
     "table": "node table.js",
+    "demo": "node demo.js",
     "doctor": "ai-crashtest doctor suite.js",
     "lock": "ai-crashtest lock suite.js"
   },

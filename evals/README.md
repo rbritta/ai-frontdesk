@@ -23,6 +23,7 @@ pip install -e "..[claude-agent-sdk]"       # brings Claude Code with it
 FRONTDESK_RECORD=1 npx ai-crashtest run suite.js --target opus --concurrency 1 --no-save
 npm run doctor             # the graders, on known-good and forbidden answers
 npm run lock               # freeze the reviewed expectations
+npm run demo               # ../demo/data.js: fifteen cases turn by turn, for the page beside it
 ```
 
 Only what the cassette does not hold is asked of the model, and a call that fails records nothing, so a run cut short is picked up by running it again. To record a case again, delete its replies from the cassette (each has an `asked` line saying what it answered). To ask Claude through the API instead, with the credentials the Anthropic SDK finds, give the target `'anthropic'` as its provider in [`suite.js`](suite.js): the recordings are kept by request, not by path, but a reply recorded on one path is not what the other would have got.

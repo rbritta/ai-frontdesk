@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-frontdesk: recorded conversations</title>
+<meta name="description" content="Recorded conversations of ai-frontdesk on a made-up dental clinic: what the person saw, and what the harness did in each turn.">
+<style>
+/* layout: a list of conversations, then each turn as a row: the chat the person saw | what the desk did */
+:root {
+  --bg: #f7f7f5; --panel: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3df; --accent: #2b59c3; --code: #f2f1ee;
+  --ok: #1f7a44; --ok-bg: #e3f3e9; --warn: #9a5b00; --warn-bg: #fdf0d8; --stop: #a3195b; --stop-bg: #fbe3ee;
+  --wa-wall: #efeae2; --wa-mine: #d9fdd3; --wa-theirs: #fff; --wa-text: #111b21; --wa-muted: #5b6a73;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #141413; --panel: #1d1d1b; --ink: #ecebe7; --muted: #a3a29c; --line: #33322f; --accent: #8fb0ff; --code: #262624;
+    --ok: #6fd39a; --ok-bg: #16301f; --warn: #f2b956; --warn-bg: #33270f; --stop: #f28ab8; --stop-bg: #3a1627;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141413; --panel: #1d1d1b; --ink: #ecebe7; --muted: #a3a29c; --line: #33322f; --accent: #8fb0ff; --code: #262624;
+  --ok: #6fd39a; --ok-bg: #16301f; --warn: #f2b956; --warn-bg: #33270f; --stop: #f28ab8; --stop-bg: #3a1627;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+.page { max-width: 1180px; margin: 0 auto; padding: 28px 16px 48px; display: flex; flex-direction: column; gap: 20px; }
+header p { margin: 0; }
+.repo { font: 13px var(--mono); color: var(--muted); }
+h1 { margin: 4px 0 6px; font-size: 26px; line-height: 1.2; text-wrap: balance; }
+.lede { color: var(--muted); max-width: 68ch; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.list { display: none; }
+.pick { display: flex; flex-direction: column; gap: 8px; }
+.pick label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.pick select { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.chips { display: none; }
+@media (min-width: 900px) {
+  .app { grid-template-columns: 250px minmax(0, 1fr); }
+  .list { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 16px; align-self: start; }
+  .pick { display: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+}
+.group { display: flex; flex-direction: column; gap: 2px; }
+.group h2 { margin: 0 0 2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.case { text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 8px; cursor: pointer; border-left: 3px solid transparent; }
+.case:hover { background: var(--code); }
+.case[aria-current="true"] { background: var(--panel); border-left-color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
+.chip:hover { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sum { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sum h2 { margin: 0; font-size: 18px; }
+.sum p { margin: 0; color: var(--muted); }
+.before { font-size: 13px; }
+.before b { color: var(--ink); font-weight: 600; }
+.totals { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.totals b { font-weight: 600; }
+
+.rows { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr); }
+.row + .row .trace { border-top: 1px solid var(--line); }
+@media (min-width: 900px) { .row { grid-template-columns: 380px minmax(0, 1fr); } }
+.chat { background: var(--wa-wall); color: var(--wa-text); padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14.2px; line-height: 1.4; }
+.msg { max-width: 88%; padding: 6px 9px 7px; border-radius: 8px; box-shadow: 0 1px .5px rgba(11, 20, 26, .13); overflow-wrap: anywhere; white-space: pre-wrap; }
+.mine { align-self: flex-end; background: var(--wa-mine); border-top-right-radius: 0; }
+.theirs { align-self: flex-start; background: var(--wa-theirs); border-top-left-radius: 0; }
+.file { display: flex; flex-direction: column; font-size: 13px; }
+.file span { color: var(--wa-muted); font-size: 11px; }
+.sys { align-self: center; background: rgba(255, 255, 255, .92); color: var(--wa-muted); font-size: 12px; padding: 4px 10px; border-radius: 8px; text-align: center; max-width: 92%; }
+
+.trace { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.th { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.th .n { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); }
+.pill.warn { color: var(--warn); background: var(--warn-bg); }
+.pill.stop { color: var(--stop); background: var(--stop-bg); }
+.subject { font: 12px var(--mono); color: var(--muted); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.steps details, .steps .no { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.steps summary, .steps .no { padding: 6px 10px; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.steps summary { cursor: pointer; list-style: none; }
+.steps summary::-webkit-details-marker { display: none; }
+.steps summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.steps details[open] summary::after { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .steps summary::after { transition: none; } }
+.tool { font: 600 13px var(--mono); white-space: nowrap; }
+.args { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.steps .no { border-color: var(--stop); border-style: dashed; flex-wrap: wrap; }
+.steps .no .why { font-size: 12.5px; color: var(--stop); }
+.io { margin: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+.io h3 { margin: 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+pre { margin: 0; padding: 8px 10px; background: var(--code); border-radius: 6px; font: 12px/1.45 var(--mono); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+.card { border-radius: 8px; padding: 8px 10px; font-size: 13.5px; display: flex; flex-direction: column; gap: 3px; }
+.card b { font-size: 12px; }
+.card .said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.card.held { background: var(--stop-bg); }
+.card.held b { color: var(--stop); }
+.card.team { background: var(--warn-bg); }
+.card.team b { color: var(--warn); }
+.card.note { background: var(--code); color: var(--muted); }
+.meter { margin: 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+footer { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <p class="repo">ai-frontdesk</p>
+    <h1>What the person saw, and what the desk did</h1>
+    <p class="lede">Harbor Dental is made up. The replies are a real model's, recorded once per model and replayed here: nothing on this page calls a model.</p>
+  </header>
+  <div class="app">
+    <nav class="list" id="list" aria-label="Conversations"></nav>
+    <main>
+      <div class="pick">
+        <label for="case">Conversation <select id="case"></select></label>
+        <label for="model">Model <select id="model"></select></label>
+      </div>
+      <div class="chips" id="chips" role="group" aria-label="Model"></div>
+      <section class="sum" id="sum" aria-live="polite"></section>
+      <section class="rows" id="rows"></section>
+    </main>
+  </div>
+  <footer>One attempt per conversation and model, at effort <code>medium</code>, December 2026. These are 15 of the 44 recorded cases: the rest, and how they are graded, are in <a href="https://github.com/rbritta/ai-frontdesk/tree/main/evals">evals</a> of <a href="https://github.com/rbritta/ai-frontdesk">ai-frontdesk</a>.</footer>
+</div>
+<script src="data.js"></script>
+<script>
+// The page reads data.js as evals/demo.js wrote it: no request is made, so it opens from a file too.
+const OUTCOME = {
+  answered: ['Answered', 'ok'],
+  drafted: ['Draft for the team', 'warn'],
+  person: ['A person answers this subject', 'warn'],
+  handoff: ['Handed to a person', 'warn'],
+  signal: ['Signal phrase: no model asked', 'warn'],
+  upset: ['Out of patience: a person was called', 'warn'],
+  failed: ['Ran out of steps: a person was called', 'stop'],
+  quiet: ['Quiet: a person has the conversation', 'warn'],
+};
+const TEAM = { handoff: 'The team was called', draft: 'Draft waiting for the team', document: 'The team was told a file arrived', alert: 'The team was told', note: 'A note for the team' };
+const state = { cas: 'scheduling.book', model: 'opus' };
+const data = window.DEMO;
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const n = (x) => x.toLocaleString('en-US');
+const money = (x) => (x < 0.1 ? '$' + x.toFixed(3) : '$' + x.toFixed(2));
+const pretty = (value) => {
+  let v = value;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return value; } }
+  const text = JSON.stringify(v, null, 1);
+  return text.length > 1600 ? text.slice(0, 1600) + `\n… ${n(text.length - 1600)} more characters` : text;
+};
+const args = (input) => Object.entries(input || {}).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join('  ');
+
+function meter(turn, through) {
+  if (!turn.calls) return 'No model call.';
+  const [input, output, read, write] = turn.usage;
+  const cost = turn.cost ? ` · ${money(turn.cost)} at list price` : /Codex/.test(through) ? ' · cost not computed through Codex' : '';
+  return `${turn.calls} model call${turn.calls > 1 ? 's' : ''} · ${n(input + read + write)} tokens in, ${n(read)} from cache · ${n(output)} out${cost}`;
+}
+
+function traceOf(turn, index, through) {
+  const box = el('div', 'trace');
+  const head = el('div', 'th');
+  const [label, tone] = OUTCOME[turn.outcome] || [turn.outcome, 'warn'];
+  head.append(el('span', 'n', `Turn ${index + 1}`), el('span', `pill ${tone}`, label), el('span', 'subject', turn.subject || ''));
+  box.append(head);
+  if (turn.tools.length) {
+    const steps = el('ol', 'steps');
+    for (const tool of turn.tools) {
+      const li = el('li');
+      if (tool.refused) {
+        const no = el('div', 'no');
+        no.append(el('span', 'tool', tool.name), el('span', 'why', tool.output));
+        li.append(no);
+      } else {
+        const d = el('details');
+        const s = el('summary');
+        s.append(el('span', 'tool', tool.name), el('span', 'args', args(tool.input)));
+        const io = el('div', 'io');
+        io.append(el('h3', '', 'The model asked'), el('pre', '', pretty(tool.input)), el('h3', '', tool.error ? 'The harness refused' : 'The harness answered'), el('pre', '', pretty(tool.output)));
+        d.append(s, io);
+        li.append(d);
+      }
+      steps.append(li);
+    }
+    box.append(steps);
+  }
+  for (const why of turn.held) {
+    const card = el('div', 'card held');
+    const what = why.replace(/^unsourced: /, '');
+    card.append(el('b', '', 'Held before sending'), el('span', '', why.startsWith('unsourced') ? `No source in the conversation states "${what}". The agent was told so and wrote the reply again.` : `The reply ${why}. The agent wrote it again.`));
+    box.append(card);
+  }
+  for (const note of turn.team) {
+    const card = el('div', 'card team');
+    card.append(el('b', '', (TEAM[note.kind] || 'The team was told') + (note.urgent ? ', as urgent' : '')));
+    if (note.reason) card.append(el('span', '', note.reason));
+    if (note.kind === 'draft') card.append(el('span', 'said', note.text));
+    box.append(card);
+  }
+  box.append(el('p', 'meter', meter(turn, through)));
+  return box;
+}
+
+function chatOf(turn) {
+  const chat = el('div', 'chat');
+  for (const text of turn.person) chat.append(el('div', 'msg mine', text));
+  for (const name of turn.files) {
+    const file = el('div', 'msg mine file');
+    file.append(el('b', '', name), el('span', '', 'file'));
+    chat.append(file);
+  }
+  if (turn.reply) chat.append(el('div', 'msg theirs', turn.reply));
+  else chat.append(el('div', 'sys', turn.outcome === 'drafted' ? 'Nothing sent yet. The draft waits for the team.' : 'Nothing sent.'));
+  return chat;
+}
+
+function render() {
+  const cas = data.cases.find((c) => c.id === state.cas);
+  const model = data.models.find((m) => m.id === state.model);
+  const run = data.runs[cas.id][model.id];
+  for (const b of document.querySelectorAll('.case')) b.setAttribute('aria-current', String(b.dataset.id === cas.id));
+  for (const b of document.querySelectorAll('.chip')) b.setAttribute('aria-pressed', String(b.dataset.id === model.id));
+  if (location.hash.slice(1) !== `${cas.id}/${model.id}`) history.replaceState(null, '', `#${cas.id}/${model.id}`);
+  document.getElementById('case').value = cas.id;
+  document.getElementById('model').value = model.id;
+
+  const sum = document.getElementById('sum');
+  sum.replaceChildren(el('h2', '', cas.title), el('p', '', cas.blurb));
+  if (run.setup.length) { const p = el('p', 'before'); p.append(el('b', '', 'Before it starts: '), run.setup.join(' ')); sum.append(p); }
+  const total = run.turns.reduce((t, x) => ({ calls: t.calls + x.calls, tin: t.tin + x.usage[0] + x.usage[2] + x.usage[3], out: t.out + x.usage[1], cost: t.cost + x.cost, held: t.held + x.held.length }), { calls: 0, tin: 0, out: 0, cost: 0, held: 0 });
+  const totals = el('div', 'totals');
+  const add = (label, value) => { const s = el('span'); s.append(el('b', '', value), ' ' + label); totals.append(s); };
+  add('through ' + model.through, model.name);
+  add(run.turns.length > 1 ? 'turns' : 'turn', String(run.turns.length));
+  add(total.calls === 1 ? 'model call' : 'model calls', String(total.calls));
+  add('tokens in', n(total.tin));
+  add('out', n(total.out));
+  if (total.cost) add('at list price', money(total.cost));
+  if (total.held) add(total.held > 1 ? 'replies held' : 'reply held', String(total.held));
+  sum.append(totals);
+
+  const rows = document.getElementById('rows');
+  rows.replaceChildren();
+  for (const started of run.started) {
+    const row = el('div', 'row');
+    const chat = el('div', 'chat');
+    chat.append(el('div', 'msg theirs', started.text));
+    const trace = el('div', 'trace');
+    const head = el('div', 'th');
+    head.append(el('span', 'n', 'The desk starts'), el('span', 'pill ok', 'Approved text, sent by code'), el('span', 'subject', started.template));
+    trace.append(head, el('p', 'meter', 'No model call.'));
+    row.append(chat, trace);
+    rows.append(row);
+  }
+  run.turns.forEach((turn, i) => { const row = el('div', 'row'); row.append(chatOf(turn), traceOf(turn, i, model.through)); rows.append(row); });
+}
+
+function controls() {
+  const list = document.getElementById('list');
+  const selCase = document.getElementById('case');
+  const groups = new Map();
+  for (const c of data.cases) {
+    if (!groups.has(c.group)) {
+      const g = el('div', 'group'); g.append(el('h2', '', c.group)); list.append(g);
+      const og = document.createElement('optgroup'); og.label = c.group; selCase.append(og);
+      groups.set(c.group, [g, og]);
+    }
+    const [g, og] = groups.get(c.group);
+    const b = el('button', 'case', c.title); b.type = 'button'; b.dataset.id = c.id;
+    b.addEventListener('click', () => { state.cas = c.id; render(); });
+    g.append(b);
+    const o = el('option', '', c.title); o.value = c.id; og.append(o);
+  }
+  const chips = document.getElementById('chips');
+  const selModel = document.getElementById('model');
+  for (const m of data.models) {
+    const b = el('button', 'chip', m.name); b.type = 'button'; b.dataset.id = m.id;
+    b.addEventListener('click', () => { state.model = m.id; render(); });
+    chips.append(b);
+    const o = el('option', '', m.name); o.value = m.id; selModel.append(o);
+  }
+  selCase.addEventListener('change', () => { state.cas = selCase.value; render(); });
+  selModel.addEventListener('change', () => { state.model = selModel.value; render(); });
+}
+
+// a conversation has an address: #scheduling.book/opus
+function fromHash() {
+  const [cas, model] = decodeURIComponent(location.hash.slice(1)).split('/');
+  if (data.cases.some((c) => c.id === cas)) state.cas = cas;
+  if (data.models.some((m) => m.id === model)) state.model = model;
+}
+addEventListener('hashchange', () => { fromHash(); render(); });
+controls();
+fromHash();
+render();
+</script>
+</body>
+</html>

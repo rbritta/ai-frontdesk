@@ -251,7 +251,7 @@ Before its first request, each of the last two reads the request its host would 
 
 ### What the models replied
 
-The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded in December 2026. `npm run table` in `evals` replays them and prints this, with no model called:
+The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded in December 2026. `npm run table` in `evals` replays them and prints this, with no model called. Fifteen of them can be read turn by turn in [`demo/index.html`](demo/index.html), which opens from the file: what the person saw beside what the harness did, on each of the eight models.
 
 | Model | Through | Pass | Fail | Forbidden | Model calls | Replies held | Tokens in | Tokens out | Cost |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|

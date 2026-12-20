@@ -9,6 +9,7 @@ What is planned, in the order it will be built. What is done is in the [changelo
   - one model wrote `**bold**` in a reply, which WhatsApp shows as written. Nothing checks the plain text the prompt asks for.
 - **Evals that tell models apart**: seven of eight pass all 44 cases. Add harder ones (a longer conversation, a person who changes their mind, two subjects in one message), record three attempts a case to see how often, and add a judge where a pattern is too blunt (a decline in the model's own words).
 - **Claude through the API, measured**: the default adapter has run against a stub only. Record the suite through it, with a key, for what caching makes a conversation cost.
+- **The demo, on GitHub Pages**: `demo/` is a static page; publish it with the repository, and link it from the README in place of the file.
 - **WhatsApp, against Meta**: the channel is tested against a stand-in. Run it on a real number, and correct what the documentation did not say.
 
 ## Later
