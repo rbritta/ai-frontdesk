@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .config import ModelConfig, Prices
+from .flat import as_json
 from .model import ModelError, ModelReply, Usage
 
 # What takes Codex's own context out of a request, in a folder that holds nothing. Checked against Codex CLI
@@ -51,6 +52,8 @@ STRIP = (
     # the clock goes to a list of tools to look up, which the line above no longer sends: the time the
     # model goes by is the one the harness tells it
     *("--enable", "defer_current_time_tool"),
+    # that one is marked as under development, and Codex says so in every run unless told not to
+    *("-c", "suppress_unstable_features_warning=true"),
 )
 # What Codex still offers the model after that: a cell that runs JavaScript, waiting on one, and two ways to
 # write to a user who is not there. And what the cell reaches: a patch tool, in a folder that is empty and
@@ -75,7 +78,7 @@ In the `input` of a call, a property you have no value for is null.
 
 The entries of the list: `user` is a turn of the conversation, as the instructions above describe it; `system` is the program instructing you, with the authority of these instructions; `assistant` is a step you took before; `tool` is what a call returned, with `error` true when it failed.
 
-The tools of this job are the ones below, and listing them in `calls` is the only way to use them: they are not functions, and `exec` cannot reach them. Whatever else you are offered here (`exec`, running code, reading or changing files, a clock, asking a user) belongs to the program that hosts you. Leave it unused: a reply that used any of it is thrown away."""
+The tools of this job are the ones below, and listing them in `calls` is the only way to use them: they are not functions, and `exec` cannot reach them. Whatever else you are offered here (`exec`, running code, reading or changing files, a clock, asking a user) belongs to the program that hosts you. Leave it unused: nothing there is part of this job, and using it can get your reply thrown away."""
 
 ASK = "The conversation so far, as a JSON list. Reply with your next step."
 
@@ -209,42 +212,7 @@ def instructions(system: str, tools: list[dict]) -> str:
 def conversation(messages: list[dict]) -> str:
     """The transcript as the one text Codex takes. Every word a person or a tool wrote is inside a JSON
     string, so nothing in it can pass for an entry of its own."""
-    entries: list[dict] = []
-    names: dict[str, str] = {}
-    for message in messages:
-        role, content = message["role"], message["content"]
-        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
-        if role == "assistant":
-            calls = [{"id": b["id"], "tool": b["name"], "input": b["input"]} for b in blocks if b.get("type") == "tool_use"]
-            names.update((c["id"], c["tool"]) for c in calls)
-            text = "\n".join(b["text"] for b in blocks if b.get("type") == "text" and b.get("text", "").strip())
-            # reasoning blocks of another provider are left out: they are not text, and not this model's
-            entries.append({"role": "assistant", "calls": calls, "message": text})
-            continue
-        said = None
-        for block in blocks:
-            if block.get("type") == "tool_result":
-                returned = block.get("content")
-                entries.append(
-                    {
-                        "role": "tool",
-                        "id": block["tool_use_id"],
-                        "tool": names.get(block["tool_use_id"], ""),
-                        "result": returned if isinstance(returned, str) else json.dumps(returned, ensure_ascii=False),
-                        "error": bool(block.get("is_error")),
-                    }
-                )
-                said = None
-            elif block.get("type") == "text":
-                # the text blocks of one message, side by side, are one entry
-                if said is None:
-                    said = {"role": role, "text": block["text"]}
-                    entries.append(said)
-                else:
-                    said["text"] += "\n" + block["text"]
-            else:
-                raise ModelError(f"the Codex connector cannot send a {block.get('type')!r} block")
-    return ASK + "\n\n" + json.dumps(entries, ensure_ascii=False, indent=1) + "\n"
+    return ASK + "\n\n" + as_json(messages, "Codex") + "\n"
 
 
 def answer_schema(tools: list[dict]) -> dict:
@@ -316,6 +284,10 @@ def _turn(out: str) -> dict:
         kind, item = event.get("type"), event.get("item") or {}
         if kind == "item.completed" and item.get("type") == "agent_message":
             turn["said"] = item.get("text") or ""
+        elif kind in ("item.started", "item.completed") and item.get("type") == "error":
+            # Codex speaking, not the model: a warning is its own business, anything else failed the run
+            if item.get("severity") != "warning":
+                turn["failed"] = str(item.get("message") or "error")[:300]
         elif kind in ("item.started", "item.completed") and item.get("type") not in ANSWERING:
             ran = item.get("tool") if item.get("type") == "tool_call" else item.get("type")
             if ran and ran not in TOLERATED and ran not in turn["other"]:

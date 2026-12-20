@@ -14,6 +14,7 @@ The team: Dr. Mara Quinn and Dr. Theo Lund (dentists), and Nell at the front des
 [model]
 name = "claude-opus-5-5"
 effort = "medium"
+# provider = "claude-agent-sdk"   # Claude through Claude Code and the login it has, instead of the API (docs/MODELS.md)
 
 [knowledge]
 config = "recall.toml"

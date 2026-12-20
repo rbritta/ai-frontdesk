@@ -381,6 +381,15 @@ def test_a_codex_that_offers_a_tool_it_was_not_checked_with_is_not_used(tmp_path
     assert shell.asked == []
 
 
+def test_a_warning_of_codex_is_not_the_model_using_something(tmp_path):
+    warning = {"id": "w", "type": "error", "severity": "warning", "message": "Under-development features enabled: defer_current_time_tool."}
+    reply = model_of(Codex(say("We open at 8."), items=[warning]), tmp_path).respond(system="s", tools=TOOLS, messages=HELLO)
+    assert reply.text == "We open at 8."
+    broke = {"id": "e", "type": "error", "message": "the stream was cut"}
+    with pytest.raises(ModelError, match=r"Codex failed \(the stream was cut\)"):
+        model_of(Codex(say("half"), items=[broke]), tmp_path).respond(system="s", tools=TOOLS, messages=HELLO)
+
+
 def test_a_run_that_failed_is_a_model_error(tmp_path):
     with pytest.raises(ModelError, match=r"Codex failed \(Error: unexpected status 429 Too Many Requests: usage limit reached\)"):
         model_of(Codex(1), tmp_path).respond(system="s", tools=TOOLS, messages=HELLO)

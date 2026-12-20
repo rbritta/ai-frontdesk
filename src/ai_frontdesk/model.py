@@ -87,7 +87,11 @@ def open_model(config: ModelConfig) -> Model:
     if config.provider == "codex":
         from .codex import CodexModel
 
-        return CodexModel(config, home=config.home, command=config.command)
+        return CodexModel(config, home=config.home, command=config.command or "codex")
+    if config.provider == "claude-agent-sdk":
+        from .agent_sdk import AgentSdkModel
+
+        return AgentSdkModel(config, command=config.command or None)
     return AnthropicModel(config)
 
 
@@ -101,7 +105,8 @@ def echoable(content: list[dict]) -> list[dict]:
 
 
 class AnthropicModel:
-    """Claude through the official SDK. Credentials come from the environment, as the SDK resolves them."""
+    """Claude through the API, with the official SDK. Credentials come from the environment, as the SDK
+    resolves them."""
 
     def __init__(self, config: ModelConfig | None = None, client=None):
         self.config = config or ModelConfig()

@@ -45,6 +45,16 @@ def test_a_reply_is_recorded_once_and_replayed_by_request(tmp_path):
     assert replay.respond(system=SYSTEM, tools=TOOLS, messages=ASKED).text == "We open at 8:00.", "a replay hands out copies"
 
 
+def test_the_run_that_records_gets_the_reply_a_replay_gets(tmp_path):
+    """A tool's result can follow the order of the input it was given, and the next request holds it."""
+    written = {"full_name": "Ada Byron", "birth_date": "1990-05-17"}
+    recording = RecordedModel(tmp_path / "m.json", ScriptedModel([call("save_registration", **written)]))
+    live = recording.respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    replayed = RecordedModel(tmp_path / "m.json", name="scripted").respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
+    assert list(live.content[0]["input"]) == list(replayed.content[0]["input"]) == ["birth_date", "full_name"]
+    assert live == replayed
+
+
 def test_a_request_that_was_not_recorded_is_not_answered(tmp_path):
     cassette = tmp_path / "m.json"
     RecordedModel(cassette, ScriptedModel([say("x")])).respond(system=SYSTEM, tools=TOOLS, messages=ASKED)
@@ -280,8 +290,10 @@ def test_the_bridge_as_a_process_replays_and_refuses_what_is_not_recorded(bridge
 
 
 def test_a_recording_asks_the_provider_the_target_names(bridge, config, monkeypatch, tmp_path):
-    from ai_frontdesk import CodexModel
+    from ai_frontdesk import AgentSdkModel, CodexModel
 
+    claude = bridge.asked(config, "claude-sonnet-5-5", "claude-agent-sdk")
+    assert isinstance(claude, AgentSdkModel) and (claude.name, claude.config.effort) == ("claude-sonnet-5-5", config.model.effort)
     monkeypatch.delenv("FRONTDESK_CODEX", raising=False)
     monkeypatch.delenv("FRONTDESK_CODEX_HOME", raising=False)
     gpt = bridge.asked(config, "gpt-6.2-sol", "codex")

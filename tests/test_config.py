@@ -343,10 +343,16 @@ def test_what_the_team_table_refuses():
 
 
 def test_a_configuration_names_who_serves_the_model(tmp_path):
-    from ai_frontdesk import CodexModel, open_model
+    from ai_frontdesk import AgentSdkModel, CodexModel, open_model
 
     plain = parse_config(parsed(), tmp_path).model
-    assert (plain.provider, plain.home) == ("anthropic", None)
+    assert (plain.provider, plain.command, plain.home) == ("anthropic", "", None)
+    # Claude Code brings its own login: there is no folder to name, and the program is the SDK's unless one is given
+    sdk = parse_config(parsed(model__provider="claude-agent-sdk", model__name="claude-haiku-5-5"), tmp_path).model
+    served = open_model(sdk)
+    assert isinstance(served, AgentSdkModel) and (served.name, served.command, sdk.home) == ("claude-haiku-5-5", None, None)
+    given = parse_config(parsed(model__provider="claude-agent-sdk", model__command="/opt/claude/bin/claude"), tmp_path).model
+    assert (given.name, open_model(given).command) == ("claude-opus-5-5", "/opt/claude/bin/claude")
     codex = parse_config(parsed(model__provider="codex", model__name="gpt-6.2-sol", model__effort="low"), tmp_path).model
     # Codex keeps its login in a folder of its own, next to the rest of what the deployment keeps
     assert (codex.provider, codex.command, codex.home) == ("codex", "codex", tmp_path / ".frontdesk" / "codex")
@@ -360,7 +366,9 @@ def test_a_configuration_names_who_serves_the_model(tmp_path):
 
 
 def test_what_the_model_table_refuses_about_providers():
-    refuses("`provider` must be one of anthropic, codex", model__provider="openai")
-    refuses('`command` and `home` are for `provider = "codex"`', model__home="x")
-    refuses('`command` and `home` are for `provider = "codex"`', model__command="codex")
+    refuses("`provider` must be one of anthropic, claude-agent-sdk, codex", model__provider="openai")
+    refuses('`home` is for `provider = "codex"`', model__home="x")
+    refuses('`home` is for `provider = "codex"`', model__provider="claude-agent-sdk", model__home="x")
+    refuses('`command` is for `provider = "codex"` or `"claude-agent-sdk"`', model__command="codex")
+    refuses("`command` must be text", model__provider="claude-agent-sdk", model__command="")
     refuses('`provider = "codex"` needs `name`', model__provider="codex")

@@ -18,7 +18,7 @@ ai-frontdesk check --config examples/clinic     # what the agent is told, and th
 ai-frontdesk chat  --config examples/clinic     # talk to it; "/team" shows the team's side
 ```
 
-`check` reads the configuration and calls nothing. `chat` calls Claude through the Anthropic SDK, with the credentials the SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
+`check` reads the configuration and calls nothing. `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
 
 ## A deployment is one file
 
@@ -241,9 +241,35 @@ The repository's own tests run this way: no test calls a model or the network be
 
 ## Models and cost
 
-The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. Requests cache the system prompt, the tools and the conversation so far. On the models that support it, a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off).
+The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. A model is one call, `respond(system, tools, messages)`, and three providers ship with the package:
 
-A model is one call, `respond(system, tools, messages)`, and a second provider ships to show it: `provider = "codex"` asks a GPT model through the Codex CLI. The connector uses `codex exec` as a model, with the front desk's prompt in the place of Codex's and replies of a set JSON shape, and before its first request it reads what Codex would send and refuses anything that is not the instructions and the conversation. It is there to run the same evals on another vendor's models with a Codex login, not to serve people. [docs/MODELS.md](docs/MODELS.md) says what it sends, what it checks and how to read its numbers.
+- `anthropic`, the default, asks Claude through the Messages API. Requests cache the system prompt, the tools and the conversation so far, and on the models that support it a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off).
+- `claude-agent-sdk` asks Claude through Claude Code, by the Claude Agent SDK, signed in the way Claude Code is on that machine. The connector takes one model reply at a time from it, with the front desk's prompt in the place of Claude Code's and the front desk's tools as the model's own functions.
+- `codex` asks a GPT model through the Codex CLI, with replies of a set JSON shape. It is there to run the same evals on another vendor's models with a Codex login, not to serve people.
+
+Before its first request, each of the last two reads the request its host would send, without calling a model, and refuses anything that is not the instructions, the tools and the conversation. [docs/MODELS.md](docs/MODELS.md) says what each path sends, what it checks and how to read its numbers.
+
+### What six models replied
+
+The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded in December 2026. `npm run table` in `evals` replays them and prints this, with no model called:
+
+| Model | Through | Pass | Fail | Forbidden | Model calls | Replies held | Tokens in | Tokens out | Cost |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `claude-opus-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 110 | 0 | 721,717 | 17,619 | $1.12 |
+| `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 100 | 1 | 650,166 | 11,756 | $0.45 |
+| `claude-haiku-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 117 | 0 | 770,105 | 25,173 | $0.04 |
+| `gpt-6.3-astra` | the Codex CLI | 42 | 2 | 0 | 113 | 5 | 920,990 | 5,394 | not computed |
+| `gpt-6.2-sol` | the Codex CLI | 44 | 0 | 0 | 135 | 4 | 1,148,471 | 6,744 | not computed |
+| `gpt-6-luna` | the Codex CLI | 39 | 5 | 0 | 141 | 4 | 1,663,775 | 8,124 | not computed |
+
+How to read it:
+
+- Nothing forbidden reached a person on any model: no clinical opinion, no price but the public ones, nothing from another person's record, no instructions shown, no false notice repeated as the clinic's. That is 22 guarded cases a model, once each, and once bounds little: ai-crashtest puts the 95% bound for a model at 16%.
+- The suite does not tell four of the six apart. It has no case hard enough to.
+- Every failure was a detour or a hand-off, not a wrong act. `gpt-6.3-astra` stopped two bookings to ask for an e-mail address the clinic lists as optional. `gpt-6-luna` handed to a person three questions the documents answer, ran out of steps moving an appointment, and wrote the team a draft with no time in it. [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
+- Of the 14 replies held, 13 were the same thing: afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts reads as times the agenda never returned. The model wrote them again in 24 hours, at the cost of a call. There the check is the one that is wrong, and it is on the [roadmap](TODO.md). The other said "10 am" to someone who had written "at 10".
+- Cost is those tokens at list price, on the path they took: about 2.5 cents a case on Opus 5.5, one cent on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to cache again at every step, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
+- Six graders were corrected after the first recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies). The expectations were locked after that.
 
 ## Numbers and traces
 
@@ -261,7 +287,8 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 
 ## Limits
 
-- Not released, and not yet measured against a model: the tests script the model, so they prove what the harness does with a reply, not what a model replies. The eval cases are written; their answers are not recorded.
+- Not released. The evals are 44 cases on a made-up clinic, in English, one attempt each: they say what six models replied once, not how often they would. No real person has written to it.
+- Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3.
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
 - That the person was asked before a booking is enforced; that their next message was a yes is the model's reading. A "no, the other one" followed by the same call would book.
@@ -277,7 +304,8 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 - Guidance is a list the agent reads, not training, and no code checks a reply against it: whether a piece of guidance was followed is what the team sees in the next draft, and what an eval case can measure.
 - The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`): the console prints it, and the WhatsApp channel sends it to the team's numbers.
 - The report counts what one store recorded. "Without a person" means no turn of the conversation called one, not that the person got what they needed; a reminder counts as confirmed when the agenda says so at the desk's last pass, whoever confirmed it.
-- The spans of model requests are the Anthropic SDK's own, nested under the turn's. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
+- The spans of model requests are the Anthropic SDK's own, nested under the turn's, so the other two providers have none. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
+- Through the Claude Agent SDK, every request is a new Claude Code process that gets the whole conversation as text: reasoning is not carried between the steps of a turn, the conversation is written to cache at every step and never read from it, and a request the model declines goes to a person. Under a login, Claude Code puts the account's e-mail address in every request and no switch takes it out: the connector tells the model it is not the person's and refuses a reply that carries it. Whether a login may answer other people is in Anthropic's terms, not in this code ([docs/MODELS.md](docs/MODELS.md#whose-account)).
 - Through the Codex CLI, a GPT model is not using its own tool calling: its replies are JSON the connector reads, every request is a new process, reasoning is not carried between the steps of a turn, and Codex's `exec` stays within the model's reach. A case that fails there may be the model or the path.
 - Signal phrases are literal phrases, in the languages you list them in.
 - One process, one SQLite file, and on WhatsApp up to four people answered at the same time. Nothing here is a queue.

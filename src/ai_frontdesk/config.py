@@ -20,8 +20,9 @@ CONFIG_NAME = "frontdesk.toml"
 # autonomous: the agent answers. draft: the agent writes, the team sends. person: the agent only calls someone.
 MODES = ("autonomous", "draft", "person")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-# who serves the model: Claude through the Anthropic SDK, or a GPT model through the Codex CLI (codex.py)
-PROVIDERS = ("anthropic", "codex")
+# who serves the model: Claude through the Anthropic API, Claude through the Claude Agent SDK (agent_sdk.py),
+# or a GPT model through the Codex CLI (codex.py)
+PROVIDERS = ("anthropic", "claude-agent-sdk", "codex")
 FIELD_KINDS = ("text", "date", "phone", "email")
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # said by code, never by the model: who is answering, that a person was called, that something went wrong
@@ -95,8 +96,9 @@ class ModelConfig:
     fallbacks: bool = True
     prices: Prices | None = None
     provider: str = "anthropic"
-    # with the Codex CLI: the program to run, and the folder it keeps its login in (nothing else may be there)
-    command: str = "codex"
+    # with the Codex CLI: the program to run, and the folder it keeps its login in (nothing else may be there).
+    # With the Claude Agent SDK: the `claude` to run, when it is not the one the SDK brings
+    command: str = ""
     home: Path | None = None
 
 
@@ -410,8 +412,10 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     provider = m.get("provider", "anthropic")
     if provider not in PROVIDERS:
         raise ConfigError(f"[model]: `provider` must be one of {', '.join(PROVIDERS)}")
-    if provider == "anthropic" and ("command" in m or "home" in m):
-        raise ConfigError('[model]: `command` and `home` are for `provider = "codex"`')
+    if provider == "anthropic" and "command" in m:
+        raise ConfigError('[model]: `command` is for `provider = "codex"` or `"claude-agent-sdk"`: the program to run')
+    if provider != "codex" and "home" in m:
+        raise ConfigError('[model]: `home` is for `provider = "codex"`: the folder Codex keeps its login in')
     if provider == "codex" and "name" not in m:
         raise ConfigError('[model]: `provider = "codex"` needs `name`, the model Codex is to use')
     effort = m.get("effort", "medium")
@@ -432,7 +436,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         fallbacks=_flag(m, "fallbacks", "[model]", True),
         prices=prices,
         provider=provider,
-        command=_text(m, "command", "[model]", "codex"),
+        command=_text(m, "command", "[model]") if "command" in m else ("codex" if provider == "codex" else ""),
         home=root / _text(m, "home", "[model]", ".frontdesk/codex") if provider == "codex" else None,
     )
 

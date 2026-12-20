@@ -3,6 +3,7 @@
 __version__ = "0.1.0"
 
 from .agenda import Agenda, AgendaError, McpAgenda, open_agenda  # noqa: E402
+from .agent_sdk import AgentSdkModel  # noqa: E402
 from .agent import Frontdesk, Inbound, Outbound  # noqa: E402
 from .config import Config, ConfigError, load_config, parse_config  # noqa: E402
 from .files import Attachment  # noqa: E402
@@ -15,6 +16,7 @@ from .store import Store  # noqa: E402
 __all__ = [
     "Agenda",
     "AgendaError",
+    "AgentSdkModel",
     "AnthropicModel",
     "Attachment",
     "CodexModel",

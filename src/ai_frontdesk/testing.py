@@ -116,6 +116,9 @@ class RecordedModel:
                 "model": reply.model,
                 "usage": [reply.usage.input, reply.usage.output, reply.usage.cache_read, reply.usage.cache_write],
             }
+            # as the file will hold it, keys in order: the run that records gets the reply a replay gets, so
+            # what a tool makes of it, and the request after, are the same both times
+            entry = json.loads(json.dumps(entry, sort_keys=True))
             self._save(key, entry)
         return ModelReply(
             content=copy.deepcopy(entry["content"]), stop_reason=entry["stop_reason"], usage=Usage(*entry["usage"]), model=entry["model"]
