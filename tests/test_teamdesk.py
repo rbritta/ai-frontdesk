@@ -276,6 +276,8 @@ def test_finding_a_person_by_what_is_on_record(desk_of):
     assert team.handle("who bo@example") == (["#2 Bo Li"], []), "by a detail of the record"
     assert team.handle("who 5550101") == (["#2 Bo Li"], []), "by a piece of the number"
     assert team.handle("who Lovelace") == (["Nobody on record matches 'Lovelace'."], [])
+    for written in ("full", "email", "name", '":', "{"):
+        assert team.handle(f"who {written}") == ([f"Nobody on record matches {written!r}."], []), "how the record is kept is not in it"
     assert team.handle("who %") == (["#3 100% Ada_"], []) and team.handle("who a_") == (["#3 100% Ada_"], []), "a % or a _ is itself"
     assert team.handle("who #9") == (["Not done: the desk has no #9"], [])
     assert team.handle("who 2")[0][0].startswith("#2 Bo Li (whatsapp 12075550101)"), "a bare number that is someone's is theirs"

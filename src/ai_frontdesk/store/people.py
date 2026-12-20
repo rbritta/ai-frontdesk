@@ -43,11 +43,13 @@ class People(Base):
         )
 
     def find_contacts(self, text: str, limit: int = 10) -> list[Contact]:
-        """The people whose name, record or address has this text in it, oldest first."""
+        """The people whose name, address or a value in their record has this text in it, oldest first: the
+        record's values, not the names of its fields or how it is written down."""
         like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         rows = self._run(
-            "SELECT * FROM contacts WHERE name LIKE ? ESCAPE '\\' OR registration LIKE ? ESCAPE '\\' OR address LIKE ? ESCAPE '\\' "
-            "ORDER BY id LIMIT ?",
+            "SELECT * FROM contacts WHERE name LIKE ? ESCAPE '\\' "
+            "OR EXISTS (SELECT 1 FROM json_each(contacts.registration) WHERE json_each.value LIKE ? ESCAPE '\\') "
+            "OR address LIKE ? ESCAPE '\\' ORDER BY id LIMIT ?",
             like,
             like,
             like,
