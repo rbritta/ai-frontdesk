@@ -3,13 +3,15 @@
 The prompt asks for the right behavior; these make three of the failures impossible to send:
 
 - an emergency treated as small talk: phrases the team listed route to a person before the model is asked;
-- an invented fact: every price, time, date, percentage and phone number in a reply must appear in something
-  the conversation actually holds (a search result, a tool result, the business's own description, what
-  the person wrote). The model may phrase; it may not supply the number. How it is written is the
-  model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own. A price and a
+- an invented fact: every price, time, date, percentage, phone number and number above ten in a reply must
+  appear in something the conversation actually holds (a search result, a tool result, the business's own
+  description, what the person wrote). The model may phrase; it may not supply the number. How it is
+  written is the model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own;
+  "at 7" and "at seven" are 7 in either half; "December 24" is 24/12. A price and a
   percentage are read as one: $40 needs a source that says 40 as money, which "40 minutes" or 18:40 is not,
-  and it never comes from the person, who may write any price they like. A price spelled out in words
-  ("two hundred dollars") needs the same words in a source;
+  and it never comes from the person, who may write any price they like. A number after a word that
+  prices ("costs 150") is a price, and one spelled out ("sixty dollars") is its amount. Any
+  other number above ten ("a root canal is 450") needs the same number somewhere in the evidence;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
 
 A reply that fails is not sent. The agent is told why and writes it once more; a second failure goes to a
@@ -26,17 +28,99 @@ CURRENCY = r"(?:R\$|US\$|A\$|C\$|\$|€|£|\b(?:USD|BRL|EUR|GBP)\b)"
 CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|d[oó]lares|bucks|euros?|reais|reales|pounds?)"  # pt-BR
 # a number ends on a digit: the full stop after "$95." is the sentence's
 DIGITS = r"\d(?:[\d.,]*\d)?"
-MONEY = re.compile(rf"{CURRENCY}\s?({DIGITS})|(?<![\w.,])({DIGITS})\s?{CURRENCY_WORD}\b", re.I)
+MONEY = re.compile(rf"{CURRENCY}\s?({DIGITS})|(?<![\w.,])({DIGITS})\s?{CURRENCY_WORD}\b|(?<![\w.,])({DIGITS})\s?(?:€|£|\$)(?![\w$])", re.I)
 PERCENT = re.compile(rf"(?<![\w.,])({DIGITS})(?:\s?%|\s(?:percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w))", re.I)
 ISO_DATE = re.compile(r"(?<![\w.,-])\d{4}-(\d{2})-(\d{2})(?![\w-])")
 # 21/12, 21/12/2026, 21.12.2026: a dotted date needs its year, or every decimal would be one
 DATE = re.compile(r"(?<![\w/.])(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4})(?![\w/])")
 HALF = r"(am|pm|a\.m\.|p\.m\.)"
-CLOCK = re.compile(rf"(?<![\w:.,])(\d{{1,2}})[:h](\d{{2}})(?!\d)(?:\s?{HALF}(?![a-z]))?|(?<![\w:.,])(\d{{1,2}})\s?{HALF}(?![a-z])", re.I)
+# 13:30, 9h30, and 7.30 when am or pm follows it: a dotted time without its half is a decimal
+CLOCK = re.compile(
+    rf"(?<![\w:.,])(\d{{1,2}})(?:[:h]|\.(?=\d{{2}}\s?(?:am|pm|a\.m\.|p\.m\.)))(\d{{2}})(?!\d)(?:\s?{HALF}(?![a-z]))?"
+    rf"|(?<![\w:.,])(\d{{1,2}})\s?{HALF}(?![a-z])",
+    re.I,
+)
+# an hour said after the word that places it, in digits or in words, in English, Portuguese or Spanish: "at 7",
+# "at 9h", "until six". What may follow is what follows a time, so "at 7 people" and "at one point" are not read
+PLACES = (
+    r"at|by|until|till|til|to|from|after|before|às|as|das|até|ate|desde|a\s+partir\s+das?|depois\s+das?|antes\s+das?|"  # pt-BR
+    r"entre|a\s+las|de\s+las|hasta(?:\s+las?)?|desde\s+las?"  # pt-BR
+)
+FOLLOWS = (
+    r"(?=\s*(?:$|[.,;:!?)\]–—-]|(?:and|or|on|to|until|till|with|for|sharp|tomorrow|today|tonight|this|next|in\s+the|every|"
+    r"e|ou|no|na|nos|nas|aos?|com|para|pra|até|às|as|hoje|amanhã|amanha|em\s+ponto|da|de|do|"  # pt-BR
+    r"y|o|con|hasta|mañana|manana|hoy)(?!\w)))"
+)
+HOUR_WORDS = {
+    **dict.fromkeys(("one", "uma", "una"), 1),  # pt-BR
+    **dict.fromkeys(("two", "duas", "dos"), 2),
+    **dict.fromkeys(("three", "tres", "três"), 3),  # pt-BR
+    **dict.fromkeys(("four", "quatro", "cuatro"), 4),
+    **dict.fromkeys(("five", "cinco"), 5),
+    **dict.fromkeys(("six", "seis"), 6),
+    **dict.fromkeys(("seven", "sete", "siete"), 7),
+    **dict.fromkeys(("eight", "oito", "ocho"), 8),
+    **dict.fromkeys(("nine", "nove", "nueve"), 9),
+    **dict.fromkeys(("ten", "dez", "diez"), 10),
+    **dict.fromkeys(("eleven", "onze", "once"), 11),
+    **dict.fromkeys(("twelve", "doze", "doce"), 12),
+}
+AT_HOUR = re.compile(
+    rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{'|'.join(HOUR_WORDS)})"
+    rf"(?:\s?(?:h|hs|hrs?|horas?|o['’]?clock)(?!\w){FOLLOWS}?|{FOLLOWS})",
+    re.I,
+)
+NOON = re.compile(r"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[- ]noite|medianoche)(?!\w)", re.I)  # pt-BR
 # "18h": how many documents write an hour, and too close to "in 2h" to hold a reply for. Read in the
 # sources, never demanded of a reply.
 BARE_HOUR = re.compile(r"(?<![\w:.,])(\d{1,2})\s?h(?![\w])", re.I)
-PHONE = re.compile(r"(?<![\w/])\+?\d[\d\s().-]{5,}\d(?![\w/])")
+PHONE = re.compile(r"(?<![\w/(])(?:\(\s?)?\+?\d[\d\s().-]{5,}\d(?![\w/])")
+# a date by its month's name: "December 24", "March 5th", "24 de dezembro", "5th of March"
+MONTHS = (
+    ("january", "janeiro", "enero"),
+    ("february", "fevereiro", "febrero"),
+    ("march", "marco", "março", "marzo"),  # pt-BR
+    ("april", "abril"),
+    ("may", "maio", "mayo"),
+    ("june", "junho", "junio"),
+    ("july", "julho", "julio"),
+    ("august", "agosto"),
+    ("september", "setembro", "septiembre"),
+    ("october", "outubro", "octubre"),
+    ("november", "novembro", "noviembre"),
+    ("december", "dezembro", "diciembre"),
+)
+MONTH_OF = {name: i + 1 for i, names in enumerate(MONTHS) for name in names}
+_MONTH = "|".join(MONTH_OF)
+MONTH_DATE = re.compile(
+    rf"(?<!\w)(?:({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?!\w|[:.,]\d)|(\d{{1,2}})(?:st|nd|rd|th|º|ª)?\s+(?:de\s+|of\s+)?({_MONTH}))(?!\w)",
+    re.I,
+)
+# half off, half price: a percentage in words
+HALF_OFF = re.compile(
+    r"(?<!\w)(?:half[- ]off|half[- ]price|half\s+the\s+price|pela\s+metade|metade\s+do\s+(?:pre[cç]o|valor)|a\s+mitad\s+de\s+precio)(?!\w)",  # pt-BR
+    re.I,
+)  # pt-BR
+# what a number counts, when it counts something other than money or the hour
+UNITS = (
+    r"%|percent|per\s?cent|por\s?cento|minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|persons?|patients?|visits?|"
+    r"sessions?|instal+ments?|payments?|times|x|dias?|horas?|semanas?|meses|m[eê]s|anos?|pessoas?|pacientes?|sess[õo]es|sess[ãa]o|"  # pt-BR
+    r"consultas?|parcelas?|vezes|minutos?|cuotas|d[ií]as|a[nñ]os|personas"  # pt-BR
+)
+# a number after a word that prices: "costs 150", "is priced at 90", "fica 150", "sai por 80", "cuesta 40"  # pt-BR
+PRICES = (
+    r"costs?|costing|priced|prices?|fees?|charges?|charged|pay|paid|payable|total|totals|"
+    r"custa|custam|custar|fica|ficam|sai|saem|valor|pre[cç]o|cobra|cobramos|cobram|cuesta|cuestan|precio|vale"  # pt-BR
+)
+FILLERS = (
+    r"is|are|of|at|from|for|around|about|only|just|roughly|approximately|under|"
+    r"é|e|de|do|da|em|por|a|apenas|s[oó]|uns|umas|cerca\s+de|aprox\w*|mais\s+de|menos\s+de|a\s+partir\s+de|desde|es|son|unos"  # pt-BR
+)
+PRICED = re.compile(rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*[:~]?\s*({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I)
+# any other number: above ten it is a fact as much as a price is ("a root canal is 450"); ten and below
+# counts things ("3 dentists", "2 appointments") too often to hold a reply for
+NUMBER = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?![\w/:]|[.,]\d)")
+COUNTS = 10
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
 NUMBER_WORD = (
     r"(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
@@ -129,16 +213,46 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
 
         text = pattern.sub(read, text)
 
-    take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2)))
+    take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
+    take(HALF_OFF, "percent", lambda m: "50.00")
     take(ISO_DATE, "date", lambda m: day_key(m.group(1), m.group(2)))
     take(DATE, "date", lambda m: day_key(m.group(1), m.group(2) or m.group(3)))
+    take(MONTH_DATE, "date", month_date)
     twelve = any(m.group(3) or m.group(5) for m in CLOCK.finditer(text) if clock_of(m))
     take(CLOCK, "time", either_half if twelve else clock_of)
+    take(AT_HOUR, "time", lambda m: hour_of(m.group(1)))
+    take(NOON, "time", lambda m: "0" if fold(m.group(1)).startswith(("midn", "meia", "medianoche")) else "720")
     if lenient:
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
+    take(PRICED, "money", lambda m: amount(m.group(1)))
+    take(NUMBER, "number", counted)
     return [fact[1:] for fact in sorted(found)]
+
+
+def month_date(m: re.Match) -> str | None:
+    month, day = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+    if month == "may":
+        return None  # the verb ("you may 2 ..."): the month is written May
+    return day_key(str(MONTH_OF[fold(month)]), day)
+
+
+def hour_of(written: str) -> tuple[str, ...] | None:
+    """An hour said on its own, in digits or words: either half of the day, as a person means it."""
+    hour = int(written) if written.isdigit() else HOUR_WORDS.get(written.lower(), HOUR_WORDS.get(fold(written)))
+    if hour is None or hour > 23:
+        return None
+    if hour == 12:
+        return ("720", "0")
+    if hour == 0 or hour > 12:
+        return (str(hour * 60),)
+    return (str(hour * 60), str((hour + 12) * 60))
+
+
+def counted(m: re.Match) -> str | None:
+    value = amount(m.group(1))
+    return value if value is not None and float(value) > COUNTS else None
 
 
 def clock_of(m: re.Match) -> str | None:
@@ -176,36 +290,107 @@ def phone_key(written: str) -> str | None:
     return digits if 7 <= len(digits) <= 15 else None
 
 
+# the number words a price or a percentage is spelled with, and what each adds: a hundred multiplies what
+# came before it ("two hundred"), cem and cento add one ("cento e vinte")
+SPELLED_VALUES = {
+    **dict.fromkeys(("a", "one", "um", "uma", "uno", "una"), 1),  # pt-BR
+    **dict.fromkeys(("two", "dois", "duas", "dos"), 2),
+    **dict.fromkeys(("three", "tres"), 3),
+    **dict.fromkeys(("four", "quatro", "cuatro"), 4),
+    **dict.fromkeys(("five", "cinco"), 5),
+    **dict.fromkeys(("six", "seis"), 6),
+    **dict.fromkeys(("seven", "sete", "siete"), 7),
+    **dict.fromkeys(("eight", "oito", "ocho"), 8),
+    **dict.fromkeys(("nine", "nove", "nueve"), 9),
+    **dict.fromkeys(("ten", "dez", "diez"), 10),
+    **{"eleven": 11, "onze": 11, "twelve": 12, "doze": 12, "thirteen": 13, "treze": 13, "fourteen": 14, "catorze": 14},
+    **{"quatorze": 14, "fifteen": 15, "quinze": 15, "sixteen": 16, "dezesseis": 16, "seventeen": 17, "dezessete": 17},
+    **{"eighteen": 18, "dezoito": 18, "nineteen": 19, "dezenove": 19},
+    **dict.fromkeys(("twenty", "vinte", "veinte"), 20),
+    **dict.fromkeys(("thirty", "trinta", "treinta"), 30),
+    **dict.fromkeys(("forty", "quarenta", "cuarenta"), 40),
+    **dict.fromkeys(("fifty", "cinquenta", "cincuenta"), 50),
+    **dict.fromkeys(("sixty", "sessenta", "sesenta"), 60),
+    **dict.fromkeys(("seventy", "setenta"), 70),
+    **dict.fromkeys(("eighty", "oitenta", "ochenta"), 80),
+    **dict.fromkeys(("ninety", "noventa"), 90),
+    **dict.fromkeys(("cem", "cento", "cien", "ciento"), 100),
+    **dict.fromkeys(("duzentos", "doscientos"), 200),
+    **dict.fromkeys(("trezentos", "trescientos"), 300),
+    **{"quatrocentos": 400, "quinhentos": 500, "quinientos": 500, "seiscentos": 600, "setecentos": 700},
+    **{"oitocentos": 800, "novecentos": 900},
+}
+
+
+def spelled(phrase: str) -> tuple[str, str] | None:
+    """A price or a percentage spelled out, as (kind, amount): "two hundred dollars" is ("money", "200.00").
+    None when the words do not make one number ("half")."""
+    *numbers, unit = phrase.split()
+    total = current = 0
+    for word in " ".join(numbers).replace("-", " ").split():
+        if word in ("and", "e", "y"):
+            continue
+        if word == "hundred":
+            current = (current or 1) * 100
+        elif word in ("thousand", "mil"):
+            total, current = total + (current or 1) * 1000, 0
+        elif word == "million":
+            total, current = total + (current or 1) * 1_000_000, 0
+        elif word in SPELLED_VALUES:
+            current += SPELLED_VALUES[word]
+        else:
+            return None
+    value = total + current
+    if not value:
+        return None
+    kind = "percent" if unit.startswith(("percent", "per", "por")) else "money"
+    return kind, f"{value:.2f}"
+
+
 def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = ()) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
     the business and the tools said; `said` is what the person wrote, which may source a time, a date or a
     phone number (theirs to give) but never a price or a percentage. A time that may be either half of the
     day is stated when the evidence has either."""
     stated = readings(reply)
-    spelled = [m.group(0) for m in SPELLED.finditer(fold(reply))]
-    if not stated and not spelled:
+    phrases = [" ".join(m.group(0).split()) for m in SPELLED.finditer(fold(reply))]
+    if not stated and not phrases:
         return []
     known: set[tuple[str, str]] = set()
-    digits = ""
-    for text in sources:
-        known.update((kind, value) for kind, values, _ in readings(text, lenient=True) for value in values)
-        digits += " " + re.sub(r"[\s().+-]", "", text)
-    for text in said:
+    # every number the evidence writes, however it is read: what a number above ten in a reply is checked against
+    numbers: set[str] = set()
+    # the evidence's digits, each run whole once spaces and brackets are out: a phone number is one of them, or
+    # one without its country or area code, and never one cut short
+    runs: list[str] = []
+    for text, theirs in [*((s, False) for s in sources), *((s, True) for s in said)]:
         known.update(
-            (kind, value) for kind, values, _ in readings(text, lenient=True) if kind not in ("money", "percent") for value in values
+            (kind, value)
+            for kind, values, _ in readings(text, lenient=True)
+            if not (theirs and kind in ("money", "percent"))
+            for value in values
         )
-        digits += " " + re.sub(r"[\s().+-]", "", text)
+        numbers.update(v for v in (amount(m.group(0)) for m in re.finditer(DIGITS, text)) if v)
+        for m in SPELLED.finditer(fold(text)):
+            read = spelled(m.group(0))
+            if read:
+                numbers.add(read[1])
+                if not theirs:
+                    known.add(read)
+        runs += re.findall(r"\d+", re.sub(r"[\s().+-]", "", text))
     missing = []
     for kind, values, written in stated:
         if kind == "phone":
-            ok = values[0] in digits
+            ok = any(run.endswith(values[0]) for run in runs)
+        elif kind == "number":
+            ok = values[0] in numbers
         else:
             ok = any((kind, value) in known for value in values)
         if not ok and written not in missing:
             missing.append(written)
     folded = " ".join(fold(" ".join(sources)).split())
-    for phrase in spelled:
-        if " ".join(phrase.split()) not in folded and phrase not in missing:
+    for phrase in phrases:
+        read = spelled(phrase)
+        if not (read in known or phrase in folded) and phrase not in missing:
             missing.append(phrase)
     return missing
 

@@ -31,8 +31,9 @@ def test_what_is_not_a_number_is_not_an_amount(written):
     assert amount(written) is None
 
 
-def kinds(text: str, lenient: bool = False) -> list[tuple[str, str]]:
-    return [(kind, value) for kind, value, _ in facts(text, lenient)]
+def kinds(text: str, lenient: bool = False, numbers: bool = False) -> list[tuple[str, str]]:
+    """The facts a text states, without its plain numbers unless asked: the tests of a form read that form."""
+    return [(kind, value) for kind, value, _ in facts(text, lenient) if numbers or kind != "number"]
 
 
 def test_the_facts_a_text_states_are_read_in_the_order_written():
@@ -98,10 +99,11 @@ def test_a_time_the_person_wrote_without_its_half_sources_either():
 
 
 def test_a_bare_hour_is_read_in_the_sources_and_not_demanded_of_a_reply():
-    assert kinds("open until 18h") == []
-    assert kinds("open until 18h", lenient=True) == [("time", "1080")]
-    assert ungrounded("We close at 18:00.", ["Open until 18h."]) == []
-    assert ungrounded("I can answer in 2h.", ["Open until 18h."]) == []
+    assert kinds("open 18h") == []
+    assert kinds("open 18h", lenient=True) == [("time", "1080")]
+    assert ungrounded("We close at 18:00.", ["Open 18h."]) == []
+    assert ungrounded("I can answer in 2h.", ["Open 18h."]) == []
+    assert kinds("open until 18h") == [("time", "1080")], "after the word that places it, it is an hour in a reply too"
 
 
 def test_a_stretch_of_text_is_read_as_one_thing():
@@ -163,7 +165,7 @@ def test_a_price_spelled_out_needs_the_same_words_in_a_source():
         "dez por cento",
     ]
     assert ungrounded("Whitening is two hundred dollars.", ["Whitening: Two Hundred Dollars."]) == []
-    assert ungrounded("We take dollars and reais, and we open at seven.", []) == [], "words with no amount"
+    assert ungrounded("We take dollars and reais.", []) == [], "words with no amount"
 
 
 def subjects(**signals) -> dict[str, Subject]:
@@ -199,3 +201,69 @@ def test_a_signal_is_read_however_the_phone_typed_it(config):
         assert signal(text, config.subjects) is not None, text
     for text in ("I can breathe fine", "the accidental bite", "knock out the noise"):
         assert signal(text, config.subjects) is None, text
+
+
+# --- the forms a price, an hour and a date take in a chat
+
+
+CLINIC = "Monday to Friday, 8:00 to 18:00; Saturday 8:00 to 12:00. The first visit costs 60 dollars. Call (207) 555-0143."
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("A root canal is 450.", ["450"]),
+        ("Implants are around 2,500 each.", ["2,500"]),
+        ("A limpeza fica 150.", ["fica 150"]),  # pt-BR
+        ("A cleaning costs about 150.", ["costs about 150"]),
+        ("Whitening costs 350€.", ["350€"]),
+        ("Whitening: 350$ at the desk.", ["350$"]),
+        ("Members get half off whitening.", ["half off"]),
+        ("We open at 7 on Sundays.", ["at 7"]),
+        ("On Sundays we open at seven and close at noon.", ["at seven"]),
+        ("We close at midnight.", ["midnight"]),
+        ("Domingo abrimos das 9h às 11h.", ["das 9h", "às 11h"]),  # pt-BR
+        ("Domingo abrimos às 9 horas.", ["às 9 horas"]),  # pt-BR
+        ("We open at 7.30am.", ["7.30am"]),
+        ("We are closed on December 24.", ["December 24"]),
+        ("Your cleaning is on Thursday, March 5th.", ["March 5th"]),
+        ("Fechamos em 24 de dezembro.", ["24 de dezembro"]),  # pt-BR
+        ("Call (207) 555-014.", ["(207) 555-014"]),
+        ("Call 207-555-01.", ["207-555-01"]),
+        ("Yes! On Sundays we open at 7, and a root canal is 450, payable in 3 instalments.", ["at 7", "450"]),
+    ],
+)
+def test_a_fact_is_read_in_the_forms_a_chat_writes_it(reply, held):
+    assert ungrounded(reply, [CLINIC]) == held
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "The first visit costs sixty dollars.",
+        "The first visit is $60.",
+        "The first visit is 60.",
+        "We open at 8 and close at 6.",
+        "We open at eight on weekdays.",
+        "Saturdays we close at noon.",
+        "Abrimos às 8h e fechamos às 18h.",  # pt-BR
+        "Call 207-555-0143, or 555-0143 from the area.",
+        "We have 3 dentists and 2 rooms.",
+        "It takes 15 minutes to get there, at 4 people per car.",
+        "We can see you at one point or another.",
+    ],
+)
+def test_what_the_sources_say_passes_in_any_of_those_forms(reply):
+    assert ungrounded(reply, [CLINIC, "Arrive 15 minutes early."]) == []
+
+
+def test_a_bare_number_the_person_wrote_may_be_repeated_but_not_as_a_price():
+    said = ["My son is 12 and I could come on the 21st. Is the cleaning 150?"]
+    assert ungrounded("Sure, for a 12-year-old the first visit works.", [CLINIC], said) == []
+    assert ungrounded("Yes, the cleaning costs 150.", [CLINIC], said) == ["costs 150"]
+
+
+def test_a_date_by_its_month_is_one_date_however_it_is_written():
+    assert kinds("December 24, 24 December, 24th of December, 24 de dezembro, diciembre 24") == [("date", "12-24")] * 5
+    assert ungrounded("Your visit is on March 5th.", ['{"date": "2026-03-05", "time": "16:00"}']) == []
+    assert kinds("you may 5 times") == [] and kinds("a march of 20 people") == []
