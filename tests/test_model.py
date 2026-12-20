@@ -62,7 +62,7 @@ def api():
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     client = anthropic.Anthropic(api_key="test-key", base_url=f"http://127.0.0.1:{server.server_address[1]}", max_retries=0)
     state.client = client
@@ -158,8 +158,8 @@ def test_an_api_error_is_a_model_error(api):
         AnthropicModel(client=api.client).respond(system="s", tools=TOOLS, messages=MESSAGES)
 
 
-def test_an_unreachable_api_is_a_model_error():
-    with anthropic.Anthropic(api_key="test-key", base_url="http://127.0.0.1:9", max_retries=0, timeout=2) as client:
+def test_an_unreachable_api_is_a_model_error(hangup):
+    with anthropic.Anthropic(api_key="test-key", base_url=hangup, max_retries=0, timeout=2) as client:
         with pytest.raises(ModelError, match="APIConnectionError|APITimeoutError"):
             AnthropicModel(client=client).respond(system="s", tools=TOOLS, messages=MESSAGES)
 

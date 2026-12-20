@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import threading
+import time
 
 import pytest
 
@@ -621,3 +623,35 @@ def test_a_date_of_birth_not_shown_is_only_said_to_be_on_record(desk_of, config,
     desk.receive(Inbound("+1", "hours?"))
     about = desk.model.requests[-2]["messages"][0]["content"][0]["text"]
     assert "Date of birth: (on record)" in about and "1990-05-17" not in about.split("previous conversation")[0]
+
+
+def test_two_turns_for_the_same_person_run_one_after_the_other(desk_of):
+    """Both would extend the same transcript: the second waits, and reads what the first said."""
+    desk = desk_of(lookup(), [say(ANSWER)], lookup(), [say("On Saturdays from 9:00 to 13:00.")])
+    respond, gate, guard, inside, most = desk.model.respond, threading.Event(), threading.Lock(), [0], [0]
+
+    def watched(**request):
+        with guard:
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+        try:
+            gate.wait(5)
+            return respond(**request)
+        finally:
+            with guard:
+                inside[0] -= 1
+
+    desk.model.respond = watched
+    workers = [threading.Thread(target=desk.receive, args=(Inbound("+1", text),)) for text in ("hours?", "and on Saturday?")]
+    for w in workers:
+        w.start()
+    time.sleep(0.2)
+    assert inside[0] == 1, "the second turn waits for the first before it asks the model anything"
+    gate.set()
+    for w in workers:
+        w.join(5)
+    assert most[0] == 1 and len(desk.model.requests) == 4
+    first, second = (m for m in desk.store.messages(1) if m["direction"] == "in")
+    later = json.dumps(desk.model.requests[2]["messages"])
+    assert first["text"] in later and ANSWER in later, "the later turn is told what the earlier one said"
+    assert desk._locks == {}

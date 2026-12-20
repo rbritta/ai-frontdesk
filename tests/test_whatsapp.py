@@ -281,13 +281,11 @@ def test_what_the_api_refuses_is_an_error_with_metas_code_and_words(graph):
     assert explain(131030, "not in allowed list") == "not in allowed list" and explain(None, "") == "WhatsApp gave no reason"
 
 
-def test_an_api_out_of_reach_is_the_same_error(graph):
+def test_an_api_out_of_reach_is_the_same_error(graph, hangup):
     with pytest.raises(WhatsAppError, match="was not reached"):
         Cloud(settings(graph, api="nowhere://graph"), TOKEN).text(ADA, "hi")
-    gone = Graph()
-    gone.close()
     with pytest.raises(WhatsAppError, match="was not reached"):
-        Cloud(settings(gone), TOKEN, timeout=3).text(ADA, "hi")
+        Cloud(settings(graph, api=f"{hangup}/v26.0"), TOKEN, timeout=3).text(ADA, "hi")
 
 
 # --- the webhook, read
@@ -1015,3 +1013,25 @@ def test_serve_ends_on_sigterm_as_on_ctrl_c(clinic, monkeypatch):
     assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
     assert closed == [60.0], "what already arrived is answered"
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_two_team_numbers_sending_the_same_draft_at_once_send_it_once(channel_of, graph, config):
+    other = "15550008888"
+    channel = channel_of(
+        lookup(), [say(ANSWER)], config=with_mode(config, "information", "draft"), whatsapp=settings(graph, team=(TEAM, other))
+    )
+    post(channel, delivery(wrote("What time do you open?")))
+    start = threading.Barrier(2)
+
+    def send(number: str) -> None:
+        start.wait()
+        post(channel, delivery(wrote("send 1", number)))
+
+    workers = [threading.Thread(target=send, args=(n,)) for n in (TEAM, other)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(5)
+    assert graph.texts(ADA).count(ANSWER) == 1
+    said = graph.texts(TEAM)[-1:] + graph.texts(other)[-1:]
+    assert sorted(said) == ["Not done: draft 1 was already sent", "Sent to #1 Ada Byron."]

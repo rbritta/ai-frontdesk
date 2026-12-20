@@ -4,6 +4,8 @@ a shelf of passages or ai-recall over a temp folder, the store an in-memory SQLi
 from __future__ import annotations
 
 import dataclasses
+import socket
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -54,6 +56,32 @@ def lookup(subject: str = "information", query: str = "opening hours") -> list[d
 def with_mode(config, subject: str, mode: str):
     subjects = {**config.subjects, subject: dataclasses.replace(config.subjects[subject], mode=mode, signals=())}
     return dataclasses.replace(config, subjects=subjects)
+
+
+@pytest.fixture
+def hangup():
+    """An address that takes the connection and drops it at once: a server out of reach, without the
+    seconds Windows spends trying a closed port again."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    listener.settimeout(0.1)
+    stop = threading.Event()
+
+    def drop() -> None:
+        while not stop.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            connection.close()
+
+    thread = threading.Thread(target=drop, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+    stop.set()
+    thread.join(1)
+    listener.close()
 
 
 @pytest.fixture

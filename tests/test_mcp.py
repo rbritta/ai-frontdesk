@@ -157,7 +157,7 @@ def http():
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     stub.url = f"http://127.0.0.1:{server.server_address[1]}/mcp"
     yield stub
@@ -187,15 +187,15 @@ def test_a_server_at_a_url_answering_json_or_an_event_stream(http, mode):
     assert called["message"]["params"] == {"name": "list_services", "arguments": {}}
 
 
-def test_http_failures_are_mcp_errors(http, monkeypatch):
+def test_http_failures_are_mcp_errors(http, hangup):
     http.mode = "wrong"
     with pytest.raises(McpError, match="was not the one asked for"):
         McpClient.http(http.url)
     http.mode, http.status = "json", 503
     with pytest.raises(McpError, match="answered initialize with HTTP 503"):
         McpClient.http(http.url)
-    with pytest.raises(McpError, match="could not reach the server at http://127.0.0.1:9/mcp"):
-        McpClient.http("http://127.0.0.1:9/mcp", timeout=2)
+    with pytest.raises(McpError, match=f"could not reach the server at {hangup}/mcp"):
+        McpClient.http(f"{hangup}/mcp", timeout=2)
 
 
 def test_a_configured_agenda_at_a_url_sends_the_token(http, monkeypatch):

@@ -16,7 +16,7 @@ python -m venv .venv
 ## Run the checks
 
 ```sh
-pytest                                  # everything, offline, in a few seconds
+pytest                                  # everything, offline, in about 15 seconds
 pytest --cov=ai_frontdesk               # with coverage
 ruff check . && ruff format --check .   # lint and format, as CI runs them
 python scripts/check_public.py          # the publication guard
