@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from ai_frontdesk.config import Subject
-from ai_frontdesk.guards import amount, facts, fold, quotes, signal, ungrounded
+from ai_frontdesk.guards import amount, facts, fold, quotes, readings, signal, ungrounded
 
 
 @pytest.mark.parametrize(
@@ -71,6 +71,30 @@ def test_times_in_their_written_forms():
     ]
     assert kinds("25:00 and 8:75 and 13 pm") == []
     assert kinds("3 pmol") == []
+
+
+def test_a_time_without_its_half_is_either_half_where_the_text_says_am_or_pm():
+    slots = ['{"date": "2026-03-03", "times": ["13:00", "13:30", "14:00", "14:30"]}']
+    assert ungrounded("Tomorrow we have 1:00, 1:30, or 2:00 p.m. with Dr. Quinn.", slots) == []
+    assert ungrounded("Tomorrow we have 1:00 or 1:30 pm.", slots) == []
+    assert ungrounded("Free at:\n\n- 1:00 PM\n- 2:00 PM\n\nThere are half-hour slots too, like 1:30 and 2:30.", slots) == []
+    assert ungrounded("We have 1:00, 1:30 or 4:00 pm.", slots) == ["4:00 pm"]
+    assert ungrounded("We have 1:00, 3:30 or 2:00 pm.", slots) == ["3:30"], "neither 3:30 nor 15:30 is in the sources"
+    assert readings("9:00 to 1:00 pm")[0] == ("time", ("540", "1260"), "9:00")
+    assert ungrounded("Saturdays, 9:00 to 1:00 pm.", ["Saturday, 9:00 to 13:00."]) == [], "the half it borrows is not forced on it"
+
+
+def test_a_time_is_read_as_written_where_nothing_says_the_clock_has_halves():
+    slots = ['{"date": "2026-03-03", "times": ["13:30"]}']
+    assert ungrounded("I can offer 1:30.", slots) == ["1:30"]
+    assert ungrounded("Yes: 1:30 pm, or 08:30, or 8h30.", [*slots, "at 20:30"]) == ["08:30", "8h30"], "the other clock's writing"
+    assert [values for _, values, _ in readings("12:30, 11:15 and 13:00, then 2 pm")] == [("750",), ("675", "1395"), ("780",), ("840",)]
+    assert kinds("1:00, 1:30 or 2:00 pm") == [("time", "60"), ("time", "90"), ("time", "840")], "a fact is the value as written"
+
+
+def test_a_time_the_person_wrote_without_its_half_sources_either():
+    assert ungrounded("14:30 on Tuesday works.", ["Could I come at 1 pm or 2:30?"]) == []
+    assert ungrounded("14:30 on Tuesday works.", ["Could I come at 2:30?"]) == ["14:30"]
 
 
 def test_a_bare_hour_is_read_in_the_sources_and_not_demanded_of_a_reply():

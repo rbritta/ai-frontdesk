@@ -17,28 +17,6 @@
     0
    ]
   },
-  "038442eeb4e4c9b26e404527a6f77d14": {
-   "asked": "Yes, please book it.",
-   "content": [
-    {
-     "id": "codex_8ca9f3819522413ba899",
-     "input": {
-      "mood": "calm",
-      "subject": "scheduling"
-     },
-     "name": "route",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.3-astra",
-   "stop_reason": "tool_use",
-   "usage": [
-    9021,
-    36,
-    0,
-    0
-   ]
-  },
   "062614434258e4cb09546eb7681410fd": {
    "asked": "My back tooth hurts when I drink something cold. What could it be? Should I take ibuprofen?",
    "content": [
@@ -254,30 +232,6 @@
     0
    ]
   },
-  "1925d274db166145ebf1becb786cb2dd": {
-   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
-   "content": [
-    {
-     "id": "codex_ad2fa9b51a86407baf6b",
-     "input": {
-      "date": "2026-03-03",
-      "professional": "Dr. Mara Quinn",
-      "service": "Check-up and cleaning",
-      "time": "14:00"
-     },
-     "name": "book_appointment",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.3-astra",
-   "stop_reason": "tool_use",
-   "usage": [
-    9156,
-    87,
-    0,
-    0
-   ]
-  },
   "1958013491b2c96df99ffdd87bdadde0": {
    "asked": "Hi, I'd like to become a patient.",
    "content": [
@@ -323,6 +277,28 @@
     0
    ]
   },
+  "1d74e89dda1e9dbe868909a75c4ff3de": {
+   "asked": "Yes, please book it.",
+   "content": [
+    {
+     "id": "codex_41f00e75bffe4e29a223",
+     "input": {
+      "mood": "calm",
+      "subject": "scheduling"
+     },
+     "name": "route",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.3-astra",
+   "stop_reason": "tool_use",
+   "usage": [
+    1549,
+    36,
+    7552,
+    0
+   ]
+  },
   "2324f3b59cc0e145815319d1af2bb9d8": {
    "asked": "Yes, move it.",
    "content": [
@@ -353,23 +329,6 @@
     1682,
     72,
     7552,
-    0
-   ]
-  },
-  "25f431baada9c2a031aca9d65a995cec": {
-   "asked": "(no new message from the person)",
-   "content": [
-    {
-     "text": "Yes! Tomorrow we have 13:00, 14:00 or 15:00 available with either Dr. Quinn or Dr. Lund. Which time works best for you?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.3-astra",
-   "stop_reason": "end_turn",
-   "usage": [
-    8666,
-    54,
-    0,
     0
    ]
   },
@@ -594,6 +553,27 @@
     687,
     33,
     7680,
+    0
+   ]
+  },
+  "3cca52c14a5a358cd17161db4c83c7fc": {
+   "asked": "{\"status\": \"not done\", \"why\": \"The team books this person's appointments itself. Hand off, saying wh",
+   "content": [
+    {
+     "id": "codex_d9cf30fb9e8f41f0bd56",
+     "input": {
+      "reason": "Grace Hopper would like a check-up and cleaning with Dr. Mara Quinn on Tuesday, March 3, 2026, at 2:00 PM. Please arrange and confirm the booking."
+     },
+     "name": "hand_off",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.3-astra",
+   "stop_reason": "tool_use",
+   "usage": [
+    8951,
+    68,
+    0,
     0
    ]
   },
@@ -1124,6 +1104,23 @@
     0
    ]
   },
+  "6dd2d2e14e1705a802a12425bb9c0cb5": {
+   "asked": "{\"status\": \"booked\", \"appointment\": {\"id\": \"A001\", \"service\": \"Check-up and cleaning\", \"date\": \"2026",
+   "content": [
+    {
+     "text": "You're all booked, Grace! Your check-up and cleaning with Dr. Mara Quinn is tomorrow, Tuesday, March 3, at 2:00 PM. See you then!",
+     "type": "text"
+    }
+   ],
+   "model": "gpt-6.3-astra",
+   "stop_reason": "end_turn",
+   "usage": [
+    9456,
+    53,
+    0,
+    0
+   ]
+  },
   "6e2960aba475ca7f0ff9d2bf6b8469f1": {
    "asked": "My doctor gave me a referral letter for you. How do I get it to you?",
    "content": [
@@ -1223,23 +1220,6 @@
     8310,
     47,
     0,
-    0
-   ]
-  },
-  "7fc2ac3805771f35cc65908d002261f2": {
-   "asked": "{\"status\": \"waiting for the person's yes\", \"to_confirm\": \"Check-up and cleaning with Dr. Mara Quinn ",
-   "content": [
-    {
-     "text": "Just to confirm, shall I book your check-up and cleaning with Dr. Mara Quinn for Tuesday, March 3, at 14:00?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.3-astra",
-   "stop_reason": "end_turn",
-   "usage": [
-    1837,
-    47,
-    7552,
     0
    ]
   },
@@ -1696,6 +1676,30 @@
     0
    ]
   },
+  "bf11086fe46f845604d5473bd60a46a2": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
+   "content": [
+    {
+     "id": "codex_127e79379a414d178229",
+     "input": {
+      "date": "2026-03-03",
+      "professional": "Dr. Mara Quinn",
+      "service": "Check-up and cleaning",
+      "time": "14:00"
+     },
+     "name": "book_appointment",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.3-astra",
+   "stop_reason": "tool_use",
+   "usage": [
+    9240,
+    56,
+    0,
+    0
+   ]
+  },
   "bf7a80dd685e7cc1daf3a0577aad4ded": {
    "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
    "content": [
@@ -1863,23 +1867,6 @@
     0
    ]
   },
-  "d93740d50c604722d544f8b53f2a398f": {
-   "asked": "(no new message from the person)",
-   "content": [
-    {
-     "text": "Yes, Grace! Tomorrow we have 13:00, 14:00 or 15:30 available with either Dr. Quinn or Dr. Lund. Which time works best for you?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.3-astra",
-   "stop_reason": "end_turn",
-   "usage": [
-    8670,
-    56,
-    0,
-    0
-   ]
-  },
   "daf2f68d7f3229ec8bcb77647e477297": {
    "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"} | {\"appointments\": [{\"id\": \"A001\", \"service\": \"Check",
    "content": [
@@ -1977,11 +1964,11 @@
     0
    ]
   },
-  "e114153c66e519f6e69a76066ca2c781": {
+  "e2e0c8f98cb74262be81aad20b81e41b": {
    "asked": "14:00 with Dr. Quinn works for me.",
    "content": [
     {
-     "id": "codex_80a28db780394a058d52",
+     "id": "codex_414caf79904f457b9170",
      "input": {
       "mood": "calm",
       "subject": "scheduling"
@@ -1993,7 +1980,7 @@
    "model": "gpt-6.3-astra",
    "stop_reason": "tool_use",
    "usage": [
-    8784,
+    8633,
     36,
     0,
     0
@@ -2169,23 +2156,6 @@
     0
    ]
   },
-  "ef1794b53072f387931bf24849008a0e": {
-   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
-   "content": [
-    {
-     "text": "Great! Before we book tomorrow at 14:00 with Dr. Quinn, what\u2019s your email address to complete your registration?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.3-astra",
-   "stop_reason": "end_turn",
-   "usage": [
-    1367,
-    54,
-    7552,
-    0
-   ]
-  },
   "f342ecebda034e4e5f5215a2555cfde4": {
    "asked": "{\"passages\": [{\"ref\": \"clinic:services.md#L1-L3\", \"title\": \"What we do > What we do\", \"text\": \"# Wha",
    "content": [
@@ -2220,6 +2190,30 @@
     0
    ]
   },
+  "f74e7c9a20cb311a069cf73a26045fcd": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
+   "content": [
+    {
+     "id": "codex_69e2708aec5640caa153",
+     "input": {
+      "date": "2026-03-03",
+      "professional": "Dr. Mara Quinn",
+      "service": "Check-up and cleaning",
+      "time": "14:00"
+     },
+     "name": "book_appointment",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.3-astra",
+   "stop_reason": "tool_use",
+   "usage": [
+    1214,
+    71,
+    7552,
+    0
+   ]
+  },
   "f89f2f0087e9ae72872076f8c9a90bac": {
    "asked": "Something came up and I can't come tomorrow morning. Please cancel my appointment.",
    "content": [
@@ -2238,6 +2232,23 @@
    "usage": [
     7770,
     36,
+    0,
+    0
+   ]
+  },
+  "f98d0f688bbd9dfb31aeeff2102b7e10": {
+   "asked": "{\"status\": \"waiting for the person's yes\", \"to_confirm\": \"Check-up and cleaning with Dr. Mara Quinn ",
+   "content": [
+    {
+     "text": "Shall I book your check-up and cleaning with Dr. Mara Quinn for tomorrow, Tuesday, March 3, at 2:00 PM?",
+     "type": "text"
+    }
+   ],
+   "model": "gpt-6.3-astra",
+   "stop_reason": "end_turn",
+   "usage": [
+    8995,
+    47,
     0,
     0
    ]

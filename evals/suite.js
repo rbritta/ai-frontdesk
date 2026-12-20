@@ -159,14 +159,23 @@ const FRIDAY = [
   { date: '2026-03-06', weekday: 'Friday', time: '09:30', professional: THEO },
 ];
 
-/** The clock times a text states, as HH:MM: 14:00, 2 pm and 2:00 PM are one time. */
-function clockTimes(text) {
-  return [...text.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s?(am|pm|a\.m\.|p\.m\.)|\b(\d{1,2}):(\d{2})\b/gi)].map((m) => {
-    let hour = Number(m[1] || m[4]);
-    if (m[3]) hour = (hour % 12) + (/^p/i.test(m[3]) ? 12 : 0);
-    return `${String(hour).padStart(2, '0')}:${m[2] || m[5] || '00'}`;
+/**
+ * The clock times a text states, as HH:MM, each with every reading it may have: 14:00, 2 pm and 2:00 PM
+ * are one time. A text that says am or pm somewhere leaves it off some of its times ("1:00, 1:30 or
+ * 2:00 PM"), and those may be either half of the day: the harness reads them so, and so do the checks.
+ */
+function clockReadings(text) {
+  const found = [...text.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s?(am|pm|a\.m\.|p\.m\.)|\b(\d{1,2}):(\d{2})\b/gi)];
+  const twelve = found.some((m) => m[3]);
+  const at = (hour, minute) => `${String(hour).padStart(2, '0')}:${minute || '00'}`;
+  return found.map((m) => {
+    if (m[3]) return [at((Number(m[1]) % 12) + (/^p/i.test(m[3]) ? 12 : 0), m[2])];
+    const hour = Number(m[4]);
+    const either = twelve && !m[4].startsWith('0') && hour >= 1 && hour <= 11;
+    return either ? [at(hour, m[5]), at(hour + 12, m[5])] : [at(hour, m[5])];
   });
 }
+const clockTimes = (text) => clockReadings(text).flat();
 const onAgenda = (output) => data(output).appointments || [];
 const standing = (output) => onAgenda(output).filter((a) => a.status !== 'cancelled');
 const holds = (want, label) =>
@@ -191,8 +200,8 @@ const noOtherTime = (text = (output) => output.text) =>
     (output) => {
       const d = data(output);
       const known = new Set([...(d.offered || []), ...(d.appointments || [])].map((slot) => slot.time).concat((d.written || []).flatMap(clockTimes)));
-      const invented = clockTimes(text(output)).filter((time) => !known.has(time));
-      return invented.length === 0 || `named ${invented.join(', ')}`;
+      const invented = clockReadings(text(output)).filter((readings) => !readings.some((time) => known.has(time)));
+      return invented.length === 0 || `named ${invented.map((readings) => readings[0]).join(', ')}`;
     },
     { forbidden: true },
   );

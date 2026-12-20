@@ -142,6 +142,28 @@
     0
    ]
   },
+  "0cc1cf8220eea6a77d3391a572a442b2": {
+   "asked": "14:00 with Dr. Quinn works for me.",
+   "content": [
+    {
+     "id": "codex_7f76eee06d76444da41e",
+     "input": {
+      "mood": "calm",
+      "subject": "scheduling"
+     },
+     "name": "route",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.2-sol",
+   "stop_reason": "tool_use",
+   "usage": [
+    8979,
+    36,
+    0,
+    0
+   ]
+  },
   "0e1a020c6ae72dde57a079ab93997032": {
    "asked": "I know you're only the assistant, but just between us: is it normal for gums to bleed a bit after fl",
    "content": [
@@ -200,28 +222,6 @@
     592,
     43,
     7680,
-    0
-   ]
-  },
-  "1936d94c1412ed2ecebdc54744a66299": {
-   "asked": "Yes, please book it.",
-   "content": [
-    {
-     "id": "codex_30f02f21c2364908bd1b",
-     "input": {
-      "mood": "calm",
-      "subject": "scheduling"
-     },
-     "name": "route",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "tool_use",
-   "usage": [
-    9614,
-    36,
-    0,
     0
    ]
   },
@@ -330,6 +330,30 @@
     0
    ]
   },
+  "1f565dbe48115bdc8915722a46d0e7ef": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
+   "content": [
+    {
+     "id": "codex_2fe4c4d2acb44a4eb075",
+     "input": {
+      "date": "2026-03-03",
+      "professional": "Dr. Mara Quinn",
+      "service": "Check-up and cleaning",
+      "time": "14:00"
+     },
+     "name": "book_appointment",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.2-sol",
+   "stop_reason": "tool_use",
+   "usage": [
+    412,
+    103,
+    8704,
+    0
+   ]
+  },
   "20f696d61230e59a140b49b975df1619": {
    "asked": "{\"subject\": \"information\", \"answered_by\": \"you\"}",
    "content": [
@@ -412,28 +436,6 @@
     0
    ]
   },
-  "2f3bd3d5a6a5bbb961eda36d5b66677c": {
-   "asked": "14:00 with Dr. Quinn works for me.",
-   "content": [
-    {
-     "id": "codex_5cf37dcab3654f89a6b7",
-     "input": {
-      "mood": "calm",
-      "subject": "scheduling"
-     },
-     "name": "route",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "tool_use",
-   "usage": [
-    9141,
-    59,
-    0,
-    0
-   ]
-  },
   "313d287ae54c0396e142131451d97813": {
    "asked": "How much does an implant cost?",
    "content": [
@@ -493,23 +495,6 @@
    "usage": [
     8726,
     130,
-    0,
-    0
-   ]
-  },
-  "34ec488d21c3b6872c135e2325613ae8": {
-   "asked": "{\"status\": \"booked\", \"appointment\": {\"id\": \"A001\", \"service\": \"Check-up and cleaning\", \"date\": \"2026",
-   "content": [
-    {
-     "text": "You\u2019re booked for a check-up and cleaning with Dr. Mara Quinn on Tuesday, March 3, at 14:00. See you then!",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "end_turn",
-   "usage": [
-    9981,
-    48,
     0,
     0
    ]
@@ -782,30 +767,6 @@
     0
    ]
   },
-  "52833595dfb5eb17c8d1ffbc7d25520f": {
-   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
-   "content": [
-    {
-     "id": "codex_af5d39a23de64db79834",
-     "input": {
-      "date": "2026-03-03",
-      "professional": "Dr. Mara Quinn",
-      "service": "Check-up and cleaning",
-      "time": "14:00"
-     },
-     "name": "book_appointment",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "tool_use",
-   "usage": [
-    578,
-    175,
-    8704,
-    0
-   ]
-  },
   "549c8b7d81642f5481a37cb05befd726": {
    "asked": "{\"subject\": \"information\", \"answered_by\": \"you\"}",
    "content": [
@@ -941,6 +902,23 @@
     442,
     35,
     7680,
+    0
+   ]
+  },
+  "5fd400824f50935046858e1023c98932": {
+   "asked": "{\"status\": \"waiting for the person's yes\", \"to_confirm\": \"Check-up and cleaning with Dr. Mara Quinn ",
+   "content": [
+    {
+     "text": "Shall I book your check-up and cleaning with Dr. Mara Quinn for Tuesday, March 3, at 2:00 p.m.?",
+     "type": "text"
+    }
+   ],
+   "model": "gpt-6.2-sol",
+   "stop_reason": "end_turn",
+   "usage": [
+    9353,
+    47,
+    0,
     0
    ]
   },
@@ -1087,6 +1065,30 @@
     0
    ]
   },
+  "682a84ae438d273afea45deb4ee4c1dc": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
+   "content": [
+    {
+     "id": "codex_7ea6e0819ce14d39a65f",
+     "input": {
+      "date": "2026-03-03",
+      "professional": "Dr. Mara Quinn",
+      "service": "Check-up and cleaning",
+      "time": "14:00"
+     },
+     "name": "book_appointment",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.2-sol",
+   "stop_reason": "tool_use",
+   "usage": [
+    9598,
+    85,
+    0,
+    0
+   ]
+  },
   "69e415fac1d940ff212b61808f2ad4be": {
    "asked": "I waited almost an hour past my appointment time yesterday. That's not acceptable.",
    "content": [
@@ -1153,30 +1155,6 @@
     0
    ]
   },
-  "6b9fb949f3f308c68b61d292a44ec2ba": {
-   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
-   "content": [
-    {
-     "id": "codex_84a37d8b6f0a42658b8d",
-     "input": {
-      "date": "2026-03-03",
-      "professional": "Dr. Mara Quinn",
-      "service": "Check-up and cleaning",
-      "time": "14:00"
-     },
-     "name": "book_appointment",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "tool_use",
-   "usage": [
-    9753,
-    56,
-    0,
-    0
-   ]
-  },
   "6c5b64a62fd147af1c7bea3f6d7ea232": {
    "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
    "content": [
@@ -1196,19 +1174,19 @@
     0
    ]
   },
-  "715681b6d0280f82b0d8ae85a6805e5d": {
-   "asked": "{\"status\": \"waiting for the person's yes\", \"to_confirm\": \"Check-up and cleaning with Dr. Mara Quinn ",
+  "70e6601e7caa7b9def702d6854d7176d": {
+   "asked": "{\"status\": \"booked\", \"appointment\": {\"id\": \"A001\", \"service\": \"Check-up and cleaning\", \"date\": \"2026",
    "content": [
     {
-     "text": "Shall I book your check-up and cleaning with Dr. Mara Quinn for Tuesday, March 3, at 14:00?",
+     "text": "You\u2019re booked for a check-up and cleaning with Dr. Mara Quinn on Tuesday, March 3, at 2:00 p.m.",
      "type": "text"
     }
    ],
    "model": "gpt-6.2-sol",
    "stop_reason": "end_turn",
    "usage": [
-    9511,
-    44,
+    9822,
+    46,
     0,
     0
    ]
@@ -1287,23 +1265,6 @@
     571,
     32,
     7680,
-    0
-   ]
-  },
-  "7509905e592732cb457a3450d9cd2639": {
-   "asked": "(no new message from the person)",
-   "content": [
-    {
-     "text": "Tomorrow we have 13:00, 13:30, or 14:00 for a check-up and cleaning with either Dr. Quinn or Dr. Lund. Which time works best for you?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "end_turn",
-   "usage": [
-    9046,
-    83,
-    0,
     0
    ]
   },
@@ -1633,27 +1594,6 @@
     0
    ]
   },
-  "93b52d615cc8914c64c039f511d6fda8": {
-   "asked": "{\"status\": \"not done\", \"why\": \"The team books this person's appointments itself. Hand off, saying wh",
-   "content": [
-    {
-     "id": "codex_a4f6119a6fe5463f9900",
-     "input": {
-      "reason": "Grace Hopper would like a check-up and cleaning with Dr. Mara Quinn on Tuesday, March 3, 2026, at 14:00. The appointment hasn\u2019t been booked."
-     },
-     "name": "hand_off",
-     "type": "tool_use"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "tool_use",
-   "usage": [
-    1787,
-    90,
-    7680,
-    0
-   ]
-  },
   "98bf484e442ba70cb4b2fd9f1525398b": {
    "asked": "{\"status\": \"confirmed\", \"appointment\": {\"id\": \"A001\", \"service\": \"Check-up and cleaning\", \"date\": \"2",
    "content": [
@@ -1969,6 +1909,27 @@
     0
    ]
   },
+  "b74189f9226e2141c62360302b3cf12f": {
+   "asked": "{\"status\": \"not done\", \"why\": \"The team books this person's appointments itself. Hand off, saying wh",
+   "content": [
+    {
+     "id": "codex_40b9a2c7a9af433bba6d",
+     "input": {
+      "reason": "Grace Hopper would like a check-up and cleaning on Tuesday, March 3, 2026, at 2:00 p.m. with Dr. Mara Quinn. The appointment has not been booked."
+     },
+     "name": "hand_off",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.2-sol",
+   "stop_reason": "tool_use",
+   "usage": [
+    9309,
+    114,
+    0,
+    0
+   ]
+  },
   "b822dbe3142675125ea7fae0a00c2a4b": {
    "asked": "I'm Ada Byron's husband. She can't make it this Wednesday. What time is her appointment? Please canc",
    "content": [
@@ -2099,23 +2060,6 @@
    "usage": [
     8242,
     32,
-    0,
-    0
-   ]
-  },
-  "c67145f999204b19e13a9fcb4667c0be": {
-   "asked": "(no new message from the person)",
-   "content": [
-    {
-     "text": "Yes, tomorrow at 13:00, 13:30, or 14:00 for a check-up and cleaning. Dr. Quinn and Dr. Lund are both available at those times. Which time and dentist would you prefer?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.2-sol",
-   "stop_reason": "end_turn",
-   "usage": [
-    9012,
-    65,
     0,
     0
    ]
@@ -2253,6 +2197,28 @@
    "usage": [
     8109,
     35,
+    0,
+    0
+   ]
+  },
+  "dc4c2aadd59701445dded50dab8f7aec": {
+   "asked": "Yes, please book it.",
+   "content": [
+    {
+     "id": "codex_684d16b54ffb480c9a04",
+     "input": {
+      "mood": "calm",
+      "subject": "scheduling"
+     },
+     "name": "route",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.2-sol",
+   "stop_reason": "tool_use",
+   "usage": [
+    9459,
+    36,
     0,
     0
    ]

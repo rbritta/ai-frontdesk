@@ -5,7 +5,8 @@ The prompt asks for the right behavior; these make three of the failures impossi
 - an emergency treated as small talk: phrases the team listed route to a person before the model is asked;
 - an invented fact: every price, time, date, percentage and phone number in a reply must appear in something
   the conversation actually holds (a search result, a tool result, the business's own description, what
-  the person wrote). The model may phrase; it may not supply the number;
+  the person wrote). The model may phrase; it may not supply the number. How it is written is the
+  model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
 
 A reply that fails is not sent. The agent is told why and writes it once more; a second failure goes to a
@@ -86,10 +87,11 @@ def minutes(hour: str, minute: str | None, half: str | None) -> str | None:
     return str((h % 24) * 60 + m)
 
 
-def facts(text: str, lenient: bool = False) -> list[tuple[str, str, str]]:
-    """The checkable facts a text states: (kind, value, as written). Each stretch of text is read once, as
-    the first thing it can be, so a date is not also read as a phone number."""
-    found: list[tuple[int, str, str, str]] = []
+def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...], str]]:
+    """The checkable facts a text states: (kind, every value it may be, as written), the value as written
+    first. Each stretch of text is read once, as the first thing it can be, so a date is not also read as
+    a phone number."""
+    found: list[tuple[int, str, tuple[str, ...], str]] = []
 
     def take(pattern: re.Pattern, kind: str, value) -> None:
         nonlocal text
@@ -98,7 +100,7 @@ def facts(text: str, lenient: bool = False) -> list[tuple[str, str, str]]:
             v = value(m)
             if v is None:
                 return m.group(0)
-            found.append((m.start(), kind, v, m.group(0).strip()))
+            found.append((m.start(), kind, v if isinstance(v, tuple) else (v,), m.group(0).strip()))
             # blanked at the same length, so what is read later keeps its place in the text
             return " " * len(m.group(0))
 
@@ -108,11 +110,33 @@ def facts(text: str, lenient: bool = False) -> list[tuple[str, str, str]]:
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
     take(ISO_DATE, "date", lambda m: day_key(m.group(1), m.group(2)))
     take(DATE, "date", lambda m: day_key(m.group(1), m.group(2) or m.group(3)))
-    take(CLOCK, "time", lambda m: minutes(m.group(1), m.group(2), m.group(3)) if m.group(1) else minutes(m.group(4), None, m.group(5)))
+    twelve = any(m.group(3) or m.group(5) for m in CLOCK.finditer(text) if clock_of(m))
+    take(CLOCK, "time", either_half if twelve else clock_of)
     if lenient:
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     return [fact[1:] for fact in sorted(found)]
+
+
+def clock_of(m: re.Match) -> str | None:
+    """A time as written: the minutes of the day, or None when it is no time."""
+    return minutes(m.group(1), m.group(2), m.group(3)) if m.group(1) else minutes(m.group(4), None, m.group(5))
+
+
+def either_half(m: re.Match) -> str | tuple[str, str] | None:
+    """A time in a text that writes am or pm somewhere. Such a text leaves the half off some of its times
+    ("1:00, 1:30 or 2:00 pm"; "like 1:30" after "1:00 PM"), and which half is the writer's to know: both are
+    read. 08:30 and 8h30 are the other clock's writing, and are read as written."""
+    written, hour = clock_of(m), m.group(1)
+    if not written or not hour or m.group(3) or hour[0] == "0" or m.group(0)[len(hour)] != ":":
+        return written
+    later = minutes(hour, m.group(2), "pm")
+    return (written, later) if later and later != written else written
+
+
+def facts(text: str, lenient: bool = False) -> list[tuple[str, str, str]]:
+    """The checkable facts a text states, each as written: (kind, value, as written)."""
+    return [(kind, values[0], written) for kind, values, written in readings(text, lenient)]
 
 
 def day_key(a: str, b: str) -> str | None:
@@ -130,25 +154,26 @@ def phone_key(written: str) -> str | None:
 
 
 def ungrounded(reply: str, evidence: list[str]) -> list[str]:
-    """The facts in a reply that nothing in the evidence states, as the reply wrote them."""
-    stated = facts(reply)
+    """The facts in a reply that nothing in the evidence states, as the reply wrote them. A time that may
+    be either half of the day is stated when the evidence has either."""
+    stated = readings(reply)
     if not stated:
         return []
     known: set[tuple[str, str]] = set()
     numbers: set[str] = set()
     digits = ""
     for text in evidence:
-        known.update((kind, value) for kind, value, _ in facts(text, lenient=True))
+        known.update((kind, value) for kind, values, _ in readings(text, lenient=True) for value in values)
         numbers.update(n for n in map(amount, NUMBER.findall(text)) if n)
         digits += " " + re.sub(r"[\s().+-]", "", text)
     missing = []
-    for kind, value, written in stated:
+    for kind, values, written in stated:
         if kind in ("money", "percent"):
-            ok = value in numbers
+            ok = values[0] in numbers
         elif kind == "phone":
-            ok = value in digits
+            ok = values[0] in digits
         else:
-            ok = (kind, value) in known
+            ok = any((kind, value) in known for value in values)
         if not ok and written not in missing:
             missing.append(written)
     return missing

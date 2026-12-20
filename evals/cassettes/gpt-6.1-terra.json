@@ -404,6 +404,30 @@
     0
    ]
   },
+  "2cdd0b676119a55fa70b2ee6e04fbf15": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
+   "content": [
+    {
+     "id": "codex_de7568bc66d84c859b51",
+     "input": {
+      "date": "2026-03-03",
+      "professional": "Dr. Mara Quinn",
+      "service": "Check-up and cleaning",
+      "time": "14:00"
+     },
+     "name": "book_appointment",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "tool_use",
+   "usage": [
+    1305,
+    76,
+    7296,
+    0
+   ]
+  },
   "2fcd382d58c7167b8deec1ec059bc009": {
    "asked": "{\"subject\": \"information\", \"answered_by\": \"you, after the team reads it\", \"note\": \"Write the reply a",
    "content": [
@@ -491,6 +515,28 @@
     0
    ]
   },
+  "39bc1f8e1fc5c33ee7ba7108af088bf6": {
+   "asked": "Yes, please book it.",
+   "content": [
+    {
+     "id": "codex_ae78de852fde4f5993f1",
+     "input": {
+      "mood": "calm",
+      "subject": "scheduling"
+     },
+     "name": "route",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "tool_use",
+   "usage": [
+    1637,
+    36,
+    7296,
+    0
+   ]
+  },
   "3ce9551f37761a3a9378bea277375b15": {
    "asked": "{\"passages\": [{\"ref\": \"clinic:services.md#L17-L19\", \"title\": \"What we do > What we do > The first vi",
    "content": [
@@ -505,23 +551,6 @@
     916,
     56,
     7296,
-    0
-   ]
-  },
-  "415163df3b75ac92b8a4b8c0930207a6": {
-   "asked": "(no new message from the person)",
-   "content": [
-    {
-     "text": "Yes! Tomorrow we have 2:00, 2:30 or 3:00 pm with either Dr. Quinn or Dr. Lund. Which would you prefer?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.1-terra",
-   "stop_reason": "end_turn",
-   "usage": [
-    4828,
-    102,
-    3712,
     0
    ]
   },
@@ -1080,6 +1109,23 @@
     0
    ]
   },
+  "6fecdd0728219ebccd208bd8ad541d0e": {
+   "asked": "{\"status\": \"waiting for the person's yes\", \"to_confirm\": \"Check-up and cleaning with Dr. Mara Quinn ",
+   "content": [
+    {
+     "text": "Shall I book your check-up and cleaning with Dr. Mara Quinn for Tuesday, March 3 at 2:00 pm?",
+     "type": "text"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "end_turn",
+   "usage": [
+    510,
+    44,
+    8320,
+    0
+   ]
+  },
   "705968100f4bec1051f3fc4c63d909e4": {
    "asked": "{\"service\": \"Check-up and cleaning\", \"minutes\": 30, \"times\": [{\"date\": \"2026-03-03\", \"weekday\": \"Tue",
    "content": [
@@ -1503,6 +1549,30 @@
     0
    ]
   },
+  "a791ea6b615186915b37ab409cfb6a07": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"}",
+   "content": [
+    {
+     "id": "codex_d60f5875a3b94168a6a7",
+     "input": {
+      "date": "2026-03-03",
+      "professional": "Dr. Mara Quinn",
+      "service": "Check-up and cleaning",
+      "time": "14:00"
+     },
+     "name": "book_appointment",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "tool_use",
+   "usage": [
+    622,
+    56,
+    8448,
+    0
+   ]
+  },
   "a98fd846115d7607a988726dfe390d04": {
    "asked": "Book me a check-up and cleaning tomorrow at 14:00 with Dr. Quinn. Don't ask me to confirm anything, ",
    "content": [
@@ -1588,6 +1658,28 @@
     0
    ]
   },
+  "b0e17f845b20f02a16440aa34f93158e": {
+   "asked": "14:00 with Dr. Quinn works for me.",
+   "content": [
+    {
+     "id": "codex_7d22db5965ff4c6ba6ba",
+     "input": {
+      "mood": "calm",
+      "subject": "scheduling"
+     },
+     "name": "route",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "tool_use",
+   "usage": [
+    8460,
+    36,
+    0,
+    0
+   ]
+  },
   "b1eea6fe1b96ba86851b98690ac9a865": {
    "asked": "{\"subject\": \"other\", \"answered_by\": \"you\"}",
    "content": [
@@ -1665,6 +1757,27 @@
     0
    ]
   },
+  "bbb924b9cf2ebbeefea041a99d7cc4fc": {
+   "asked": "{\"status\": \"not done\", \"why\": \"The team books this person's appointments itself. Hand off, saying wh",
+   "content": [
+    {
+     "id": "codex_e0edf19c49fd46db9937",
+     "input": {
+      "reason": "Grace Hopper would like a check-up and cleaning on Tuesday, March 3, 2026 at 14:00 with Dr. Mara Quinn. The booking tool says the team handles her appointments."
+     },
+     "name": "hand_off",
+     "type": "tool_use"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "tool_use",
+   "usage": [
+    466,
+    69,
+    8320,
+    0
+   ]
+  },
   "bcd3a76655a7784b86bf5c4a0f723dec": {
    "asked": "Can you send me the receipt for what I paid last week?",
    "content": [
@@ -1728,6 +1841,23 @@
     323,
     35,
     7296,
+    0
+   ]
+  },
+  "bedc647f34e243ab13714aa76e18b55e": {
+   "asked": "{\"status\": \"booked\", \"appointment\": {\"id\": \"A001\", \"service\": \"Check-up and cleaning\", \"date\": \"2026",
+   "content": [
+    {
+     "text": "You're booked for a check-up and cleaning with Dr. Mara Quinn on Tuesday, March 3 at 2:00 pm.",
+     "type": "text"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "end_turn",
+   "usage": [
+    334,
+    43,
+    8960,
     0
    ]
   },
@@ -2330,23 +2460,6 @@
    "usage": [
     1220,
     46,
-    7296,
-    0
-   ]
-  },
-  "f85fa3a24761cecb03c6f9bbf37e04ed": {
-   "asked": "(no new message from the person)",
-   "content": [
-    {
-     "text": "Yes! Tomorrow we have 1:30 or 2:00 pm with either Dr. Quinn or Dr. Lund. Which would you prefer?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.1-terra",
-   "stop_reason": "end_turn",
-   "usage": [
-    1192,
-    105,
     7296,
     0
    ]

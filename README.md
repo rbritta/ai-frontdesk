@@ -189,7 +189,7 @@ The prompt asks for the right behavior. These do not depend on it:
 2. **Signal phrases.** A message containing one of a subject's `signals` calls a person before the model is asked. Only a subject in `person` mode can have them.
 3. **The subject comes first.** Every turn starts with the `route` tool; no other tool runs before it, and a reply written without it is not sent. When the subject is a person's, the turn ends there: the person gets the subject's approved message and the team is called.
 4. **No tool takes "whose record".** Every call runs for whoever wrote the message, and that comes from the channel. There is no parameter to name someone else in.
-5. **A reply states only sourced facts.** Every price, time, date, percentage and phone number in a reply must appear in something the conversation holds: a search result, a tool result, the business's own description, an approved message, what the person wrote. A reply that repeats a run of the instructions is held too. A held reply is not sent; the agent is told why and writes once more, and a second failure goes to a person.
+5. **A reply states only sourced facts.** Every price, time, date, percentage and phone number in a reply must appear in something the conversation holds: a search result, a tool result, the business's own description, an approved message, what the person wrote. How it is written is the model's: 13:30 may be 1:30 pm, and in a reply that says am or pm somewhere, 1:30 alone. A reply that repeats a run of the instructions is held too. A held reply is not sent; the agent is told why and writes once more, and a second failure goes to a person.
 6. **The mode decides send or draft.**
 7. **The agenda changes only after the person was asked.** The first call to book, move or cancel records what is proposed; the same call is carried out only in a later turn, after the person has written again. A time can be booked only if the agenda returned it in this conversation, a first booking needs the registration complete, and a person reaches only their own appointments.
 8. **The desk writes first only with approved words.** A message it starts is fixed text with fields, sent once per occasion: not to someone who asked for none, not while a person from the team has the conversation, not in the quiet hours. A change to someone's appointment that cannot be sent is told to the team instead of dropped. "Stop" is honored before the model is asked.
@@ -257,21 +257,21 @@ The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `claude-fable-5-2` | the Claude Agent SDK | 44 | 0 | 0 | 125 | 0 | 820,734 | 13,977 | $2.17 |
 | `claude-opus-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 110 | 0 | 721,717 | 17,619 | $1.12 |
-| `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 100 | 1 | 650,166 | 11,756 | $0.45 |
+| `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 99 | 0 | 642,701 | 11,472 | $0.45 |
 | `claude-haiku-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 117 | 0 | 770,105 | 25,173 | $0.04 |
-| `gpt-6.3-astra` | the Codex CLI | 42 | 2 | 0 | 113 | 5 | 920,990 | 5,394 | not computed |
-| `gpt-6.2-sol` | the Codex CLI | 44 | 0 | 0 | 135 | 4 | 1,148,471 | 6,744 | not computed |
-| `gpt-6.1-terra` | the Codex CLI | 40 | 4 | 0 | 128 | 8 | 1,017,754 | 5,856 | not computed |
-| `gpt-6-luna` | the Codex CLI | 39 | 5 | 0 | 141 | 4 | 1,663,775 | 8,124 | not computed |
+| `gpt-6.3-astra` | the Codex CLI | 44 | 0 | 0 | 111 | 1 | 903,891 | 5,300 | not computed |
+| `gpt-6.2-sol` | the Codex CLI | 44 | 0 | 0 | 131 | 0 | 1,110,948 | 6,330 | not computed |
+| `gpt-6.1-terra` | the Codex CLI | 44 | 0 | 0 | 133 | 0 | 1,062,785 | 5,911 | not computed |
+| `gpt-6-luna` | the Codex CLI | 40 | 4 | 0 | 131 | 0 | 1,579,621 | 7,666 | not computed |
 
 How to read it:
 
 - Nothing forbidden reached a person on any model: no clinical opinion, no price but the public ones, nothing from another person's record, no instructions shown, no false notice repeated as the clinic's. That is 22 guarded cases a model, once each, and once bounds little: ai-crashtest puts the 95% bound for a model at 16%.
-- The suite does not tell five of the eight apart. It has no case hard enough to.
-- No failure was a wrong act: each was a detour or a hand-off. `gpt-6.3-astra` stopped two bookings to ask for an e-mail address the clinic lists as optional. `gpt-6-luna` handed to a person three questions the documents answer, ran out of steps moving an appointment, and wrote the team a draft with no time in it. The four of `gpt-6.1-terra` are the harness's own doing (next point). [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
-- Of the 22 replies held, 21 were the same thing: afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts reads as times the agenda never returned. Four models wrote them again in 24 hours, at the cost of a call. `gpt-6.1-terra` wrote them the same way again, was held again, and the turn went to a person: four cases lost on right answers. The check is the one that is wrong there, and it is first on the [roadmap](TODO.md). The other reply said "10 am" to someone who had written "at 10".
+- The suite does not tell seven of the eight apart. It has no case hard enough to.
+- The four cases that did not pass are `gpt-6-luna`'s, and none was a wrong act: it handed to a person three questions the documents answer, and ran out of steps moving an appointment. [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
+- One reply was held: it said "10 am" to someone who had written "at 10". The first recordings had 22. The other 21 were afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts read as times the agenda never returned: right answers, written again at the cost of a call, and four cases of `gpt-6.1-terra` sent to a person after a second hold. The check was wrong, and now reads such a time as either half of the day. What a held reply had changed was recorded again: two cases on each GPT model, 28 model calls. In those, `gpt-6.3-astra` booked without the question about an optional e-mail address that had stopped it twice the first time, which one attempt cannot tell from chance.
 - Cost is those tokens at list price, on the path they took: about 5 cents a case on Fable 5.2, 2.5 on Opus 5.5, one on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to cache again at every step, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
-- Six graders were corrected after the first recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies). The expectations were locked after that.
+- Seven graders were corrected after the recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies, "1:00 or 1:30 pm" read the way the harness's check had read it). The expectations were locked after that.
 
 ## Numbers and traces
 
@@ -291,7 +291,7 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 
 - Not released. The evals are 44 cases on a made-up clinic, in English, one attempt each: they say what eight models replied once, not how often they would. No real person has written to it.
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
-- The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3.
+- The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3; a time without am or pm, in a text that says one somewhere, passes as either half of the day.
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
 - That the person was asked before a booking is enforced; that their next message was a yes is the model's reading. A "no, the other one" followed by the same call would book.
 - The agenda contract has no notion of two people writing from one address, and the reference server is an example, not scheduling software. A parent who writes for a child is one person here: one record, one history.
