@@ -269,12 +269,17 @@ def _remembered(row: dict) -> Appointment:
     return Appointment(row["appointment"], row["date"], row["time"], row["professional"], row["service"], row["minutes"], row["status"])
 
 
+def words(text: str) -> str:
+    """A text as its words, lowercase and without accents, one space between each."""
+    return guards.fold(re.sub(r"[\W_]+", " ", text)).strip()
+
+
 def stops(text: str, phrases: tuple[str, ...]) -> bool:
     """Whether a message asks to stop: it is one of the phrases, or it contains one of more than one word.
     A single word counts only alone, because "stop" is in "please stop the bleeding" too."""
-    said = f" {guards.fold(re.sub(r'[\W_]+', ' ', text)).strip()} "
+    said = " " + words(text) + " "
     for phrase in phrases:
-        p = guards.fold(re.sub(r"[\W_]+", " ", phrase)).strip()
+        p = words(phrase)
         if p and (said.strip() == p or (" " in p and f" {p} " in said)):
             return True
     return False

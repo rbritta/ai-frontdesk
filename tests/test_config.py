@@ -212,7 +212,7 @@ def test_the_messages_the_desk_starts():
         ("missed", "draft", 2.0),
     ]
     assert example.rules[0].unanswered_hours == 3.0 and example.rules[3].services == ("Tooth extraction",)
-    assert [f"{t:%H:%M}" for t in example.quiet] == ["20:00", "08:00"] and example.stop == ("stop", "unsubscribe")
+    assert [f"{t:%H:%M}" for t in example.quiet] == ["20:00", "08:00"] and example.stop[:3] == ("stop", "unsubscribe", "stop sending")
 
     plain = parse_config(reaching(), ".").outreach
     (rule,) = plain.rules
