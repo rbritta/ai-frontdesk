@@ -544,7 +544,7 @@ class WhatsApp:
     def notify(self, notice: Notice) -> None:
         """The desk's operator: a notice goes to each of the team's numbers. The desk recorded it first, so
         one that does not arrive still waits in the queue."""
-        text = announce(notice)
+        text = announce(notice, self.desk.config.team)
         what = " ".join(text.splitlines()[0].split()).rstrip(":")
         for number in self.config.team:
             self._tell(number, text, what)

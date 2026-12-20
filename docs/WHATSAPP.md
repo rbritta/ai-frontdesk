@@ -143,6 +143,31 @@ What a team number writes to the desk's number is a command:
 
 Anything else is answered with this list. People are named by their number at the desk, never by a phone number typed by hand.
 
+### In the team's language
+
+Every text the team reads and every command has an English default, and the business can give its own:
+
+```toml
+[team]
+language = "Brazilian Portuguese"     # what the agent writes for the team: a handoff's reason, a note
+
+[team.commands]                       # other names for the commands; the English ones keep working
+fila = "queue"
+enviar = "send"
+descartar = "drop"
+dizer = "say"
+devolver = "back"
+quem = "who"
+
+[team.messages]                       # any of the keys in config.TEAM_TEXTS, with the same {fields}
+draft = "{person}, rascunho {draft} [{about}]:\n{text}"
+answer_draft = "> {send} {draft} | {send} {draft} texto novo | {drop} {draft} motivo"
+sent = "Enviado para {person}."
+nothing_waiting = "Nada esperando."
+```
+
+The answers a notice suggests (`> send 12 | ...`) use the first name given to each command. The reasons the code writes (a message that did not go out, a wait past its limit) stay in English. [docs/CONFIG.md](CONFIG.md) lists every key.
+
 ## When a message does not go out
 
 A message the API refuses, and one WhatsApp accepts and later reports as failed, both become a note for the team, with the person, WhatsApp's reason, and the words that did not arrive (when the process still remembers them: it keeps the last two thousand). Nothing is sent again on its own: what to do with it is the team's call.

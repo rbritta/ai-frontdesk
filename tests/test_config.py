@@ -384,3 +384,22 @@ def test_what_the_model_table_refuses_about_providers():
     refuses('`command` is for `provider = "codex"` or `"claude-agent-sdk"`', model__command="codex")
     refuses("`command` must be text", model__provider="claude-agent-sdk", model__command="")
     refuses('`provider = "codex"` needs `name`', model__provider="codex")
+
+
+def test_the_team_reads_its_own_words_and_writes_its_own_commands(tmp_path):
+    own = parse_config(
+        parsed(
+            team__messages={"sent": "Enviado para {person}."},
+            team__commands={"enviar": "send", "fila": "queue"},
+            team__language="Portuguese",
+        ),
+        tmp_path,
+    ).team
+    assert own.text("sent", person="#1 Ada") == "Enviado para #1 Ada." and own.text("cleared", count=2) == "2 cleared."
+    assert (own.command("enviar"), own.command("send"), own.name_of("send"), own.name_of("drop")) == ("send", "send", "enviar", "drop")
+    assert own.language == "Portuguese"
+    refuses("no text is called 'sennt' \\(did you mean 'sent'\\?\\)", team__messages={"sennt": "x"})
+    refuses("`sent` can use \\{person\\}, and it uses \\{name\\}", team__messages={"sent": "Enviado para {name}."})
+    refuses("`enviar` stands for 'mandar', and the commands are", team__commands={"enviar": "mandar"})
+    refuses("`drop` is already the name of a command", team__commands={"drop": "send"})
+    refuses("`Enviar` must be one word in lowercase", team__commands={"Enviar": "send"})

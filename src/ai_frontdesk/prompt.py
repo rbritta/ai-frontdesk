@@ -92,6 +92,9 @@ class Prompt:
     about: str
 
 
+TEAM_LANGUAGE = """The team reads {language}. Write what is for them in {language}, whatever language the person writes in: the reason of a `hand_off`, a note with `tell_team`."""
+
+
 def build(config: Config, appointments: str | None = None) -> Prompt:
     """The system prompt. `appointments` is the subject in which the agent works with an agenda, when it has one."""
     b = config.business
@@ -108,6 +111,8 @@ def build(config: Config, appointments: str | None = None) -> Prompt:
         protected += "\n\n" + APPOINTMENTS.format(subject=appointments)
         if config.outreach:
             protected += "\n\n" + OUTREACH
+    if config.team.language:
+        protected += "\n\n" + TEAM_LANGUAGE.format(language=config.team.language)
     if config.documents:
         protected += "\n\n" + DOCUMENTS.format(takes=takes(config.documents))
         if config.documents.kinds:

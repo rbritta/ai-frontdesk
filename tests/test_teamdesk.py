@@ -270,3 +270,51 @@ def test_finding_a_person_by_what_is_on_record(desk_of):
     assert team.handle("who %") == (["#3 100% Ada_"], []) and team.handle("who a_") == (["#3 100% Ada_"], []), "a % or a _ is itself"
     assert team.handle("who #9") == (["Not done: no contact 9"], [])
     assert team.handle("who 2")[0][0].startswith("#2 Bo Li (whatsapp 12075550101)"), "a bare number that is someone's is theirs"
+
+
+# --- in the team's own words
+
+
+PORTUGUESE = {
+    "messages": {
+        "draft": "{person}, rascunho {draft} [{about}]:\n{text}",
+        "answer_draft": "> {send} {draft} | {send} {draft} texto novo | {drop} {draft} motivo",
+        "sent": "Enviado para {person}.",
+        "dropped_keep": "Rascunho {draft} descartado. `{keep} {draft}` torna o motivo uma orientação do assunto.",
+        "nothing_waiting": "Nada esperando.",
+        "card_wrote": "escreveu primeiro em {first}, por último em {last}",
+        "help": "    fila        o que espera\n    enviar 12   envia o rascunho 12",
+    },
+    "commands": {"fila": "queue", "enviar": "send", "descartar": "drop", "guardar": "keep", "quem": "who"},
+    "language": "Brazilian Portuguese",
+}
+
+
+def test_the_team_reads_and_writes_in_its_own_words(desk_of, drafting):
+    team_config = dataclasses.replace(drafting.team, **PORTUGUESE)
+    desk = desk_of(
+        lookup(),
+        [say(ANSWER)],
+        lookup(),
+        [say(SHORT)],
+        [say("Saturday, 9:00 to 13:00.")],
+        config=dataclasses.replace(drafting, team=team_config),
+    )
+    team = TeamDesk(desk)
+    assert team.handle("fila") == (["Nada esperando."], [])
+    desk.receive(Inbound("+1", "What time do you open?", name="Ada"))
+    (notice,) = desk.operator.take()
+    assert (
+        announce(notice, team_config)
+        == f"#1 Ada, rascunho 1 [information]:\n{ANSWER}\n> enviar 1 | enviar 1 texto novo | descartar 1 motivo"
+    )
+    assert team.handle("enviar 1")[0] == ["Enviado para #1 Ada."], "an alias does what its command does"
+    desk.receive(Inbound("+1", "And on Saturday?"))
+    assert team.handle("drop 2 too long")[0] == ["Rascunho 2 descartado. `guardar 2` torna o motivo uma orientação do assunto."], (
+        "the command's own name still works, and the hint names the alias"
+    )
+    listed = team.handle("fila")[0][0]
+    assert listed.startswith("#1 Ada, waiting since ") and "rascunho 3 [information]" in listed, "a text not given stays as it was"
+    assert team.handle("quem #1")[0][0].splitlines()[1].startswith("escreveu primeiro em ")
+    assert team.handle("hello") == ([PORTUGUESE["messages"]["help"]], [])
+    assert "The team reads Brazilian Portuguese. Write what is for them in Brazilian Portuguese" in str(desk.model.requests[0]["system"])

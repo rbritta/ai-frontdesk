@@ -39,6 +39,75 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # what becomes of a turn in which the agent reads the person as upset: someone is called, the team is only
 # told, or the agent is not asked at all
 UPSET = ("person", "note", "off")
+# the team's commands, by their own names: [team.commands] gives them others
+COMMANDS = ("queue", "send", "drop", "keep", "guide", "forget", "say", "back", "clear", "who")
+# what the team reads, by key, with the fields each may use: [team.messages] replaces any of them
+TEAM_TEXTS = {
+    "desk": "the desk",
+    "urgent": "URGENT. ",
+    "late": "LATE. ",
+    "no_subject": "no subject",
+    "draft": "{person}, draft {draft} [{about}]:\n{text}",
+    "handoff": "{urgent}{person} needs a person [{subject}]: {reason}",
+    "they_wrote": "They wrote: {text}",
+    "message": "{person} wrote: {text}",
+    "document": "{person} sent a file: {text}: {reason}",
+    "late_notice": "{urgent}{late}{person}: {reason}",
+    "note": "{person}, note: {reason}",
+    "note_text": "{person}, note: {reason}: {text}",
+    "answer_draft": "> {send} {draft} | {send} {draft} new text | {drop} {draft} reason",
+    "answer_person": "> {say} #{number} text | {back} #{number}",
+    "answer_clear": "> {clear} #{number}",
+    "answer_clear_desk": "> {clear}",
+    "nothing_waiting": "Nothing is waiting.",
+    "waiting_since": "{urgent}{person}, waiting since {since}",
+    "sent": "Sent to {person}.",
+    "dropped": "Draft {draft} dropped.",
+    "dropped_keep": "Draft {draft} dropped. `{keep} {draft}` makes that reason guidance for its subject.",
+    "guidance": "Guidance {number} for `{subject}` ({date}): {text}",
+    "no_guidance": "No guidance in force.",
+    "withdrawn": "Guidance {number} withdrawn.",
+    "not_in_force": "No guidance {number} in force.",
+    "given_back": "The agent has {person}'s conversation again.",
+    "not_taken": "No one had taken {person}'s conversation.",
+    "nobody": "Nobody on record matches '{text}'.",
+    "cleared": "{count} cleared.",
+    "not_done": "Not done: {why}",
+    "card_wrote": "wrote first on {first}, last on {last}",
+    "card_talked": "; {count} conversation{s}, the last about {subject} ({outcome})",
+    "nothing_routed": "nothing routed",
+    "unanswered": "unanswered",
+    "card_record": "on record: {fields}",
+    "card_missing": "missing from the record: {fields}",
+    "card_changes": "through the desk: booked {booked}, moved {moved}, cancelled {cancelled}, confirmed {confirmed}",
+    "card_late_changes": "; {count} of the changes less than a day before the appointment",
+    "card_team_changes": "changed by the team: moved {moved}, cancelled {cancelled}",
+    "card_documents": "documents: {what}",
+    "card_waiting_for": "waiting for {kinds}",
+    "card_files": "{count} file{s} kept",
+    "card_needed": "a person was needed in {count} of {turns} turn{s}",
+    "card_opted_out": "asked for no messages the desk starts",
+    "card_handoff": "now: a person has the conversation since {since} [{subject}]",
+    "card_draft": "now: draft {draft} waits to be read",
+    "next_appointment": "next appointment: {service} with {professional} on {weekday}, {date}, at {time} ({status})",
+    "last_appointment": "last appointment: {service} with {professional} on {weekday}, {date}, at {time} ({status})",
+    "attendance": "the last {days} days: {came} attended, {missed} missed",
+    "help": (
+        "    queue                  what waits, everyone: the urgent first, then whoever waited longest\n"
+        "    send 12                send draft 12 as written\n"
+        "    send 12 new text       or rewritten\n"
+        "    drop 12 reason         not this one: the agent is told why and writes it again\n"
+        "    keep 12 [text]         make that reason (or this text) guidance for the draft's subject\n"
+        "    guide                  the guidance in force\n"
+        "    guide subject text     a new piece of it\n"
+        "    forget 3               withdraw guidance 3\n"
+        "    say #5 text            write to person 5 yourself\n"
+        "    back #5                give person 5's conversation back to the agent\n"
+        "    clear [#5]             the notes and files of person 5 (or about the desk itself) were read\n"
+        "    who #5                 who person 5 is: their record, their appointments, what happened with them\n"
+        "    who name               the people a name, a phone number or a detail of the record belongs to"
+    ),
+}
 
 
 class ConfigError(ValueError):
@@ -212,10 +281,28 @@ class TeamConfig:
     urgent_minutes: float = 0.0
     person_minutes: float = 0.0
     draft_minutes: float = 0.0
+    # what the team reads, where it is not TEAM_TEXTS: key -> text
+    messages: dict[str, str] = field(default_factory=dict)
+    # other names for the commands: the name the team writes -> the command
+    commands: dict[str, str] = field(default_factory=dict)
+    # the language the agent writes in for the team (a handoff's reason, a note), when not English
+    language: str = ""
 
     def limit(self, what: str) -> float:
         """The limit, in minutes, of a kind of wait: urgent, person or draft."""
         return {"urgent": self.urgent_minutes, "person": self.person_minutes, "draft": self.draft_minutes}[what]
+
+    def text(self, key: str, **fields) -> str:
+        """A text for the team, in the business's words when it gave them."""
+        return self.messages.get(key, TEAM_TEXTS[key]).format(**fields)
+
+    def command(self, name: str) -> str:
+        """The command a word the team wrote stands for: its own name, or one the business gave it."""
+        return self.commands.get(name, name)
+
+    def name_of(self, command: str) -> str:
+        """What the team writes for a command: the first name the business gave it, else its own."""
+        return next((alias for alias, c in self.commands.items() if c == command), command)
 
 
 @dataclass(frozen=True)
@@ -545,7 +632,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
 def _team(data: dict, messages: dict[str, str]) -> TeamConfig:
     """[team]: what an upset person gets, the team's hours, and how long a person may wait for the team."""
     t = _table(data, "team")
-    _only(t, ("upset", "hours", "away", "urgent_minutes", "person_minutes", "draft_minutes"), "[team]")
+    _only(t, ("upset", "hours", "away", "urgent_minutes", "person_minutes", "draft_minutes", "messages", "commands", "language"), "[team]")
     upset = t.get("upset", "person")
     if upset not in UPSET:
         raise ConfigError(f"[team]: `upset` must be one of {', '.join(UPSET)}")
@@ -567,6 +654,28 @@ def _team(data: dict, messages: dict[str, str]) -> TeamConfig:
         raise ConfigError(f"[team]: `away` names the message {away!r}, and [messages] has none by that name")
     if away and not raw:
         raise ConfigError("[team]: `away` is said outside the team's hours, and there is no [team.hours]")
+    texts = t.get("messages", {})
+    if not isinstance(texts, dict) or not all(isinstance(v, str) and v.strip() for v in texts.values()):
+        raise ConfigError("[team.messages] maps a key of what the team reads to its text")
+    for key, text in texts.items():
+        if key not in TEAM_TEXTS:
+            near = difflib.get_close_matches(key, TEAM_TEXTS, n=1)
+            raise ConfigError(f"[team.messages]: no text is called {key!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+        given = {name for _, name, _, _ in string.Formatter().parse(text) if name}
+        known = {name for _, name, _, _ in string.Formatter().parse(TEAM_TEXTS[key]) if name}
+        if given - known:
+            can = ", ".join(f"{{{x}}}" for x in sorted(known)) or "no field"
+            raise ConfigError(f"[team.messages]: `{key}` can use {can}, and it uses {', '.join(f'{{{x}}}' for x in sorted(given - known))}")
+    names = t.get("commands", {})
+    if not isinstance(names, dict):
+        raise ConfigError("[team.commands] maps a word the team writes to the command it stands for")
+    for alias, command in names.items():
+        if command not in COMMANDS:
+            raise ConfigError(f"[team.commands]: `{alias}` stands for {command!r}, and the commands are {', '.join(COMMANDS)}")
+        if not re.fullmatch(r"[^\W\d_][\w-]*", alias) or alias != alias.lower():
+            raise ConfigError(f"[team.commands]: `{alias}` must be one word in lowercase")
+        if alias in COMMANDS and alias != command:
+            raise ConfigError(f"[team.commands]: `{alias}` is already the name of a command")
     return TeamConfig(
         upset=upset,
         hours=tuple(week) if raw else (),
@@ -574,6 +683,9 @@ def _team(data: dict, messages: dict[str, str]) -> TeamConfig:
         urgent_minutes=_number(t, "urgent_minutes", "[team]", 0.0, float, 0),
         person_minutes=_number(t, "person_minutes", "[team]", 0.0, float, 0),
         draft_minutes=_number(t, "draft_minutes", "[team]", 0.0, float, 0),
+        messages={k: v.strip("\n") for k, v in texts.items()},
+        commands=dict(names),
+        language=str(t.get("language", "")).strip(),
     )
 
 

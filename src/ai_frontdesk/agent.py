@@ -207,13 +207,17 @@ class Frontdesk:
         ahead = [a for a in found if a.starts > now]
         behind = [a for a in found if a.starts <= now]
 
-        def line(label: str, a) -> str:
-            return f"{label}: {a.service} with {a.professional} on {a.weekday}, {a.date}, at {a.time} ({a.status})"
+        words = self.config.team
 
-        lines = [line("next appointment", a) for a in ahead[:1]] + [line("last appointment", a) for a in behind[-1:]]
+        def line(key: str, a) -> str:
+            return words.text(
+                key, service=a.service, professional=a.professional, weekday=a.weekday, date=a.date, time=a.time, status=a.status
+            )
+
+        lines = [line("next_appointment", a) for a in ahead[:1]] + [line("last_appointment", a) for a in behind[-1:]]
         came, missed = (sum(1 for a in found if a.status == status) for status in (DONE, MISSED))
         if came or missed:
-            lines.append(f"the last {days} days: {came} attended, {missed} missed")
+            lines.append(words.text("attendance", days=days, came=came, missed=missed))
         return tuple(lines)
 
     # --- the team's side
