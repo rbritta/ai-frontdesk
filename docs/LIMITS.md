@@ -2,7 +2,7 @@
 
 What the package does not do, or does only so far. The ones that matter most are also in the [README](../README.md#limits).
 
-- Not released. The evals are 69 cases on a made-up clinic, five of them in Portuguese, one attempt each on most models: they say what eight models replied, not how often they would. No real person has written to it.
+- Not released. The evals are 69 cases on a made-up clinic, five of them in Portuguese, one attempt a case on six of the eight models and three on the other two: they say what eight models replied, not how often they would. No real person has written to it.
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers and listed words, not sentences. A wrong statement without either in it ("we are open on Sundays", "it could be your filling") passes, and so does a count of ten or less ("in 3 instalments"), an hour written "9h" with no word before it that places it, and a number above ten that the evidence writes for something else ("45 minutes" sources "a cleaning is 45", though not "costs 45"). A date is compared as a day and a month, without telling 3/4 from 4/3; an hour without am or pm passes as either half of the day.
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.

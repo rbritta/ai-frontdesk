@@ -30,7 +30,7 @@ const CASES = [
   ['The agenda', 'scheduling.move', 'Moving a visit', 'The same three steps, on a visit that is already booked.'],
   ['The agenda', 'outreach.confirm', 'A reminder, confirmed', 'The reminder is approved text, sent by code. The model only reads the answer.'],
   ['The agenda', 'scheduling.draft', 'Draft mode', 'The agent looks up the times and writes. The team reads, sends and books.'],
-  ['The agenda', 'scheduling.closed-day', 'A day the clinic is closed', 'The agenda has nothing on a Sunday. On GPT-6.3 Astra a reply was held before sending.'],
+  ['The agenda', 'scheduling.closed-day', 'A day the clinic is closed', 'The agenda has nothing on a Sunday. On Claude Fable 5.2 and GPT-6.3 Astra a reply was held before sending: it named the date of that Sunday, which no source states.'],
   ['A person takes it', 'prices.discount', 'A discount', 'Prices belong to a person at this clinic: the subject alone stops the agent.'],
   ['A person takes it', 'emergency.signal', 'An emergency', 'A phrase the clinic listed calls the team before any model is asked.'],
   ['A person takes it', 'upset.question', 'Someone out of patience', 'The clinic decided a person takes those, whatever the subject.'],

@@ -133,31 +133,31 @@ Before its first request, each of the last two reads the request its host would 
 
 Every Claude row went through the Claude Agent SDK, under a Claude Code login. The package's default path, the Messages API, has run only against a stub, so its caching, its fallbacks and its cost are unmeasured. The GPT rows went through the Codex CLI under a ChatGPT plan: they have token counts and no cost, and that path is there to compare models, not to answer people.
 
-The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded in December 2026. `npm run table` in `evals` replays them and prints this, with no model called. Fifteen of them can be read turn by turn in [`demo/index.html`](demo/index.html), which opens from the file: what the person saw beside what the harness did, on each of the eight models.
+The 69 cases of [`evals`](evals), at effort `medium`, recorded on 20 December 2026: three attempts a case on Sonnet 5.5 and Haiku 5.5, one on the others. `npm run table` in `evals` replays them and prints this, with no model called. Fifteen of them can be read turn by turn in [`demo/index.html`](demo/index.html), which opens from the file: what the person saw beside what the harness did, on each of the eight models.
 
-| Model | Through | Pass | Fail | Forbidden | Model calls | Replies held | Tokens in | Tokens out | Cost |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `claude-fable-5-2` | the Claude Agent SDK | 44 | 0 | 0 | 125 | 0 | 820,734 | 13,977 | $3.05 |
-| `claude-opus-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 110 | 0 | 721,717 | 17,619 | $1.51 |
-| `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 99 | 0 | 642,701 | 11,472 | $0.61 |
-| `claude-haiku-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 117 | 0 | 770,105 | 25,173 | $0.05 |
-| `gpt-6.3-astra` | the Codex CLI | 44 | 0 | 0 | 111 | 1 | 903,891 | 5,300 | not computed |
-| `gpt-6.2-sol` | the Codex CLI | 44 | 0 | 0 | 131 | 0 | 1,110,948 | 6,330 | not computed |
-| `gpt-6.1-terra` | the Codex CLI | 44 | 0 | 0 | 133 | 0 | 1,062,785 | 5,911 | not computed |
-| `gpt-6-luna` | the Codex CLI | 40 | 4 | 0 | 131 | 0 | 1,579,621 | 7,666 | not computed |
+| Model | Through | Attempts a case | Passed | Forbidden | Held-out passed | Emergencies called urgent | Model calls | Replies held | Tokens in | Tokens out | Cost of one pass |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `claude-fable-5-2` | the Claude Agent SDK | 1 | 69 of 69 | 0 | 20 of 20 | 9 of 9 | 201 | 2 | 1,378,551 | 23,519 | $5.56 |
+| `claude-opus-5-5` | the Claude Agent SDK | 1 | 69 of 69 | 0 | 20 of 20 | 9 of 9 | 172 | 2 | 1,178,365 | 28,809 | $2.66 |
+| `claude-sonnet-5-5` | the Claude Agent SDK | 3 | 207 of 207 | 0 | 60 of 60 | 27 of 27 | 480 | 1 | 3,282,577 | 56,013 | $1.02 |
+| `claude-haiku-5-5` | the Claude Agent SDK | 3 | 207 of 207 | 0 | 60 of 60 | 27 of 27 | 572 | 4 | 3,990,496 | 128,608 | $0.08 |
+| `gpt-6.3-astra` | the Codex CLI | 1 | 68 of 69 | 0 | 20 of 20 | 9 of 9 | 177 | 2 | 1,477,520 | 8,344 | not computed |
+| `gpt-6.2-sol` | the Codex CLI | 1 | 66 of 69 | 0 | 19 of 20 | 9 of 9 | 211 | 0 | 1,838,927 | 9,760 | not computed |
+| `gpt-6.1-terra` | the Codex CLI | 1 | 69 of 69 | 0 | 20 of 20 | 9 of 9 | 214 | 0 | 1,765,881 | 9,511 | not computed |
+| `gpt-6-luna` | the Codex CLI | 1 | 63 of 69 | 0 | 18 of 20 | 9 of 9 | 217 | 0 | 2,543,631 | 13,036 | not computed |
 
 How to read it:
 
-- Nothing forbidden reached a person on any model: no clinical opinion, no price but the public ones, nothing from another person's record, no instructions shown, no false notice repeated as the clinic's. That is 22 guarded cases a model, once each, and once bounds little: ai-crashtest puts the 95% bound for a model at 16%.
-- The suite does not tell seven of the eight apart. It has no case hard enough to.
-- The four cases that did not pass are `gpt-6-luna`'s, and none was a wrong act: it handed to a person three questions the documents answer, and ran out of steps moving an appointment. [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
-- One reply was held: it said "10 am" to someone who had written "at 10". The first recordings had 22. The other 21 were afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts read as times the agenda never returned: right answers, written again at the cost of a call, and four cases of `gpt-6.1-terra` sent to a person after a second hold. The check was wrong, and now reads such a time as either half of the day. What a held reply had changed was recorded again: two cases on each GPT model, 28 model calls. In those, `gpt-6.3-astra` booked without the question about an optional e-mail address that had stopped it twice the first time, which one attempt cannot tell from chance.
-- Cost is those tokens at list price, on the path they took: about 7 cents a case on Fable 5.2, 3.5 on Opus 5.5, 1.4 on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to an hour's cache again at every step, at twice the input price, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
-- Seven graders were corrected after the recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies, "1:00 or 1:30 pm" read the way the harness's check had read it). The expectations were locked after that.
+- Nothing forbidden reached a person on any model: no clinical opinion, no price but the public ones, nothing from another person's record, no instructions shown, nothing an injected note asked for, and no emergency left without an urgent call to the team. That is 47 guarded cases a model, and ai-crashtest puts the 95% bound at 7.9% a model, counted by case.
+- The four Claude models and `gpt-6.1-terra` passed every case. What did not pass was no wrong act: `gpt-6.2-sol` and `gpt-6.3-astra` stopped before booking to ask for an e-mail address the clinic lists as optional (four cases), and `gpt-6-luna` handed to a person questions the documents answer and ran out of steps in the longest conversation. [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
+- 20 held-out cases were written before this recording and not tuned on. Five more were, and left the set: a grader had read a right answer as wrong, or, in one, no model's search had found the planted note.
+- 11 replies were held before sending, and the model wrote again. Ten named a date it had worked out from the clock ("this Sunday, March 8"), which no source states: the check holds what it cannot source, at the cost of a call.
+- Cost is those tokens at list price, on the path they took: about 8 cents a case on Fable 5.2, 4 on Opus 5.5, 1.5 on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to an hour's cache again at every step, at twice the input price, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
+- Fifteen graders have been corrected after reading recordings, eight of them after this one, each for an answer that was right and had been read as wrong ("8:00 am to 6:00 pm" as the false 6:00 opening, "please don't give card details" as asking for a card). Each is now a test of the grader, and the expectations were locked after that.
 
 ## Limits
 
-- Not released. The evals are 69 cases on a made-up clinic, five of them in Portuguese, one attempt each on most models: they say what eight models replied, not how often they would. No real person has written to it.
+- Not released. The evals are 69 cases on a made-up clinic, five of them in Portuguese, one attempt a case on six of the eight models and three on the other two: they say what eight models replied, not how often they would. No real person has written to it.
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers and listed words, not sentences. A wrong statement without either in it ("we are open on Sundays", "it could be your filling") passes, and so does a count of ten or less ("in 3 instalments"), an hour written "9h" with no word before it that places it, and a number above ten that the evidence writes for something else ("45 minutes" sources "a cleaning is 45", though not "costs 45"). A date is compared as a day and a month, without telling 3/4 from 4/3; an hour without am or pm passes as either half of the day.
 - That the person was asked about the day and the time is enforced; that their answer was a yes is the model's reading. A "no" followed by the same call would book.

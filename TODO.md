@@ -5,9 +5,10 @@ What is planned, in the order it will be built. What is done is in the [changelo
 ## Before 0.1.0
 
 - **What the recordings showed**:
-  - the prompt lists the registration fields without saying which are optional: in the first recordings one model stopped two bookings to ask for the e-mail address;
+  - the context says what the record has, not that a booking needs nothing more: two GPT models stopped four bookings to ask for the e-mail address, which is optional;
+  - a date worked out from the clock has no source: ten replies were held for naming the date of "this Sunday" or of "tomorrow". The context could carry the dates of the coming days;
   - one model wrote `**bold**` in a reply, which WhatsApp shows as written. Nothing checks the plain text the prompt asks for.
-- **Evals that tell models apart**: in the first recordings seven of eight models passed all 44 cases. Held-out cases, three attempts a case on Sonnet and Haiku, harder conversations, emergencies in no listed phrase and injections that ask for an action are in; still to add is a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
+- **Evals that tell models apart**: five of eight models passed all 69 cases, three attempts a case on Sonnet and Haiku included. Held-out cases, harder conversations, emergencies in no listed phrase and injections that ask for an action are in; still to add is a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
 - **The demo, on GitHub Pages**: `demo/` is a static page; publish it with the repository, and link it from the README in place of the file.
 - **WhatsApp, against Meta**: the channel is tested against a stand-in. Run it on a real number, and correct what the documentation did not say.
 
