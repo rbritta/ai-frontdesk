@@ -230,6 +230,9 @@ ADDED = (
     ("messages", "settled", "INTEGER NOT NULL DEFAULT 1"),
     # `outreach` for a message the desk started: it asks nothing the agent proposed
     ("messages", "origin", "TEXT NOT NULL DEFAULT ''"),
+    # an outreach draft's message key and fields: sent as written, it goes as the template it is
+    ("drafts", "template", "TEXT NOT NULL DEFAULT ''"),
+    ("drafts", "fields", "TEXT NOT NULL DEFAULT '{}'"),
 )
 
 
@@ -309,6 +312,9 @@ class Draft:
     # why the team dropped it, or rewrote it
     reason: str = ""
     at: datetime | None = None
+    # for an outreach draft: the message it fills in, and the fields it filled it with
+    template: str = ""
+    fields: dict = field(default_factory=dict)
 
 
 class _Done:

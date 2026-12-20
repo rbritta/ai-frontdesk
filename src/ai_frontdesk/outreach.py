@@ -231,7 +231,8 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
         return None
     if rule.mode == "draft":
         if settle("drafted"):
-            draft = store.add_draft(contact.id, None, text, origin="outreach", about=about)
+            filled = fields(desk.config, config, occasion, contact)
+            draft = store.add_draft(contact.id, None, text, origin="outreach", about=about, template=rule.message, fields=filled)
             desk.notify(Notice("draft", contact, text=text, reason=about, draft_id=draft.id))
         return None
     if quiet(config, now):

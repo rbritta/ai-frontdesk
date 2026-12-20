@@ -549,3 +549,16 @@ def test_an_appointment_a_forgotten_person_had_is_not_told_cancelled_to_nobody(d
     agenda._db.execute("DELETE FROM appointments")  # a server that deletes what it cancels
     clock.advance(minutes=10)
     assert desk.tick() == [] and desk.operator.take() == [] and desk.store.outreach() == []
+
+
+def test_a_message_the_team_sends_as_written_goes_as_its_template(desk, agenda, wednesday):
+    """On WhatsApp a template is what reaches someone who has not written in 24 hours: a draft of the desk's
+    goes as the one it filled in, with its fields, and only a rewritten one as the team's own text."""
+    desk.tick()
+    agenda.cancel(ADA, wednesday.id)
+    desk.tick()
+    (notice,) = desk.operator.take()
+    sent = desk.approve(notice.draft_id)
+    assert (sent.kind, sent.template) == ("approved", "cancelled")
+    assert sent.fields["date"] == "2026-03-04" and sent.fields["first_name"] == "Ada" and sent.text == notice.text
+    assert desk.store.draft(notice.draft_id).template == "cancelled"

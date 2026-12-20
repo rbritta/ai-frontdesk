@@ -22,7 +22,7 @@ OWN = (
     "held",
 )
 # columns that hold JSON
-DECODED = ("registration", "args", "about")
+DECODED = ("registration", "args", "about", "fields")
 
 
 def _row(row) -> dict:

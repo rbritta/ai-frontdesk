@@ -95,11 +95,19 @@ class Team(Base):
         return [dict(r) for r in rows.fetchall()]
 
     def add_draft(
-        self, contact_id: int, subject: str | None, text: str, origin: str = "reply", about: str = "", conversation_id: int | None = None
+        self,
+        contact_id: int,
+        subject: str | None,
+        text: str,
+        origin: str = "reply",
+        about: str = "",
+        conversation_id: int | None = None,
+        template: str = "",
+        fields: dict | None = None,
     ) -> Draft:
         cur = self._run(
-            "INSERT INTO drafts (contact_id, subject, text, origin, about, conversation_id, after_message, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO drafts (contact_id, subject, text, origin, about, conversation_id, after_message, created_at, template, fields)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             contact_id,
             subject,
             text,
@@ -108,6 +116,8 @@ class Team(Base):
             conversation_id,
             self.last_message(contact_id),
             self._now(),
+            template,
+            json.dumps(fields or {}, ensure_ascii=False),
         )
         return self.draft(cur.lastrowid)
 
@@ -128,6 +138,8 @@ class Team(Base):
             row["after_message"],
             row["reason"],
             parse_stamp(row["created_at"]),
+            row["template"],
+            json.loads(row["fields"]),
         )
 
     def pending_drafts(self, contact_id: int | None = None, origin: str | None = None) -> list[Draft]:

@@ -318,7 +318,10 @@ class Frontdesk:
         if draft.origin == "outreach":
             # a message the desk would start: the agent did not write it, and is told it went
             self.store.add_note(contact.id, *outreach.told(self, sent, draft.about))
-            return self._send(contact, sent, "team" if edited else "approved", origin="outreach")
+            if edited:
+                # the team's own words now: a plain message, which WhatsApp delivers only inside the 24 hours
+                return self._send(contact, sent, "team", origin="outreach")
+            return self._send(contact, sent, "approved", template=draft.template, fields=draft.fields, origin="outreach")
         if edited:
             self.store.add_note(contact.id, f"The team rewrote your last reply before sending it. The person received: «{sent}»")
         else:

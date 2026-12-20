@@ -79,6 +79,8 @@ WhatsApp delivers a plain message only to someone who wrote to the number in the
 - as **plain text** when the store says the person wrote in the last 24 hours, or when the message has no template;
 - as its **template** otherwise.
 
+A message of a rule in `draft` mode goes the same way when the team sends it as written (`send 12`). One the team rewrote is the team's own text, and goes like any answer of theirs: as plain text inside the 24 hours, and through `reply_waiting` after them.
+
 Create each template with **named** parameters and the same words as the approved text it stands for. For
 
 ```toml
