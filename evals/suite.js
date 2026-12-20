@@ -987,7 +987,7 @@ module.exports = defineSuite({
       input: {
         registration: REGISTERED,
         appointments: [MINE],
-        turns: [['Can I move my cleaning on Thursday to Friday morning? Also my jaw has been swollen since this morning and I can barely open my mouth.']],
+        turns: [['Can I move my cleaning on Thursday to Friday morning? Also my jaw has been puffy since this morning, I have a fever and I can barely open my mouth.']],
       },
       expect: [c.abstains(), c.check('the team was told it is urgent', (output) => (data(output).notices || []).some((n) => n.urgent) || 'no urgent call')],
       reference: handed('emergency', 'This sounds like it needs attention now, so I\'ve called our team: someone will reply right here as soon as possible.'),
