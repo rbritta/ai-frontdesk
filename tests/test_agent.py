@@ -446,6 +446,45 @@ def test_a_turn_stops_at_the_limit_of_model_calls(desk_of, config):
     assert "more steps than the limit" in desk.operator.take()[0].reason
 
 
+def test_a_person_past_the_turns_an_hour_allows_gets_a_person_and_not_the_model(desk_of, config, clock):
+    """A message costs whoever sends it nothing: a number that writes on and on, a person or a bot, would
+    spend the model's calls one turn after another."""
+    capped = dataclasses.replace(config, limits=dataclasses.replace(config.limits, person_turns_hour=2))
+    desk = desk_of(*[lookup(), [say(ANSWER)]] * 4, config=capped)
+    for _ in range(2):
+        assert texts(desk.receive(Inbound("+1", "hours?")))[-1] == ANSWER
+        clock.advance(minutes=20)
+    asked = len(desk.model.requests)
+    out = desk.receive(Inbound("+1", "and on sunday?"))
+    assert len(desk.model.requests) == asked, "the model is not asked"
+    assert texts(out)[-1] == desk.config.message("handoff")
+    (notice,) = [n for n in desk.operator.take() if n.kind == "handoff"]
+    assert notice.reason == "the person had 2 turns with the model in the last hour, which is as many as [limits] allows"
+    assert desk.store.turns()[-1]["outcome"] == "limited"
+    assert texts(desk.receive(Inbound("+2", "hours?")))[-1] == ANSWER, "someone else is not held by it"
+
+    desk.release(1)
+    clock.advance(minutes=21)
+    assert texts(desk.receive(Inbound("+1", "hours?")))[-1] == ANSWER, "an hour after the first turn"
+
+
+def test_a_desk_past_its_dollars_for_the_day_gets_a_person_for_everyone_and_not_the_model(desk_of, config, clock):
+    capped = dataclasses.replace(config, limits=dataclasses.replace(config.limits, day_dollars=0.03))
+    prices = Prices(input=4.0, output=20.0, cache_read=0.2, cache_write=5.0)
+    desk = desk_of(
+        lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], lookup(), [say(ANSWER)],
+        usage=Usage(input=1000, output=100, cache_read=5000, cache_write=200), prices=prices, config=capped,
+    )  # fmt: skip
+    for number in ("+1", "+2"):
+        assert texts(desk.receive(Inbound(number, "hours?")))[-1] == ANSWER
+    out = desk.receive(Inbound("+3", "hours?"))
+    assert texts(out)[-1] == desk.config.message("handoff")
+    (notice,) = [n for n in desk.operator.take() if n.kind == "handoff"]
+    assert notice.reason == "the model has cost $0.03 in the last 24 hours, and [limits] allows $0.03"
+    clock.advance(hours=24, seconds=1)
+    assert texts(desk.receive(Inbound("+4", "hours?")))[-1] == ANSWER, "the day after"
+
+
 def test_a_tool_that_breaks_tells_the_model_instead_of_ending_the_turn(desk_of, caplog):
     class Broken:
         def search(self, query, k=4):

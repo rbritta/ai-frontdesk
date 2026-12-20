@@ -581,7 +581,24 @@ class _TurnRun:
         if hit:
             self.turn.subject = hit[0]
             return self.to_person("signal", f'the person wrote "{hit[1]}"', hit[0].reply)
+        over = self.past_limits()
+        if over:
+            return self.to_person("limited", over, "handoff")
         return self.loop()
+
+    def past_limits(self) -> str | None:
+        """Why the model is not asked in this turn, when the person or the desk is past what [limits] allows:
+        a message costs whoever sends it nothing, and a number that writes on and on would cost the business."""
+        limits, now = self.config.limits, self.desk.clock()
+        if limits.person_turns_hour:
+            turns = self.store.model_turns(self.contact.id, now - timedelta(hours=1))
+            if turns >= limits.person_turns_hour:
+                return f"the person had {turns} turns with the model in the last hour, which is as many as [limits] allows"
+        if limits.day_dollars:
+            spent = self.store.spent(now - timedelta(days=1))
+            if spent >= limits.day_dollars:
+                return f"the model has cost ${spent:.2f} in the last 24 hours, and [limits] allows ${limits.day_dollars:g}"
+        return None
 
     def later(self) -> None:
         """The agent is not asked in this turn: what it must know of the files waits for the turn in which it is."""

@@ -73,6 +73,8 @@ What a new person is asked, one table per field, in order. The agent collects it
 |---|---|---|
 | `rounds` | `6` | Model calls in one turn. Past it the person gets `trouble` and a person is called. |
 | `turn_seconds` | `180` | How long one turn may take, the same way. It is wall-clock time: a model still answering then is not waited for. |
+| `person_turns_hour` | `30` | Turns with the model one person may have in an hour. Past it they get `handoff`, and a person is called instead of the model. `0`: no limit. |
+| `day_dollars` | `0` | Dollars the model may cost the desk in the last 24 hours, the same way for everyone. Counted from the model's prices (`[model] prices`); `0`: no limit. |
 | `session_idle_hours` | `12` | After this silence, the next message starts a new conversation (a new request prefix) from the person's record. |
 | `session_messages` | `80` | And past this many messages. |
 | `guidance` | `12` | Pieces of guidance the team may keep for one subject. |

@@ -17,7 +17,7 @@ from .config import Config, TeamConfig
 from .store import Store
 
 # the ways a turn ends with a person having to answer
-NEEDED_A_PERSON = ("person", "handoff", "upset", "signal", "failed")
+NEEDED_A_PERSON = ("person", "handoff", "upset", "signal", "failed", "limited")
 NO_SUBJECT = "(no subject)"
 
 
@@ -148,6 +148,8 @@ def report(store: Store, since: str | None = None, config: Config | None = None)
         },
         "seconds": {"p50": percentile([t["seconds"] for t in asked], 0.5), "p95": percentile([t["seconds"] for t in asked], 0.95)},
         "model_calls": sum(t["model_calls"] for t in turns),
+        # turns a person was called for because [limits] held the model back: what it costs is worth a look
+        "limited": sum(t["outcome"] == "limited" for t in turns),
         "tokens": {**tokens, "cache_read_share": share(tokens["cache_read"], prompt)},
         "subjects": dict(sorted(subjects.items())),
         "drafts": dict(sorted(drafts.items())),
@@ -194,6 +196,8 @@ def render(r: dict) -> str:
         f"{tokens['output']:,} out.",
         "",
     ]
+    if r.get("limited"):
+        lines[-1:-1] = [f"Turns in which [limits] held the model back, and a person was called: {r['limited']}."]
     rows = []
     for name, s in r["subjects"].items():
         o = s["outcomes"]

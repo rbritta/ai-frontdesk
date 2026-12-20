@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
-from .base import Base
+from .base import Base, stamp
 
 
 class Records(Base):
@@ -85,6 +86,16 @@ class Records(Base):
         keys = ", ".join(turn)
         marks = ", ".join("?" for _ in turn)
         return self._run(f"INSERT INTO turns ({keys}) VALUES ({marks})", *turn.values()).lastrowid
+
+    def model_turns(self, contact_id: int, since: datetime) -> int:
+        """How many of one person's turns since then asked the model."""
+        return self._one("SELECT COUNT(*) AS n FROM turns WHERE contact_id = ? AND model_calls > 0 AND at >= ?", contact_id, stamp(since))[
+            "n"
+        ]
+
+    def spent(self, since: datetime) -> float:
+        """What the model cost the desk since then, in dollars, as far as the turns' prices are known."""
+        return self._one("SELECT COALESCE(SUM(cost_usd), 0) AS d FROM turns WHERE at >= ?", stamp(since))["d"]
 
     def turns(self, contact_id: int | None = None) -> list[dict]:
         where, args = ("WHERE contact_id = ?", (contact_id,)) if contact_id is not None else ("", ())

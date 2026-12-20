@@ -378,6 +378,15 @@ def test_how_long_the_model_and_a_turn_may_take(tmp_path):
     refuses("`turn_seconds` must be a number, 10 or more", limits__turn_seconds=5)
 
 
+def test_what_a_person_and_a_day_may_spend_of_the_model(tmp_path):
+    plain = parse_config(parsed(), tmp_path).limits
+    assert (plain.person_turns_hour, plain.day_dollars) == (30, 0.0), "a person is limited unless 0 says not; the day is not"
+    own = parse_config(parsed(limits__person_turns_hour=12, limits__day_dollars=5), tmp_path).limits
+    assert (own.person_turns_hour, own.day_dollars) == (12, 5.0)
+    refuses("`day_dollars` must be a number, 0 or more", limits__day_dollars=-1)
+    refuses("`person_turns_hour` must be a number, 0 or more", limits__person_turns_hour=-1)
+
+
 def test_what_the_model_table_refuses_about_providers():
     refuses("`provider` must be one of anthropic, claude-agent-sdk, codex", model__provider="openai")
     refuses('`home` is for `provider = "codex"`', model__home="x")

@@ -199,6 +199,10 @@ class Limits:
     guidance: int = 12
     # how long one turn may take, in seconds: past it, no more calls to the model, and a person takes the turn
     turn_seconds: float = 180.0
+    # turns with the model one person may have in an hour, and dollars the model may cost the desk in a day:
+    # past either, a person is called instead of the model. 0: no limit.
+    person_turns_hour: int = 30
+    day_dollars: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -577,13 +581,19 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     )
 
     lim = _table(data, "limits")
-    _only(lim, ("rounds", "session_idle_hours", "session_messages", "guidance", "turn_seconds"), "[limits]")
+    _only(
+        lim,
+        ("rounds", "session_idle_hours", "session_messages", "guidance", "turn_seconds", "person_turns_hour", "day_dollars"),
+        "[limits]",
+    )
     limits = Limits(
         rounds=_number(lim, "rounds", "[limits]", 6, int, 2),
         session_idle_hours=_number(lim, "session_idle_hours", "[limits]", 12.0, float, 0.01),
         session_messages=_number(lim, "session_messages", "[limits]", 80, int, 4),
         guidance=_number(lim, "guidance", "[limits]", 12, int, 0),
         turn_seconds=_number(lim, "turn_seconds", "[limits]", 180.0, float, 10),
+        person_turns_hour=_number(lim, "person_turns_hour", "[limits]", 30, int, 0),
+        day_dollars=_number(lim, "day_dollars", "[limits]", 0.0, float, 0),
     )
 
     agenda = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 
@@ -110,6 +111,20 @@ def test_the_messages_the_desk_started_are_counted(desk_of, agenda, clock):
     assert report(desk.store)["reminders"] == {"sent": 1, "confirmed": 1}
     assert report(desk.store, "2027-01-01")["started"] == {}
     assert "Reminders followed by a confirmation: 1 of 1." in render(report(desk.store) | {"turns": 1})
+
+
+def test_turns_that_limits_held_back_from_the_model_stand_out(desk_of, config):
+    """The first sign of a number that writes on and on, or of a day that cost more than it was meant to."""
+    capped = dataclasses.replace(config, limits=dataclasses.replace(config.limits, person_turns_hour=1))
+    desk = desk_of(lookup(), [say(ANSWER)], config=capped)
+    desk.receive(Inbound("+1", "hours?"))
+    desk.receive(Inbound("+1", "hours??"))
+    r = report(desk.store)
+    assert r["limited"] == 1 and r["without_a_person"]["conversations"] == 0
+    assert "Turns in which [limits] held the model back, and a person was called: 1." in render(r)
+    plain = desk_of(lookup(), [say(ANSWER)])
+    plain.receive(Inbound("+1", "hours?"))
+    assert "Tokens:" in render(report(plain.store)) and "held the model back" not in render(report(plain.store)), "said when it happened"
 
 
 def test_percentiles_are_values_that_were_observed():
