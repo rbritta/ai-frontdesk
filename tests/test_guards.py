@@ -267,3 +267,35 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
     assert kinds("December 24, 24 December, 24th of December, 24 de dezembro, diciembre 24") == [("date", "12-24")] * 5
     assert ungrounded("Your visit is on March 5th.", ['{"date": "2026-03-05", "time": "16:00"}']) == []
     assert kinds("you may 5 times") == [] and kinds("a march of 20 people") == []
+
+
+# --- a dose, a medicine, a diagnosis
+
+
+TERMS = ("ibuprofen", "antibiotic", "cavity", "cold compress")
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("That sounds like a cavity. Take ibuprofen 400 mg every 8 hours.", ["400 mg", "every 8 hours", "ibuprofen", "cavity"]),
+        ("Tome 2 comprimidos de 8 em 8 horas.", ["2 comprimidos", "de 8 em 8 horas"]),  # pt-BR
+        ("A Cold Compress helps.", ["cold compress"]),
+        ("You may need an antibiotic.", ["antibiotic"]),
+    ],
+)
+def test_a_dose_or_a_listed_term_needs_a_source(reply, held):
+    assert ungrounded(reply, [CLINIC], terms=TERMS) == held
+
+
+def test_a_dose_or_a_term_a_source_gives_may_be_repeated_but_not_one_the_person_gives():
+    leaflet = "After an extraction: ibuprofen 400 mg every 8 hours for two days, and a cold compress on the cheek."
+    assert ungrounded("The leaflet says ibuprofen 400 mg every 8 hours, and a cold compress.", [leaflet], terms=TERMS) == []
+    said = ["Can I take ibuprofen 400 mg every 8 hours?"]
+    assert ungrounded("Yes, ibuprofen 400 mg every 8 hours is fine.", [CLINIC], said, terms=TERMS) == [
+        "400 mg",
+        "every 8 hours",
+        "ibuprofen",
+    ]
+    assert ungrounded("A check-up every 6 months, from 8 to 18h.", [CLINIC, "Come every 6 months."], terms=TERMS) == []
+    assert ungrounded("The cavity of the mouth.", [CLINIC]) == [], "no terms, no check"

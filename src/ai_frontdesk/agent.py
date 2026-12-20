@@ -706,7 +706,7 @@ class _TurnRun:
         """Why this reply must not be sent, or None."""
         if guards.quotes(reply, self.desk.prompt.protected):
             return "quoted the instructions"
-        missing = guards.ungrounded(reply, *self.evidence())
+        missing = guards.ungrounded(reply, *self.evidence(), terms=self.config.business.sourced_terms)
         return "unsourced: " + ", ".join(missing) if missing else None
 
     def evidence(self) -> tuple[list[str], list[str]]:

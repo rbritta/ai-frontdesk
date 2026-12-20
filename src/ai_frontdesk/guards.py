@@ -12,6 +12,8 @@ The prompt asks for the right behavior; these make three of the failures impossi
   and it never comes from the person, who may write any price they like. A number after a word that
   prices ("costs 150") is a price, and one spelled out ("sixty dollars") is its amount. Any
   other number above ten ("a root canal is 450") needs the same number somewhere in the evidence;
+- a dose or a medicine: "400 mg", "every 8 hours", and the words the business lists (`sourced_terms`, its
+  medicines and diagnoses) need a source that says them, and never come from the person;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
 
 A reply that fails is not sent. The agent is told why and writes it once more; a second failure goes to a
@@ -75,6 +77,32 @@ NOON = re.compile(r"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[-
 # sources, never demanded of a reply.
 BARE_HOUR = re.compile(r"(?<![\w:.,])(\d{1,2})\s?h(?![\w])", re.I)
 PHONE = re.compile(r"(?<![\w/(])(?:\(\s?)?\+?\d[\d\s().-]{5,}\d(?![\w/])")
+# a dose: an amount of a medicine, or how often to take it. Read before any other number
+DOSE_UNITS = {
+    "mg": "mg",
+    "mcg": "mcg",
+    "µg": "mcg",
+    "ml": "ml",
+    "drops": "drops",
+    "drop": "drops",
+    "gotas": "drops",  # pt-BR
+    "gota": "drops",  # pt-BR
+    "tablets": "tablets",
+    "tablet": "tablets",
+    "pills": "tablets",
+    "pill": "tablets",
+    "comprimidos": "tablets",  # pt-BR
+    "comprimido": "tablets",  # pt-BR
+    "capsules": "capsules",
+    "capsule": "capsules",
+    "cápsulas": "capsules",  # pt-BR
+    "cápsula": "capsules",  # pt-BR
+}
+DOSE = re.compile(rf"(?<![\w.,])({DIGITS})\s?({'|'.join(sorted(DOSE_UNITS, key=len, reverse=True))})(?!\w)", re.I)
+EVERY = re.compile(
+    r"(?<!\w)(?:(?:every|a\s+cada|cada)\s+(\d{1,2})|de\s+(\d{1,2})\s+em\s+\d{1,2})\s?(?:hours?|hrs?|h|horas?)(?!\w)",  # pt-BR
+    re.I,
+)
 # a date by its month's name: "December 24", "March 5th", "24 de dezembro", "5th of March"
 MONTHS = (
     ("january", "janeiro", "enero"),
@@ -213,6 +241,8 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
 
         text = pattern.sub(read, text)
 
+    take(DOSE, "dose", lambda m: f"{amount(m.group(1))} {DOSE_UNITS[m.group(2).lower()]}" if amount(m.group(1)) else None)
+    take(EVERY, "dose", lambda m: f"every {int(m.group(1) or m.group(2))} h")
     take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
     take(HALF_OFF, "percent", lambda m: "50.00")
@@ -347,14 +377,15 @@ def spelled(phrase: str) -> tuple[str, str] | None:
     return kind, f"{value:.2f}"
 
 
-def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = ()) -> list[str]:
+def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = (), terms: tuple[str, ...] = ()) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
     the business and the tools said; `said` is what the person wrote, which may source a time, a date or a
     phone number (theirs to give) but never a price or a percentage. A time that may be either half of the
     day is stated when the evidence has either."""
     stated = readings(reply)
     phrases = [" ".join(m.group(0).split()) for m in SPELLED.finditer(fold(reply))]
-    if not stated and not phrases:
+    used = [term for term in terms if words(term) and f" {words(term)} " in f" {words(reply)} "]
+    if not stated and not phrases and not used:
         return []
     known: set[tuple[str, str]] = set()
     # every number the evidence writes, however it is read: what a number above ten in a reply is checked against
@@ -366,7 +397,7 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
         known.update(
             (kind, value)
             for kind, values, _ in readings(text, lenient=True)
-            if not (theirs and kind in ("money", "percent"))
+            if not (theirs and kind in ("money", "percent", "dose"))
             for value in values
         )
         numbers.update(v for v in (amount(m.group(0)) for m in re.finditer(DIGITS, text)) if v)
@@ -392,6 +423,8 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
         read = spelled(phrase)
         if not (read in known or phrase in folded) and phrase not in missing:
             missing.append(phrase)
+    sourced = f" {words(' '.join(sources))} "
+    missing += [term for term in used if f" {words(term)} " not in sourced]
     return missing
 
 

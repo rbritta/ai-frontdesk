@@ -738,3 +738,14 @@ def test_an_emergency_while_the_team_has_the_conversation_is_urgent_and_answered
     assert desk.receive(Inbound("+1", "also, do you take Visa?")) == []
     (notice,) = desk.operator.take()
     assert notice.kind == "message"
+
+
+def test_a_clinical_answer_under_a_subject_the_agent_answers_goes_to_a_person(desk_of):
+    """The model labels a toothache `information` and answers it as a dentist would: the words the business
+    listed, and the dose, have no source, so the reply is held twice and a person is called."""
+    opinion = "That sounds like a cavity. Take ibuprofen 400 mg every 8 hours and rinse with warm salt water."
+    desk = desk_of(lookup(), [say(opinion)], [say(opinion)])
+    out = desk.receive(Inbound("+1", "my tooth hurts when I drink cold water, what should I do?"))
+    assert opinion not in texts(out)
+    assert desk.store.turns()[0]["held"] == ["unsourced: 400 mg, every 8 hours, ibuprofen, cavity, salt water"] * 2
+    assert desk.store.handoff(1) is not None

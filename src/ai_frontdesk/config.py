@@ -120,6 +120,9 @@ class Business:
     kind: str
     timezone: str
     about: str = ""
+    # words a reply may use only where a source uses them: medicines, diagnoses, what the front desk must not
+    # bring up on its own
+    sourced_terms: tuple[str, ...] = ()
 
     @property
     def zone(self) -> ZoneInfo:
@@ -445,12 +448,13 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     )
 
     b = _table(data, "business")
-    _only(b, ("name", "kind", "timezone", "about"), "[business]")
+    _only(b, ("name", "kind", "timezone", "about", "sourced_terms"), "[business]")
     business = Business(
         name=_text(b, "name", "[business]"),
         kind=_text(b, "kind", "[business]"),
         timezone=_text(b, "timezone", "[business]"),
         about=str(b.get("about", "")).strip(),
+        sourced_terms=_phrases(b, "sourced_terms", "[business]"),
     )
     try:
         business.zone

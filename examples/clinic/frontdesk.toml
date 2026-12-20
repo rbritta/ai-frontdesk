@@ -10,6 +10,12 @@ Address: 12 Quay Street, Portside.
 Phone and WhatsApp: (207) 555-0142.
 The team: Dr. Mara Quinn and Dr. Theo Lund (dentists), and Nell at the front desk.
 """
+# what only a dentist says: a reply may use these words only where a document the agent found uses them
+sourced_terms = [
+  "ibuprofen", "paracetamol", "acetaminophen", "aspirin", "amoxicillin", "antibiotic", "antibiotics", "anti-inflammatory",
+  "painkiller", "pain reliever", "cavity", "cavities", "caries", "decay", "gingivitis", "infection", "abscess",
+  "cracked tooth", "salt water", "cold compress", "ice pack",
+]
 
 [model]
 name = "claude-opus-5-5"
