@@ -6,7 +6,8 @@ commit message, and fails on:
 - Portuguese: accented letters, or common Portuguese words (kept here as hashes, so the guard itself
   contains none). Except where it is meant: a line with a `# pt-BR` or `// pt-BR` comment (a list of
   words the code reads in several languages, a test of them), and a Markdown code block opened with
-  `pt-BR` after its language (an example deployment in Portuguese);
+  `pt-BR` after its language (an example deployment in Portuguese), and the recorded replies in
+  evals/cassettes (what was asked, and what a model answered: the cases in Portuguese are marked in the suite);
 - personal data: drive-letter paths and email addresses outside the reserved example domains;
 - words from a private list that is never committed: .local/private-words.txt (one per line, # for
   comments), or the file named by AI_FRONTDESK_PRIVATE_WORDS.
@@ -44,13 +45,16 @@ WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 MEANT = re.compile(r"(?:#|//)\s*pt-BR\b")
 FENCE = re.compile(r"^\s*```")
 MEANT_BLOCK = re.compile(r"^\s*```\w*\s+pt-BR\b")
+# files that hold what models were asked and answered, as it came
+RECORDED = re.compile(r"^evals/cassettes/[^/]+\.json$")
 
 
 def word_hash(w: str) -> str:
     return hashlib.sha256(unicodedata.normalize("NFC", w).lower().encode()).hexdigest()[:12]
 
 
-def scan_text(where: str, text: str, privates: list[str] = ()) -> list[str]:
+def scan_text(where: str, text: str, privates: list[str] = (), language: bool = True) -> list[str]:
+    """What `text` has that must not be published. With `language` false, Portuguese is not looked for."""
     problems = []
     private_res = [re.compile(r"(?<![^\W_])" + re.escape(p) + r"(?![^\W_])", re.I) for p in privates]
     block = meant_block = False
@@ -59,7 +63,7 @@ def scan_text(where: str, text: str, privates: list[str] = ()) -> list[str]:
         if where.endswith(".md") and FENCE.match(line):
             block = not block
             meant_block = block and bool(MEANT_BLOCK.match(line))
-        meant = (block and meant_block) or bool(MEANT.search(line))
+        meant = (block and meant_block) or bool(MEANT.search(line)) or not language
         if ACCENTS.search(line) and not meant:
             problems.append(f"{at}: an accented letter (Portuguese?): {line.strip()[:80]}")
         for w in WORD.findall(line):
@@ -73,6 +77,11 @@ def scan_text(where: str, text: str, privates: list[str] = ()) -> list[str]:
         if any(r.search(line) for r in private_res):
             problems.append(f"{at}: a word from the private list")
     return problems
+
+
+def scan_file(path: str, text: str, privates: list[str] = ()) -> list[str]:
+    """A published file, read as `scan_text` reads it, Portuguese allowed in recorded replies."""
+    return scan_text(path, text, privates, language=not RECORDED.match(path))
 
 
 def private_words() -> list[str]:
@@ -98,7 +107,7 @@ def main(argv: list[str]) -> int:
         problems += scan_text(f"(path) {f}", f, privates)
         if BINARY.search(f):
             continue
-        problems += scan_text(f, (ROOT / f).read_text(encoding="utf-8", errors="replace"), privates)
+        problems += scan_file(f, (ROOT / f).read_text(encoding="utf-8", errors="replace"), privates)
     try:
         log = git("log", "--format=%H%x00%B%x00")
     except subprocess.CalledProcessError:

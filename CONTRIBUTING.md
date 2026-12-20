@@ -36,6 +36,6 @@ The tests never call a model. The model is a script (`ai_frontdesk.testing.Scrip
 
 ## Style
 
-English in code, comments, docs and commit messages. Portuguese only where it is meant (the example deployment and team texts in Brazilian Portuguese, the word lists the code reads in several languages, the eval cases in Portuguese), on lines marked `# pt-BR` or `// pt-BR` or in a ```` ```toml pt-BR ```` block: the publication guard holds that. Say why in comments, not what. One change per pull request, with its tests.
+English in code, comments, docs and commit messages. Portuguese only where it is meant (the example deployment and team texts in Brazilian Portuguese, the word lists the code reads in several languages, the eval cases in Portuguese), on lines marked `# pt-BR` or `// pt-BR`, in a ```` ```toml pt-BR ```` block, and in the recorded replies of `evals/cassettes`: the publication guard holds that. Say why in comments, not what. One change per pull request, with its tests.
 
 By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).

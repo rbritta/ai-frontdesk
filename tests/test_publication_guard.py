@@ -34,6 +34,15 @@ def test_a_markdown_block_opened_as_pt_br_may_have_it_and_nothing_after_it(guard
     assert guard.scan_text("a.py", text), "outside Markdown a fence means nothing"
 
 
+def test_a_recorded_reply_may_be_in_portuguese_and_is_still_read_for_personal_data(guard):
+    reply = '"text": "Pode sim, a gente abre no s\u00e1bado."'  # pt-BR
+    assert guard.scan_file("evals/cassettes/claude-opus-5-5.json", reply) == []
+    assert guard.scan_file("evals/suite.js", reply), "only the cassettes"
+    assert guard.scan_file("evals/cassettes/nested/x.json", reply), "only the cassettes"
+    address = "someone@" + "mail.co"
+    assert guard.scan_file("evals/cassettes/claude-opus-5-5.json", f'"text": "write to {address}"')
+
+
 def test_a_marked_line_is_still_read_for_personal_data(guard):
     address = "someone@" + "mail.co"
     assert guard.scan_text("a.py", f'TO = "{address}"  # pt-BR')
