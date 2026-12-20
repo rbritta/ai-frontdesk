@@ -1034,6 +1034,22 @@ def test_check_says_how_each_started_message_would_go(clinic, capsys):
     assert "is tried as text, and the team is told when WhatsApp refuses it" in out
 
 
+def test_check_warns_of_templates_asked_for_in_english_by_a_team_that_is_not(clinic, capsys):
+    """A configuration all in Portuguese with `[whatsapp] language` left at its default asks Meta for the
+    templates in English, which Meta refuses."""
+    toml = clinic / "frontdesk.toml"
+    text = toml.read_text(encoding="utf-8").replace("\n[team]\n", '\n[team]\nlanguage = "Brazilian Portuguese"\n', 1)
+    toml.write_text(text + '[whatsapp.templates]\nreminder = "appointment_reminder"\n', encoding="utf-8")
+    assert main(["check", "--config", str(clinic)]) == 0
+    out = capsys.readouterr().out
+    assert "  templates are asked for in en_US ([whatsapp] language), the language Meta approved them in" in out
+    assert "  warning: [team] language is Brazilian Portuguese, and the templates are asked for in en_US" in out
+    toml.write_text(text.replace(WHATSAPP, WHATSAPP + 'language = "pt_BR"\n') + '[whatsapp.templates]\nreminder = "r"\n', encoding="utf-8")
+    assert main(["check", "--config", str(clinic)]) == 0
+    out = capsys.readouterr().out
+    assert "asked for in pt_BR" in out and "warning: [team] language" not in out
+
+
 def test_a_channel_needs_its_table(desk_of):
     with pytest.raises(ValueError, match=r"no \[whatsapp\]"):
         WhatsApp(desk_of(), None, secret=SECRET, verify=VERIFY)

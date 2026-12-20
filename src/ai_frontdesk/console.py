@@ -32,7 +32,7 @@ from .files import Attachment
 from .model import Unanswered
 from .operator import Recorder
 from .store import Contact
-from .team import TeamDesk, announce, listing
+from .team import TeamDesk, announce, help_text, listing
 
 HELP = __doc__.split("\n\n", 2)[2].rstrip()
 # the team's lines about one person that may leave the person out here: then they are about the one typing
@@ -92,7 +92,7 @@ class Console:
                 if named == "say" and not rest.startswith("#") or named in FOR_ME and not rest:
                     rest = f"#{self.me().id} {rest}".strip()
                 lines, sent = self.team.handle(f"{command} {rest}")
-                if lines == [self.desk.config.team.text("help")]:
+                if lines == [help_text(self.desk.config.team)]:
                     self.out(HELP)  # a line the team's reader did not take: what can be typed here
                     return True
                 for text in lines:

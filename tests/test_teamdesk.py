@@ -201,6 +201,38 @@ def test_anything_else_shows_what_can_be_written(desk_of):
     assert HELP.splitlines()[0].startswith("    queue") and "clear [#5]" in HELP and len(HELP.splitlines()) == 13
 
 
+def test_the_list_of_commands_names_them_as_the_team_writes_them(desk_of, config):
+    named = dataclasses.replace(config.team, commands={"dispatch": "send", "lookup": "who", "l": "who"})
+    team = TeamDesk(desk_of(config=dataclasses.replace(config, team=named)))
+    (listed,), _ = team.handle("hello")
+    lines = listed.splitlines()
+    assert lines[2] == "    dispatch 12 new text   or rewritten", "the first name given to it, in the columns"
+    assert lines[0].startswith("    queue ") and lines[-1].startswith("    lookup name   "), "a command with no other name keeps its own"
+    assert len({line.index(line.split("   ")[-1].strip()) for line in lines}) == 1, "what each does starts at one column"
+
+
+def test_the_teams_texts_in_portuguese_on_the_whatsapp_page_are_all_of_them(desk_of, config, tmp_path):
+    """The set a Brazilian team copies: no text left in English, no command without its name, and each parses."""
+    import tomllib
+    from pathlib import Path
+
+    from ai_frontdesk.config import COMMANDS, TEAM_TEXTS
+    from ai_frontdesk.team import help_text
+
+    page = (Path(__file__).resolve().parent.parent / "docs" / "WHATSAPP.md").read_text(encoding="utf-8")
+    block = page.split("### In the team's language", 1)[1].split("```toml pt-BR\n", 1)[1].split("```", 1)[0]
+    words = parse_config(parsed(team=tomllib.loads(block)["team"]), tmp_path).team
+    assert set(words.messages) == set(TEAM_TEXTS)
+    assert sorted(words.commands.values()) == sorted(COMMANDS) and all(words.name_of(c) != c for c in COMMANDS)
+    listed = help_text(words).splitlines()
+    assert listed[0].startswith("    fila   ") and listed[1].startswith("    enviar 12   ")  # pt-BR
+    assert not any(line.split()[0] in COMMANDS for line in listed), "no command in the list goes by its English name"
+    desk = desk_of(lookup(), [say(ANSWER)], config=with_mode(dataclasses.replace(config, team=words), "information", "draft"))
+    desk.receive(Inbound("+1", "What time do you open?", name="Ada"))
+    (notice,) = desk.operator.take()
+    assert announce(notice, words).endswith("\n> enviar 1 | enviar 1 texto novo | descartar 1 motivo")  # pt-BR
+
+
 # --- who a person is
 
 

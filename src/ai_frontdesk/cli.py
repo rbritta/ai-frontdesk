@@ -125,6 +125,14 @@ def show(config, offline: bool = False) -> int:
             template = channel.templates.get(key)
             how = f"goes as the template `{template}`" if template else "has no template: it reaches only who wrote in the last 24 hours"
             print(f"  the message `{key}` {how}")
+        if channel.templates:
+            print(f"  templates are asked for in {channel.language} ([whatsapp] language), the language Meta approved them in")
+            spoken = config.team.language
+            if channel.language.lower().startswith("en") and spoken and not spoken.lower().startswith("en"):
+                print(
+                    f"  warning: [team] language is {spoken}, and the templates are asked for in {channel.language}: "
+                    "Meta refuses a template asked for in a language it was not approved in"
+                )
         notice, waiting = channel.templates.get("team_notice"), channel.templates.get("reply_waiting")
         print(
             f"  a notice to a team's number that has not written in the last 24 hours goes as the template `{notice}`"

@@ -24,14 +24,28 @@ the defaults are in config.TEAM_TEXTS."""
 
 from __future__ import annotations
 
+import re
+
 from .agent import Frontdesk, Outbound
-from .config import TEAM_TEXTS, TeamConfig, name_in
+from .config import COMMANDS, TeamConfig, name_in
 from .metrics import NEEDED_A_PERSON
 from .operator import Notice, Waiting
 from .store import Contact
 
-HELP = TEAM_TEXTS["help"]
 PLAIN = TeamConfig()
+# a line of the help: its indent, the command as it is written, and what it does after a gap of 2 or more
+COLUMNS = re.compile(r"(\s*)(\S.*?)(?: {2,}|\t+)(\S.*)")
+
+
+def help_text(team: TeamConfig = PLAIN) -> str:
+    """The commands by the names the team writes them with, and what each does, in two columns."""
+    lines = team.text("help", **{command: team.name_of(command) for command in COMMANDS}).splitlines()
+    rows = [COLUMNS.fullmatch(line) for line in lines]
+    width = max((len(m[2]) for m in rows if m), default=0) + 3
+    return "\n".join(f"{m[1]}{m[2].ljust(width)}{m[3]}" if m else line for m, line in zip(rows, lines))
+
+
+HELP = help_text()
 
 
 def who(contact: Contact | None, team: TeamConfig = PLAIN) -> str:
@@ -215,7 +229,7 @@ class TeamDesk:
             chosen = self._person(first) if first else None
             cleared = desk.clear(chosen)
             return [words.text("cleared", count=cleared)], []
-        return [words.text("help")], []
+        return [help_text(words)], []
 
 
 def number(text: str, what: str) -> int:

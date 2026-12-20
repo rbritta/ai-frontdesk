@@ -149,7 +149,7 @@ Each message is one `[[outreach.messages]]`:
 
 `[team.hours]` has a key per weekday (`mon` to `sun`), each a list of spans: `mon = [["08:00", "12:00"], ["13:00", "18:00"]]`. A day left out is a day the team is not there; with no table, the team is always there.
 
-`[team.commands]` gives the team's commands other names (`fila = "queue"`); the English ones keep working. `[team.messages]` replaces any text the team reads, by its key in `TEAM_TEXTS` ([config.py](../src/ai_frontdesk/config.py)), with the same `{fields}`. [WHATSAPP.md](WHATSAPP.md#in-the-teams-language) has an example.
+`[team.commands]` gives the team's commands other names (`fila = "queue"`); the English ones keep working. `[team.messages]` replaces any text the team reads, by its key in `TEAM_TEXTS` ([config.py](../src/ai_frontdesk/config.py)), with the same `{fields}`. [WHATSAPP.md](WHATSAPP.md#in-the-teams-language) has all of them in Brazilian Portuguese, to copy.
 
 ## [whatsapp]
 
@@ -218,11 +218,15 @@ fri = [["08:00", "18:00"]]
 fila = "queue"
 enviar = "send"
 descartar = "drop"
+guardar = "keep"
+orientar = "guide"
+retirar = "forget"
 dizer = "say"
 devolver = "back"
+lido = "clear"
 quem = "who"
 
-[team.messages]
+[team.messages]                       # every one of them is in WHATSAPP.md, in the team's language
 sent = "Enviado para {person}."
 nothing_waiting = "Nada esperando."
 

@@ -94,20 +94,21 @@ TEAM_TEXTS = {
     "next_appointment": "next appointment: {service} with {professional} on {weekday}, {date}, at {time} ({status})",
     "last_appointment": "last appointment: {service} with {professional} on {weekday}, {date}, at {time} ({status})",
     "attendance": "the last {days} days: {came} attended, {missed} missed",
+    # a command and what it does, a line each: the columns are lined up again once the names are in
     "help": (
-        "    queue                  what waits, everyone: the urgent first, then whoever waited longest\n"
-        "    send 12                send draft 12 as written\n"
-        "    send 12 new text       or rewritten\n"
-        "    drop 12 reason         not this one: the agent is told why and writes it again\n"
-        "    keep 12 [text]         make that reason (or this text) guidance for the draft's subject\n"
-        "    guide                  the guidance in force\n"
-        "    guide subject text     a new piece of it\n"
-        "    forget 3               withdraw guidance 3\n"
-        "    say #5 text            write to person 5 yourself\n"
-        "    back #5                give person 5's conversation back to the agent\n"
-        "    clear [#5]             the notes and files of person 5 (or about the desk itself) were read\n"
-        "    who #5                 who person 5 is: their record, their appointments, what happened with them\n"
-        "    who name               the people a name, a phone number or a detail of the record belongs to"
+        "    {queue}   what waits, everyone: the urgent first, then whoever waited longest\n"
+        "    {send} 12   send draft 12 as written\n"
+        "    {send} 12 new text   or rewritten\n"
+        "    {drop} 12 reason   not this one: the agent is told why and writes it again\n"
+        "    {keep} 12 [text]   make that reason (or this text) guidance for the draft's subject\n"
+        "    {guide}   the guidance in force\n"
+        "    {guide} subject text   a new piece of it\n"
+        "    {forget} 3   withdraw guidance 3\n"
+        "    {say} #5 text   write to person 5 yourself\n"
+        "    {back} #5   give person 5's conversation back to the agent\n"
+        "    {clear} [#5]   the notes and files of person 5 (or about the desk itself) were read\n"
+        "    {who} #5   who person 5 is: their record, their appointments, what happened with them\n"
+        "    {who} name   the people a name, a phone number or a detail of the record belongs to"
     ),
 }
 

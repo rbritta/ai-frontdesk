@@ -148,7 +148,7 @@ Anything else is answered with this list. People are named by their number at th
 
 ### In the team's language
 
-Every text the team reads and every command has an English default, and the business can give its own:
+Every text the team reads and every command has an English default, and the business can give its own. This is all of them for a team that reads Brazilian Portuguese, to copy into `frontdesk.toml` as it is or to start from:
 
 ```toml pt-BR
 [team]
@@ -158,18 +158,83 @@ language = "Brazilian Portuguese"     # what the agent writes for the team: a ha
 fila = "queue"
 enviar = "send"
 descartar = "drop"
+guardar = "keep"
+orientar = "guide"
+retirar = "forget"
 dizer = "say"
 devolver = "back"
+lido = "clear"
 quem = "who"
 
-[team.messages]                       # any of the keys in config.TEAM_TEXTS, with the same {fields}
+[team.messages]                       # the keys of config.TEAM_TEXTS, with the same {fields}
+desk = "a recepção"
+urgent = "URGENTE. "
+late = "ATRASADO. "
+no_subject = "sem assunto"
 draft = "{person}, rascunho {draft} [{about}]:\n{text}"
+handoff = "{urgent}{person} precisa de uma pessoa [{subject}]: {reason}"
+they_wrote = "Escreveu: {text}"
+message = "{person} escreveu: {text}"
+document = "{person} mandou um arquivo: {text}: {reason}"
+late_notice = "{urgent}{late}{person}: {reason}"
+note = "{person}, nota: {reason}"
+note_text = "{person}, nota: {reason}: {text}"
 answer_draft = "> {send} {draft} | {send} {draft} texto novo | {drop} {draft} motivo"
-sent = "Enviado para {person}."
+answer_person = "> {say} #{number} texto | {back} #{number}"
+answer_clear = "> {clear} #{number}"
+answer_clear_desk = "> {clear}"
 nothing_waiting = "Nada esperando."
+waiting_since = "{urgent}{person}, esperando desde {since}"
+sent = "Enviado para {person}."
+dropped = "Rascunho {draft} descartado."
+dropped_keep = "Rascunho {draft} descartado. `{keep} {draft}` faz desse motivo uma orientação para o assunto dele."
+guidance = "Orientação {number} para `{subject}` ({date}): {text}"
+no_guidance = "Nenhuma orientação em vigor."
+withdrawn = "Orientação {number} retirada."
+not_in_force = "Nenhuma orientação {number} em vigor."
+given_back = "O agente está de novo com a conversa de {person}."
+not_taken = "Ninguém tinha assumido a conversa de {person}."
+nobody = "Ninguém no cadastro corresponde a '{text}'."
+cleared = "Marcado como lido: {count}."
+not_done = "Não feito: {why}"
+card_wrote = "escreveu a primeira vez em {first}, a última em {last}"
+card_talked = "; {count} conversa{s}, a última sobre {subject} ({outcome})"
+nothing_routed = "sem assunto definido"
+unanswered = "sem resposta"
+card_record = "no cadastro: {fields}"
+card_missing = "falta no cadastro: {fields}"
+card_changes = "pela recepção: agendou {booked}, remarcou {moved}, cancelou {cancelled}, confirmou {confirmed}"
+card_late_changes = "; {count} das mudanças a menos de um dia da consulta"
+card_team_changes = "mudado pela equipe: remarcou {moved}, cancelou {cancelled}"
+card_documents = "documentos: {what}"
+card_waiting_for = "esperando {kinds}"
+card_files = "{count} arquivo{s} guardado{s}"
+card_needed = "precisou de uma pessoa em {count} de {turns} turno{s}"
+card_opted_out = "pediu para não receber as mensagens que a recepção inicia"
+card_handoff = "agora: uma pessoa está com a conversa desde {since} [{subject}]"
+card_draft = "agora: o rascunho {draft} espera leitura"
+next_appointment = "próxima consulta: {service} com {professional}, {weekday}, {date}, às {time} ({status})"
+last_appointment = "última consulta: {service} com {professional}, {weekday}, {date}, às {time} ({status})"
+attendance = "nos últimos {days} dias: compareceu a {came}, faltou a {missed}"
+help = """
+    {queue}   o que espera, de todos: o urgente primeiro, depois quem espera há mais tempo
+    {send} 12   envia o rascunho 12 como está
+    {send} 12 texto novo   ou reescrito
+    {drop} 12 motivo   este não: o agente fica sabendo por quê e escreve de novo
+    {keep} 12 [texto]   faz desse motivo (ou deste texto) uma orientação para o assunto do rascunho
+    {guide}   as orientações em vigor
+    {guide} assunto texto   uma orientação nova
+    {forget} 3   retira a orientação 3
+    {say} #5 texto   escreve você mesmo para a pessoa 5
+    {back} #5   devolve ao agente a conversa da pessoa 5
+    {clear} [#5]   as notas e os arquivos da pessoa 5 (ou da própria recepção) foram lidos
+    {who} #5   quem é a pessoa 5: o cadastro, as consultas, o que aconteceu com ela
+    {who} nome   as pessoas de um nome, de um pedaço de telefone ou de um dado do cadastro"""
 ```
 
-The answers a notice suggests (`> send 12 | ...`) use the first name given to each command. The reasons the code writes (a message that did not go out, a wait past its limit) stay in English. [docs/CONFIG.md](CONFIG.md) lists every key.
+`help` writes each command as `{send}`, and the list the team gets has the name `[team.commands]` gives it first, in columns lined up again. Set `[whatsapp] language` to the language the templates were approved in (`pt_BR` here): it is `en_US` unless set, and `check` warns when `[team] language` says otherwise.
+
+The answers a notice suggests (`> send 12 | ...`) use the first name given to each command. The reasons the code writes (a message that did not go out, a wait past its limit, why a command was not done) stay in English, and an appointment's weekday and status are in the agenda's words. [docs/CONFIG.md](CONFIG.md) lists every key.
 
 ## When a message does not go out
 
