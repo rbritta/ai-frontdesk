@@ -273,7 +273,7 @@ def test_stop_is_honored_by_code(desk, agenda, wednesday, clock):
     )
     assert notice.text.startswith("Hi Ada, this is Harbor Dental. We had to move your")
 
-    desk.messages_on("+1")
+    desk.messages_on(1)
     assert not desk.store.contact("console", "+1").opted_out
     assert not stops("please stop the bleeding", ("stop",)) and stops("Unsubscribe.", ("stop", "unsubscribe"))
 
@@ -435,7 +435,7 @@ def test_who_they_are_goes_with_the_handoff(desk_of, agenda, clock, monkeypatch)
     assert "last appointment" not in sent and "2026-03-09" not in sent and "attended" not in sent, "the team is told; the model is not"
 
     monkeypatch.setattr(agenda, "appointments", lambda *a, **k: (_ for _ in ()).throw(McpError("down")))
-    desk.release("+1")
+    desk.release(1)
     desk.receive(Inbound("+1", "and now it is worse"))
     (notice,) = desk.operator.take()
     assert notice.kind == "handoff" and notice.about == (), "calling a person never waits on the agenda"

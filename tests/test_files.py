@@ -163,7 +163,7 @@ def test_a_file_is_kept_whoever_answers(desk_of, filing):
     assert [n.kind for n in notices] == ["message", "document"] and notices[0].text == "(the person sent a file, and wrote nothing with it)"
     assert len(desk.store.files(1)) == 2 and len(desk.model.requests) == 1, "the agent was not asked while a person has the conversation"
 
-    desk.release("+1")
+    desk.release(1)
     desk.model.steps.extend([[call("route", subject="other")], [say("You're welcome!")]])
     desk.receive(Inbound("+1", "thanks"))
     assert "The person sent an image (1 KB), kept for the team as file 2." in desk.model.requests[1]["messages"][-1]["content"], (

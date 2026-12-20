@@ -64,13 +64,13 @@ def test_what_leaves_the_queue_and_when(desk_of, drafting, tmp_path):
     assert [n.kind for n in desk.queue()[0].items] == ["draft", "document"]
     desk.approve(1)
     assert [n.kind for n in desk.queue()[0].items] == ["document"], "a draft leaves when it is sent"
-    assert desk.clear("+1") == 1 and desk.queue() == [], "a file or a note leaves when the team has read it"
+    assert desk.clear(1) == 1 and desk.queue() == [], "a file or a note leaves when the team has read it"
 
     desk.receive(Inbound("+1", "and an implant?"))
     desk.receive(Inbound("+1", "hello?"))
     assert [n.kind for n in desk.queue()[0].items] == ["handoff", "message"]
-    assert desk.clear("+1") == 0, "clearing does not close a conversation a person has"
-    desk.release("+1")
+    assert desk.clear(1) == 0, "clearing does not close a conversation a person has"
+    desk.release(1)
     assert desk.queue() == []
 
 
@@ -151,7 +151,7 @@ def test_a_reply_is_not_written_again_when_the_conversation_moved_on(desk_of, dr
     assert desk.discard(1, "Too late now.") == [] and len(desk.model.requests) == 4
     desk.receive(Inbound("+1", "and an implant?"))  # a person has it now
     assert desk.discard(2, "I answered by phone.") == [] and len(desk.model.requests) == 5
-    desk.release("+1")
+    desk.release(1)
     desk.receive(Inbound("+1", "and saturdays?"))
     assert "«Too late now.»" in desk.model.requests[4]["messages"][-1]["content"], "told at the agent's next turn"
     assert "«I answered by phone.»" in desk.model.requests[5]["messages"][-1]["content"]
@@ -359,3 +359,16 @@ def test_the_console_shows_the_queue_and_clears_notes(desk_of, config):
     console.handle("/clear")
     console.handle("/team")
     assert lines == ["team: 1 cleared", "team: nothing is waiting"]
+
+
+def test_the_teams_methods_take_the_person_as_a_notice_names_them_and_create_no_one(desk_of):
+    desk = desk_of()
+    ada = desk.store.contact("whatsapp", "12075550100", "Ada Byron")
+    sent = desk.say(ada, "Hi, the team here.")
+    assert (sent.channel, sent.address, sent.kind) == ("whatsapp", "12075550100", "team"), "on the channel they wrote on"
+    assert desk.say(ada.id, "And again.").address == "12075550100" and desk.release(ada) is False
+    for asked in (lambda: desk.say(9, "hello"), lambda: desk.release(9), lambda: desk.clear(9), lambda: desk.messages_on(9)):
+        with pytest.raises(LookupError, match="the desk has no #9"):
+            asked()
+    with pytest.raises(LookupError):
+        desk.store.contact_by_id(2)

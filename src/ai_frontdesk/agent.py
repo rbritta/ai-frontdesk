@@ -293,10 +293,19 @@ class Frontdesk:
         waiting = [Waiting(items[0].contact, tuple(items)) for items in people.values()]
         return sorted(waiting, key=lambda w: (not w.urgent, w.since))
 
-    def clear(self, address: str | None = None, channel: str = "console") -> int:
-        """The team has read a person's notes and files (with no address: the notes about the desk itself).
+    def person(self, person: Contact | int) -> Contact:
+        """Who the team's methods are about: the person as a notice names them (its `contact`), or the
+        desk's number for them (`#5` is 5). Nobody is created by asking: LookupError when there is no one."""
+        number = person.id if isinstance(person, Contact) else person
+        try:
+            return self.store.contact_by_id(number)
+        except LookupError:
+            raise LookupError(f"the desk has no #{number}") from None
+
+    def clear(self, person: Contact | int | None = None) -> int:
+        """The team has read a person's notes and files (with no person: the notes about the desk itself).
         Returns how many left the queue."""
-        contact_id = self.store.contact(channel, address).id if address is not None else None
+        contact_id = self.person(person).id if person is not None else None
         return self.store.close_notices(contact_id=contact_id, kinds=("alert", "document"))
 
     def approve(self, draft_id: int, text: str | None = None, reason: str = "") -> Outbound:
@@ -391,22 +400,22 @@ class Frontdesk:
         """Withdraw a piece of guidance. The agent is told the list changed the next time it routes to the subject."""
         return self.store.remove_guidance(guidance_id)
 
-    def messages_on(self, address: str, channel: str = "console") -> None:
+    def messages_on(self, person: Contact | int) -> None:
         """The team records that a person wants the messages the desk starts again."""
-        self.store.set_opted_out(self.store.contact(channel, address).id, False)
+        self.store.set_opted_out(self.person(person).id, False)
 
-    def say(self, address: str, text: str, channel: str = "console") -> Outbound:
+    def say(self, person: Contact | int, text: str) -> Outbound:
         """A person from the team writes to the person."""
         if not text.strip():
             raise ValueError("there is nothing to send")
-        contact = self.store.contact(channel, address)
+        contact = self.person(person)
         # whoever waited for the team has been answered
         self.store.close_notices(contact_id=contact.id, kinds=("late",))
         return self._send(contact, text.strip(), "team")
 
-    def release(self, address: str, channel: str = "console") -> bool:
+    def release(self, person: Contact | int) -> bool:
         """The team gives the conversation back to the agent. What was said meanwhile is told to it at its next turn."""
-        contact = self.store.contact(channel, address)
+        contact = self.person(person)
         handoff = self.store.release(contact.id)
         if handoff is None:
             return False

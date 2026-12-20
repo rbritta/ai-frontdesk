@@ -161,7 +161,7 @@ def test_a_wait_ends_when_the_team_writes_and_starts_again_when_the_person_does(
     desk.receive(Inbound("+1", "How much is an implant?"))
     clock.advance(minutes=61)
     desk.tick()
-    desk.say("+1", "Hi! It depends on an evaluation. Can you come in this week?")
+    desk.say(1, "Hi! It depends on an evaluation. Can you come in this week?")
     assert kinds(desk) == ["handoff"], "the team answered: nobody is late"
     clock.advance(hours=3)
     desk.tick()
@@ -173,7 +173,7 @@ def test_a_wait_ends_when_the_team_writes_and_starts_again_when_the_person_does(
     desk.tick()
     (again,) = desk.operator.take()
     assert again.kind == "late" and again.reason.startswith("60 minutes waiting for a person")
-    assert desk.release("+1") and kinds(desk) == []
+    assert desk.release(1) and kinds(desk) == []
 
 
 def test_an_urgent_call_has_its_own_limit(desk_of, clock):
@@ -235,7 +235,7 @@ def test_the_report_says_how_long_the_team_took(desk_of, config, clock):
     desk.receive(Inbound("+1", "How much is an implant?"))
     desk.receive(Inbound("+2", "What time do you open?"))
     clock.advance(minutes=20)
-    desk.say("+1", "It depends on an evaluation.")
+    desk.say(1, "It depends on an evaluation.")
     clock.advance(minutes=25)
     desk.approve(1)
     desk.receive(Inbound("+3", "How much is a crown?"))
@@ -275,6 +275,6 @@ def test_a_conversation_given_back_without_a_word_counts_as_answered(desk_of, cl
     desk = desk_of([call("route", subject="prices")])
     desk.receive(Inbound("+1", "How much is an implant?"))
     clock.advance(minutes=15)
-    desk.release("+1")
+    desk.release(1)
     person = report(desk.store, None, desk.config)["team"]["person"]
     assert (person["answered"], person["waiting"], person["p50_minutes"]) == (1, 0, 15.0)

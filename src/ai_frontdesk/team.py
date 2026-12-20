@@ -168,7 +168,7 @@ class TeamDesk:
             return [words.text("not_done", why=e)], []
 
     def _person(self, reference: str) -> Contact:
-        return self.desk.store.contact_by_id(number(reference, "a person"))
+        return self.desk.person(number(reference, "a person"))
 
     def _run(self, command: str, rest: str) -> tuple[list[str], list[Outbound]]:
         desk, words = self.desk, self.desk.config.team
@@ -198,22 +198,22 @@ class TeamDesk:
             return [words.text("withdrawn" if desk.forget(gone) else "not_in_force", number=gone)], []
         if command == "say" and first and more:
             contact = self._person(first)
-            return [], [desk.say(contact.address, more, contact.channel)]
+            return [], [desk.say(contact, more)]
         if command == "back" and first:
             contact = self._person(first)
-            given = desk.release(contact.address, contact.channel)
+            given = desk.release(contact)
             return [words.text("given_back" if given else "not_taken", person=who(contact, words))], []
         if command == "who" and rest:
             if rest.startswith("#"):
                 return ["\n".join(card(desk, self._person(rest)))], []
             try:  # a bare number is the desk's number for a person, or else a piece of a phone number
-                return ["\n".join(card(desk, desk.store.contact_by_id(int(rest))))], []
+                return ["\n".join(card(desk, desk.person(int(rest))))], []
             except (ValueError, LookupError):
                 found = desk.store.find_contacts(rest)
             return ["\n".join(who(c, words) for c in found) if found else words.text("nobody", text=rest)], []
         if command == "clear":
             chosen = self._person(first) if first else None
-            cleared = desk.clear(chosen.address, chosen.channel) if chosen else desk.clear()
+            cleared = desk.clear(chosen)
             return [words.text("cleared", count=cleared)], []
         return [words.text("help")], []
 

@@ -144,9 +144,9 @@ def test_given_back_the_agent_is_told_what_was_said_meanwhile(desk_of):
     desk = desk_of([call("route", subject="prices")], lookup(), [say(ANSWER)])
     desk.receive(Inbound("+1", "How much is an implant?"))
     desk.receive(Inbound("+1", "hello?"))
-    assert desk.say("+1", "Hi, Nell here: an implant starts with an evaluation.").kind == "team"
-    assert desk.release("+1") is True
-    assert desk.release("+1") is False
+    assert desk.say(1, "Hi, Nell here: an implant starts with an evaluation.").kind == "team"
+    assert desk.release(1) is True
+    assert desk.release(1) is False
     out = desk.receive(Inbound("+1", "ok! and what time do you open?"))
     assert texts(out) == [ANSWER]
     *_, asked, told = desk.model.requests[1]["messages"]
@@ -334,7 +334,7 @@ def test_an_empty_text_is_never_sent(desk_of, drafting):
     with pytest.raises(ValueError, match="nothing to send"):
         desk.approve(1, "   ")
     with pytest.raises(ValueError, match="nothing to send"):
-        desk.say("+1", "\n ")
+        desk.say(1, "\n ")
     assert desk.store.draft(1).status == "pending"
     assert desk.approve(1, "  We open at 8:00.  ").text == "We open at 8:00."
 
@@ -471,7 +471,7 @@ def test_every_request_repeats_the_one_before_and_adds_to_its_end(desk_of):
     )
     desk.receive(Inbound("+1", "hours?"))
     desk.receive(Inbound("+1", "and how much is an implant?"))
-    desk.release("+1")
+    desk.release(1)
     desk.receive(Inbound("+1", "thanks"))
     requests = desk.model.requests
     assert len(requests) == 6
@@ -623,8 +623,8 @@ def test_nothing_a_person_wrote_reaches_a_system_message(desk_of, clock):
     desk.receive(Inbound("+1", "Register me: Eve. " + PLANTED, name="Eve " + PLANTED))
     desk.receive(Inbound("+1", "and the price?"))
     desk.receive(Inbound("+1", PLANTED))  # while a person has it
-    desk.say("+1", "Hi, the team here.")
-    desk.release("+1")
+    desk.say(1, "Hi, the team here.")
+    desk.release(1)
     desk.receive(Inbound("+1", "ok, hours?"))
     clock.advance(hours=13)
     desk.receive(Inbound("+1", "hours again?"))

@@ -38,6 +38,10 @@ class Console:
         self.name = name
         self.out = out
 
+    def me(self):
+        """The person typing, as the desk knows them."""
+        return self.desk.store.contact("console", self.address, self.name)
+
     def run(self, read: Callable[[str], str] | None = None) -> None:
         read = read or input
         self.out('Type as the person. "/team" shows the team\'s side, "/quit" leaves.')
@@ -90,14 +94,14 @@ class Console:
             elif command == "forget":
                 self.out(f"team: guidance {rest} withdrawn" if self.desk.forget(int(rest)) else f"team: no guidance {rest} in force")
             elif command == "clear":
-                self.out(f"team: {self.desk.clear(self.address)} cleared")
+                self.out(f"team: {self.desk.clear(self.me())} cleared")
             elif command == "who":
                 from .team import card
 
-                for line in card(self.desk, self.desk.store.contact("console", self.address)):
+                for line in card(self.desk, self.me()):
                     self.out(f"team: {line}")
             elif command == "say" and rest:
-                self.show([self.desk.say(self.address, rest)])
+                self.show([self.desk.say(self.me(), rest)])
             elif command == "file" and rest:
                 path, _, text = rest.partition(" ")
                 kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -107,7 +111,7 @@ class Console:
                 if not self.show(self.desk.tick()):
                     self.out("team: nothing to send now")
             elif command == "back":
-                self.out("team: the agent has the conversation again" if self.desk.release(self.address) else "team: no one had taken it")
+                self.out("team: the agent has the conversation again" if self.desk.release(self.me()) else "team: no one had taken it")
             else:
                 self.out(HELP)
         except (ValueError, LookupError, OSError) as e:
@@ -128,7 +132,7 @@ class Console:
 
     def team(self) -> None:
         store = self.desk.store
-        contact = store.contact("console", self.address)
+        contact = self.me()
         handoff = store.handoff(contact.id)
         drafts = store.pending_drafts(contact.id)
         if handoff:

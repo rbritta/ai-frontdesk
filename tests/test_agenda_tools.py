@@ -390,7 +390,7 @@ def test_someone_who_missed_too_many_is_booked_by_the_team(ada, agenda, clock, m
     assert notice.kind == "handoff" and notice.about[-1] == "the last 180 days: 0 attended, 2 missed"
     assert [a.status for a in agenda.record(ADA)] == ["missed", "missed"], "nothing was booked"
 
-    desk.release("+1")
+    desk.release(1)
     real = agenda.appointments
     monkeypatch.setattr(
         agenda, "appointments", lambda person, since=None: real(person) if since is None else (_ for _ in ()).throw(AgendaError("closed"))

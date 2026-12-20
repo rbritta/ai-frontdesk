@@ -180,7 +180,7 @@ def test_the_team_writes_to_a_person_and_gives_the_conversation_back(desk_of):
     )
     assert team.handle("back 1") == (["The agent has #1 Ada Byron's conversation again."], [])
     assert team.handle("back #1") == (["No one had taken #1 Ada Byron's conversation."], [])
-    assert team.handle("say #9 hello") == (["Not done: no contact 9"], [])
+    assert team.handle("say #9 hello") == (["Not done: the desk has no #9"], [])
     assert team.handle("say Ada hello") == (["Not done: a person goes by its number, and 'Ada' is not one"], [])
     assert team.handle("say #1") == ([HELP], []), "nothing to say is not a message"
 
@@ -277,7 +277,7 @@ def test_finding_a_person_by_what_is_on_record(desk_of):
     assert team.handle("who 5550101") == (["#2 Bo Li"], []), "by a piece of the number"
     assert team.handle("who Lovelace") == (["Nobody on record matches 'Lovelace'."], [])
     assert team.handle("who %") == (["#3 100% Ada_"], []) and team.handle("who a_") == (["#3 100% Ada_"], []), "a % or a _ is itself"
-    assert team.handle("who #9") == (["Not done: no contact 9"], [])
+    assert team.handle("who #9") == (["Not done: the desk has no #9"], [])
     assert team.handle("who 2")[0][0].startswith("#2 Bo Li (whatsapp 12075550101)"), "a bare number that is someone's is theirs"
 
 
