@@ -116,6 +116,14 @@ reply_waiting = "Harbor Dental has answered your message. Reply here to read the
 
 When WhatsApp reports later that a plain notice or answer failed because the day had passed, it goes again this way. Without these templates, a notice to a quiet team number goes as plain text and may not arrive (`check` warns), and a late answer is tried as plain text, its failure told to the team.
 
+### Consent and template categories
+
+The desk writes first to anyone the agenda holds who has not asked it to stop. It keeps no record of an opt-in: a person is reminded because the agenda has their appointment, not because they agreed to messages on WhatsApp. Meta's policy asks a business to have that agreement before it starts a conversation, and a number that writes to people who did not expect it loses quality rating and can be blocked: whole, not one message at a time.
+
+Meta also sorts templates into categories, with their own rules and prices. A reminder, a notice that an appointment moved or was cancelled, and a word after a visit are *utility* messages. A template that offers to book again (the example's `missed` and `cancelled` end with "Would you like to book another time?") may be read as *marketing*. Submit each for the category it is, and keep an offer out of a utility template.
+
+Both are the business's: collect the agreement where people book, and leave out of `[outreach]` the occasions it has none for.
+
 ## The team
 
 The numbers in `team` are not people being served. Each notice goes to them as a message that names the person by the desk's own number for them, and says what can be written back:

@@ -63,14 +63,14 @@ Everything is under the deployment's folder:
 | The files people send | `[documents] folder` | One folder per person, as they arrived |
 | The search index | ai-recall's `index` | Rebuilt from the documents: no backup needed |
 
-The store and the files are health data for a clinic. The folder should be readable by the service's user only:
+The store and the files are health data for a clinic, and so is what the team's notices carry: on WhatsApp a notice brings what the person wrote, and their next and last appointment, to the team's own phones, where `forget` does not reach. The folder should be readable by the service's user only:
 
 ```sh
 chown -R frontdesk: /srv/frontdesk/clinic/.frontdesk
 chmod -R go-rwx /srv/frontdesk/clinic/.frontdesk
 ```
 
-Nothing deletes them on a schedule: how long a message or a file stays is the deployment's decision. `ai-frontdesk forget #5 --yes` deletes everything about one person (their messages, record, drafts, turns, the files they sent) and says what it deleted; without `--yes` it only says what would go. `ai-frontdesk export #5` prints it all as JSON first. Their number is never given to anyone else, so a notice the team still has that says #5 reaches nobody. The appointments the desk had seen stay, without who they were for, so the next pass does not take them for new ones and announce them; a change that waited for the quiet hours to end is dropped. The agenda keeps its own record of them, which is the agenda's to delete: while it still holds their appointments, the desk reads them again at the next pass, with their address, and its reminders go.
+Nothing deletes them on a schedule: how long a message or a file stays is the deployment's decision. `ai-frontdesk forget 5 --yes` deletes everything about person #5 (their messages, record, drafts, turns, the files they sent) and says what it deleted; without `--yes` it only says what would go. `ai-frontdesk export 5` prints it all as JSON first (a shell reads `#5` as a comment: write the number alone). Their number is never given to anyone else, so a notice the team still has that says #5 reaches nobody. The appointments the desk had seen stay, without who they were for, so the next pass does not take them for new ones and announce them; a change that waited for the quiet hours to end is dropped. The agenda keeps its own record of them, which is the agenda's to delete: while it still holds their appointments, the desk reads them again at the next pass, with their address, and its reminders go.
 
 ## Backups
 
@@ -100,3 +100,17 @@ An upgrade is a new version of the package and a restart. The store adds the col
 - Every subject starts in `draft`, and moves to `autonomous` when `ai-frontdesk report` shows the team sending its drafts as written.
 - The team's numbers are in `[whatsapp] team`, and someone has answered a notice on their phone.
 - The model's account allows serving the business's clients ([MODELS.md](MODELS.md#whose-account)), and its data retention is what the business can accept for health data.
+
+## Numbers and traces
+
+Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in, and so is what the team did with every draft. `ai-frontdesk report` counts them; it calls nothing.
+
+```sh
+ai-frontdesk report --config examples/clinic --since 2026-03-01     # or --json
+```
+
+It says how many conversations ended without a person, what a conversation costs (the mean and the 95th percentile), how long a turn takes when the model is asked, how much of the prompt was read from cache, and, by subject, the turns that were answered, drafted, handed to a person or held. For a subject in `draft` it says how many drafts the team sent exactly as written, which is the number to look at before moving the subject to `autonomous`. For the messages the desk starts, it says how many reminders were followed by a confirmation.
+
+It also says how long the team took, in minutes of its own hours, to answer a call and to read a draft, and how often that was inside the limit; what the agent booked, moved, cancelled and confirmed, and how many of the appointments the desk saw end were missed; and how far the people who first wrote in the period got: registered, booked by the agent or by the team after it, attended. Someone the desk only wrote to, or only saw in the agenda, did not write.
+
+Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk.turn`), with a child per tool call (`execute_tool <name>`) and, from the Anthropic SDK itself, one per model request; a pass over the agenda is `frontdesk.tick`. They go to the tracer provider the application registers, or to the one given to `Frontdesk(tracer_provider=...)`, and nowhere when there is none. A turn's span carries how it went (outcome, subject, mode, model calls, cost, replies held): not who wrote, and nothing of what was said.

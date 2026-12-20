@@ -102,6 +102,17 @@ def test_forget_says_what_would_go_and_deletes_only_with_yes(deployment, capsys,
     assert main(["forget", "#1", "--yes", "--config", str(folder)]) == 1
 
 
+def test_a_person_is_named_on_the_command_line_as_a_shell_lets_them_be(deployment, capsys):
+    """`forget #5` is `forget` to a shell: the # starts a comment. The help and the error say to write 5."""
+    folder, _ = deployment
+    with pytest.raises(SystemExit):
+        main(["forget", "--help"])
+    assert "5 for #5 (a shell reads #5 as a comment)" in " ".join(capsys.readouterr().out.split())
+    assert main(["export", "Ada", "--config", str(folder)]) == 2
+    assert "a person is named by their number at the desk, 5 for #5, not 'Ada'" in capsys.readouterr().err
+    assert main(["export", "1", "--config", str(folder)]) == 0
+
+
 def test_forget_is_all_or_nothing(deployment, clock, monkeypatch):
     _, config = deployment
     with Store(config.store, clock) as store:

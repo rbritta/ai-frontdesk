@@ -1,0 +1,23 @@
+# Messages the desk starts
+
+A reminder before a visit, a notice that the team moved or cancelled an appointment, a word after a procedure or after a missed visit. None is written by the model: each is an approved text with fields, filled in from the agenda.
+
+```toml
+[outreach]
+quiet = ["20:00", "08:00"]        # nothing is sent between these; it waits
+stop = ["stop", "unsubscribe", "stop sending"]    # one word alone, or a longer phrase anywhere, ends them without asking the model
+
+[[outreach.messages]]
+when = "reminder"                 # booked | moved | cancelled | reminder | after | missed
+hours = 24
+unanswered_hours = 3              # still not confirmed this close to it: the team is told
+message = "reminder"
+mode = "autonomous"               # draft (the default): it waits for the team. person: the team is only told
+
+[messages]
+reminder = "Hi {first_name}! You have a {service} with {professional} on {weekday}, {date}, at {time}. Can you confirm you're coming?"
+```
+
+`desk.tick()` is one pass over the agenda, and whoever runs the desk calls it every few minutes (`/tick` in the console). The first pass only looks. After that, what differs from the last pass and was not the desk's own doing is the team's: the person is told. Each occasion is handled once, and what was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to be a yes to.
+
+Every key of `[outreach]` is in [CONFIG.md](CONFIG.md#outreach), and how each message goes on WhatsApp (as text or as a template) in [WHATSAPP.md](WHATSAPP.md#templates).

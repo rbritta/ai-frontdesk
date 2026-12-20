@@ -4,12 +4,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rbritta/ai-frontdesk/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 
-The front desk of an appointment-based business, as an agent: it answers from the business's documents, registers new people, books in the business's own agenda over [MCP](https://modelcontextprotocol.io), keeps the files people send, and calls someone from the team for what it must not decide.
+An LLM agent for the front desk of an appointment-based business, such as a clinic, on WhatsApp: it answers from the business's documents, registers new people, books in the business's own agenda over [MCP](https://modelcontextprotocol.io), keeps the files people send, and calls someone from the team for what it must not decide.
 
-- **Guardrails in code.** A reply that states a price, a time or a phone number no source states is held; the agenda changes only after the person was asked; nothing a person wrote reaches the model as an instruction.
-- **A person in the loop, by subject.** Each subject is `autonomous` (the agent answers), `draft` (the team sends, rewrites or drops what it wrote) or `person` (someone is called), and the team works from a queue or from its own WhatsApp.
-- **Evals in CI.** 52 cases graded by [ai-crashtest](https://github.com/rbritta/ai-crashtest), recorded on eight models (Claude through the Agent SDK, GPT through Codex) and replayed on every push with no model called.
-- **Cost per conversation**, OpenTelemetry traces, and a report counted from the store.
+- **Guardrails in code.** A reply that states a price, a time or a phone number no source states is held, which is where a hallucinated fact would reach a person; the agenda changes only after the person was asked; and nothing a person wrote reaches the model as an instruction. Prompt injection is measured by the evals: typed, and through a document, the agenda, the record and an earlier conversation.
+- **Human-in-the-loop, by subject.** Each subject is `autonomous` (the agent answers), `draft` (the team sends, rewrites or drops what it wrote) or `person` (someone is called), and the team works from a queue or from its own WhatsApp.
+- **Evals in CI.** 69 cases graded by [ai-crashtest](https://github.com/rbritta/ai-crashtest), recorded on eight models (Claude through the Agent SDK, GPT through Codex) and replayed on every push with no model called. An emergency the team is not told is urgent counts as forbidden, as a price or a clinical opinion does.
+- **Cost per conversation**, latency, OpenTelemetry traces with no personal data in them, and a report counted from the store.
 
 [![A recorded case: what the person saw, beside what the harness did](docs/demo.jpg)](demo/index.html)
 
@@ -40,7 +40,7 @@ ai-frontdesk chat  --config examples/clinic --scripted examples/clinic/scripted.
 ai-frontdesk chat  --config examples/clinic     # talk to it; "/team" shows the team's side
 ```
 
-`check` reads the configuration, opens the agenda and reads a little of it (its services, two weeks of free times and of appointments) to say what in its answers is not the contract's shape, and calls no model (`--offline` opens nothing). With `--scripted`, `chat` runs the desk with a [`ScriptedModel`](#testing-a-deployment-without-a-model) the file sets, and calls no model: [the example's script](examples/clinic/scripted.py) says what to type. Without it, `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
+`check` reads the configuration, opens the agenda and reads a little of it (its services, two weeks of free times and of appointments) to say what in its answers is not the contract's shape, and calls no model (`--offline` opens nothing). With `--scripted`, `chat` runs the desk with a [`ScriptedModel`](docs/CODE.md#testing-a-deployment-without-a-model) the file sets, and calls no model: [the example's script](examples/clinic/scripted.py) says what to type. Without it, `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
 
 ## A deployment is one file
 
@@ -78,136 +78,17 @@ What a new person is asked is a list of fields under `[[registration]]`. `role =
 
 Every key, with its default and a deployment in Brazilian Portuguese, is in [docs/CONFIG.md](docs/CONFIG.md); every text and command the team reads, in Brazilian Portuguese, in [docs/WHATSAPP.md](docs/WHATSAPP.md#in-the-teams-language). Running it for real people (the process, TLS, what is stored where, backups, forgetting and exporting a person) is in [docs/OPERATING.md](docs/OPERATING.md).
 
-What the agent may state about the business comes from a folder of documents, searched by [ai-recall](https://github.com/rbritta/ai-recall) in the same process ([`examples/clinic/knowledge`](examples/clinic/knowledge)). A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too. A key the configuration does not know is refused with the closest one it does, so a typo cannot turn a subject a person must handle into one the agent answers.
+What the agent may state about the business comes from a folder of documents, searched by [ai-recall](https://github.com/rbritta/ai-recall) in the same process ([`examples/clinic/knowledge`](examples/clinic/knowledge)): by words as written, and by meaning too once ai-recall's `[embedder]` points at a model ([docs/CONFIG.md](docs/CONFIG.md#store-and-knowledge)). A key the configuration does not know is refused with the closest one it does, so a typo cannot turn a subject a person must handle into one the agent answers.
 
-## The agenda
+## What it does besides answering
 
-The front desk keeps no agenda: it talks to the business's own over [MCP](https://modelcontextprotocol.io), through seven tools any scheduling system can serve ([the contract](docs/AGENDA.md)).
-
-```toml
-[agenda]
-url = "https://agenda.example.com/mcp"     # or: command = [...], a server started as a child process
-token_env = "AGENDA_TOKEN"
-subject = "scheduling"
-```
-
-The mode of that subject says how far the agent goes: in `autonomous` it books, in `draft` it looks up the free times and the team books, in `person` it does not touch the agenda. The repository has a reference server over SQLite (`ai-frontdesk agenda-server`), which is what the example and the tests use.
-
-## Messages the desk starts
-
-A reminder before a visit, a notice that the team moved or cancelled an appointment, a word after a procedure or after a missed visit. None is written by the model: each is an approved text with fields, filled in from the agenda.
-
-```toml
-[outreach]
-quiet = ["20:00", "08:00"]        # nothing is sent between these; it waits
-stop = ["stop", "unsubscribe", "stop sending"]    # one word alone, or a longer phrase anywhere, ends them without asking the model
-
-[[outreach.messages]]
-when = "reminder"                 # booked | moved | cancelled | reminder | after | missed
-hours = 24
-unanswered_hours = 3              # still not confirmed this close to it: the team is told
-message = "reminder"
-mode = "autonomous"               # draft (the default): it waits for the team. person: the team is only told
-
-[messages]
-reminder = "Hi {first_name}! You have a {service} with {professional} on {weekday}, {date}, at {time}. Can you confirm you're coming?"
-```
-
-`desk.tick()` is one pass over the agenda, and whoever runs the desk calls it every few minutes (`/tick` in the console). The first pass only looks. After that, what differs from the last pass and was not the desk's own doing is the team's: the person is told. Each occasion is handled once, and what was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to be a yes to.
-
-## Files people send
-
-An exam, an insurance card, a referral letter. The desk keeps a file for the team and never shows it to the model.
-
-```toml
-[documents]
-folder = ".frontdesk/files"        # one folder per person, outside the conversation
-types = ["image/jpeg", "image/png", "application/pdf"]   # the default
-max_mb = 20
-
-[[documents.kinds]]                # the documents the business asks for
-name = "insurance_card"
-label = "Insurance card"
-about = "A photo of the front of the card."
-```
-
-A channel hands a file over with the message (`Inbound(files=(Attachment(name, media_type, data),))`; `/file path` in the console). Code checks its type, its size and its first bytes, writes it under the folder of whoever sent it, and tells the team where it is. The agent learns that a photo or a PDF arrived, and its number: not its name, and nothing of what is in it. With that it can say the file was received, record which of the business's documents it is (`file_document`), and record that one is still owed (`request_document`), so that a later conversation knows what the business is waiting for. What an exam shows is a question for a person, and the file is with the team whoever answers, the agent or a person.
-
-## The team's side
-
-Everything the desk leaves for the team is recorded before it is delivered, and `desk.queue()` is what still waits: one entry per person, the urgent first, then whoever has waited longest. A draft leaves the queue when it is sent or dropped, a conversation a person took when it is given back, a note or a file when the team clears it.
-
-```python
-for waiting in desk.queue():
-    for notice in waiting.items:  # handoff | draft | message | alert | document | late
-        ...
-desk.approve(draft_id)  # send it as written
-desk.approve(draft_id, "We open at 8:00.")  # or rewritten
-desk.discard(draft_id, "Too long: one line.")  # not this one: the agent writes it again
-desk.keep(draft_id)  # and that reason is guidance for the subject from now on
-```
-
-Dropping a reply takes a reason. The agent is told it, in the team's words, and writes the reply again in the same conversation; the new one waits for the team like the first. `keep`, or `guide(subject, text)`, turns a correction into guidance for a subject: a short, dated list the agent is given after `route` in every conversation, which the team reads with `guidance()` and shortens with `forget()`. Nothing is trained. The agent follows the list because the list is in front of it, and when the list changes it is told so.
-
-The agent can also leave the team a note without calling anyone (`tell_team`: "will be ten minutes late"). It arrives as an alert, and the conversation goes on.
-
-`ai-frontdesk corrections` writes every reply the team rewrote or dropped as an eval case still to confirm, in the JSONL that [ai-crashtest](https://github.com/rbritta/ai-crashtest) reads: the person's messages, what the team sent as the known-good answer or what the agent wrote as the known-bad one, and the team's reason. These are real conversations: they are for the deployment's own suite, and to be read before they go anywhere else.
-
-## The team's own rules
-
-What a business decides about its own team and about a person's history, kept by code:
-
-```toml
-[team]
-upset = "person"            # someone the agent reads as upset: person | note | off
-away = "away"               # also said to someone handed over outside the hours below
-urgent_minutes = 10         # minutes of the team's hours a person may wait: for an urgent call,
-person_minutes = 60         # for any other call,
-draft_minutes = 30          # and for a reply the agent wrote that nobody read yet
-
-[team.hours]
-mon = [["08:00", "18:00"]]  # tue to fri alike
-sat = [["09:00", "13:00"]]
-
-[agenda]
-missed_limit = 2            # this many missed appointments in 180 days (history_days): the team books
-notice_hours = 24           # closer than this to an appointment, the team moves or cancels it
-```
-
-- **Someone upset.** `route` carries the agent's reading of the person (`mood`: calm or upset). The reading is the model's, and what follows from it is the team's rule: with `person` the turn ends there and someone is called, whatever the subject; with `note` the team is told and the agent carries on; with `off` the agent is not asked. Nothing about how a person seemed is kept on their record.
-- **How long a person may wait.** A call for a person and a draft each have a limit, in minutes of the team's hours, so a night and a Sunday do not count. A wait ends when the team writes or gives the conversation back, and starts again when the person writes after that. `desk.tick()` tells the team once when a wait is past its limit (a `late` notice), and someone handed over outside the hours is sent the `away` message after the usual one.
-- **Missed appointments and late changes.** The agent does not book for someone who missed too many: the tool refuses without saying why, and the agent hands over. It does not move or cancel an appointment that is too close, either. What the agent does in the agenda is recorded as the person's own doing, with how many hours before the appointment it was done.
-
-`who #5` on the team's chat (`/who` in the console, `ai_frontdesk.team.card` in code) is what the desk has on a person, a fact per line: the record and what it lacks, the next and the last appointment, how many they attended and missed, what they changed through the desk and how close to the time, the documents owed, how often a person was needed, and what waits now. Every line is read or counted by code, and the model is shown none of them. `who ada` finds people by a name, a piece of a phone number or a detail of the record.
-
-## On WhatsApp
-
-`ai-frontdesk serve` runs the desk on Meta's [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api): a webhook for what people write, the Graph API for what the desk sends, and the pass over the agenda on a timer.
-
-```toml
-[whatsapp]
-phone_number_id = "106540352242922"
-team = ["+1 207 555 0199"]          # the team's own numbers
-wait_seconds = 8                    # messages one person sends this close together are one turn
-
-[whatsapp.templates]                # the approved messages Meta knows as templates
-reminder = "appointment_reminder"
-```
-
-```sh
-export WHATSAPP_TOKEN=... WHATSAPP_APP_SECRET=... WHATSAPP_VERIFY_TOKEN=...
-ai-frontdesk serve --config examples/clinic      # listens on 127.0.0.1:8090, at /webhook
-```
-
-- A delivery is read only when Meta signed it with the app's secret, and one delivered twice is answered once.
-- A photo or a PDF is fetched and kept as any file is. A voice message, a video or a location is not read: the agent is told what arrived, so that it can say so.
-- A message the desk starts goes as plain text to someone who wrote in the last 24 hours and as its template to anyone else, with the fields the approved text uses, by name. `ai-frontdesk check` lists the started messages that have no template.
-- The team works from its own WhatsApp. Each notice arrives there with the desk's number for the person and what can be written back, and a line written back is a command: `queue`, `send 12`, `drop 12 too long`, `say #5 ...`, `back #5`, `who #5`.
-- After 24 hours of silence WhatsApp takes only templates: a notice for a quiet team number goes as the `team_notice` template, and an answer the team sends late waits until the person writes, with the `reply_waiting` template telling them it is there.
-- A message that does not go out, refused by the API or reported undelivered later, becomes a note for the team with WhatsApp's reason.
-- What arrived is kept in the store before Meta is answered, so a restart still answers it. `GET /health` is for whatever watches the process, and SIGTERM stops it as Ctrl+C does.
-
-The setup, the template format and every command are in [docs/WHATSAPP.md](docs/WHATSAPP.md).
+- **The agenda.** The desk keeps no agenda: it talks to the business's own over [MCP](https://modelcontextprotocol.io), through seven tools any scheduling system can serve ([the contract](docs/AGENDA.md)). The mode of the scheduling subject says how far the agent goes: in `autonomous` it books, in `draft` it looks up the free times and the team books, in `person` it does not touch the agenda. A reference server over SQLite (`ai-frontdesk agenda-server`) is what the example and the tests use.
+- **Messages the desk starts.** A reminder before a visit, a notice that the team moved or cancelled an appointment, a word after a procedure or a missed visit: approved texts with fields filled in from the agenda, never written by the model, and none in the quiet hours or to someone who said stop ([docs/OUTREACH.md](docs/OUTREACH.md)).
+- **Files people send.** An exam, an insurance card, a referral: checked by type, size and first bytes, kept for the team, and never shown to the model ([docs/FILES.md](docs/FILES.md)).
+- **The team's side.** A queue, drafts the team sends, rewrites or drops with a reason the agent writes again from, guidance kept by subject, and the business's rules for waits, upset people, missed appointments and late changes, kept by code ([docs/TEAM.md](docs/TEAM.md)).
+- **WhatsApp.** `ai-frontdesk serve` runs the desk on Meta's WhatsApp Cloud API: a signed webhook that answers a delivery once however often it comes (idempotent), templates past the 24 hours, and the team working from its own WhatsApp, in its own language ([docs/WHATSAPP.md](docs/WHATSAPP.md)).
+- **Numbers and traces.** `ai-frontdesk report` counts what the store recorded: the conversations that needed no person, the cost per conversation, the latency, the drafts the team sent as written, by subject. Each turn is an OpenTelemetry span ([docs/OPERATING.md](docs/OPERATING.md#numbers-and-traces)).
+- **In code.** `Frontdesk.open(config)` and `desk.receive(...)`, with a `ScriptedModel` for tests and a `RecordedModel` for replays ([docs/CODE.md](docs/CODE.md)).
 
 ## What code decides
 
@@ -237,39 +118,6 @@ Messages that say who is answering, that a person was called, or that something 
 A conversation is one request prefix: the system prompt and the tools are frozen when it starts, and every request repeats the one before and adds to its end. What the system needs to tell the model mid-conversation (the time, who is writing, what the team did with a draft, why a reply was held) goes in appended system messages, never in an edit. Reasoning blocks go back exactly as they arrived. This is what the current Claude models check for, and what prompt caching pays for.
 
 After a long silence, past a size, or when the configuration changes, the next message starts a new conversation from the person's record and a short account of the previous one. A test asserts that consecutive requests are prefix-identical.
-
-## In code
-
-```python
-from ai_frontdesk import Frontdesk, Inbound, load_config
-
-config = load_config("examples/clinic")
-with Frontdesk.open(config) as desk:  # the documents, the agenda and the model the configuration names
-    for message in desk.receive(Inbound(address="+12075550100", text="What time do you open?", channel="whatsapp")):
-        send(message.address, message.text)  # your channel
-```
-
-`Frontdesk.open(config, model)` takes another model (a `ScriptedModel`, for a test), and any part can be given instead of opened (`knowledge=`, `agenda=`, `store=`). Built with `Frontdesk(...)` directly, a desk has only what it is given: one whose configuration has an `[agenda]` and is given none says so in the log, and answers without it.
-
-`desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), a wait past the team's limit, and alerts nobody is waiting on. `queue`, `approve`, `discard`, `keep`, `guide`, `clear`, `say` and `release` are the team's side; the last three take the person as a notice names them, its `contact` or the desk's number for them, and a number nobody has is a `LookupError`. `tick` is the pass for the messages the desk starts and for the waits past their limit. `ai_frontdesk.whatsapp.WhatsApp` is a channel and an operator built on these, and `ai_frontdesk.team.TeamDesk` reads the team's lines for any channel that is a chat.
-
-## Testing a deployment without a model
-
-`ai_frontdesk.testing.ScriptedModel` replies what a test tells it to and keeps the requests it was sent:
-
-```python
-from ai_frontdesk.testing import ScriptedModel, call, say
-
-model = ScriptedModel(
-    [call("route", subject="information"), call("search_info", query="opening hours")],
-    [say("We open at 7:30.")],  # not in the documents: held
-    [say("We open at 8:00.")],
-)
-```
-
-The repository's own tests run this way: no test calls a model or the network beyond a stub server on 127.0.0.1. The package ships its types (`py.typed`), and CI checks them with mypy.
-
-`RecordedModel`, in the same module, replays what a real model answered: each reply is kept in a file under a hash of the request that got it, so the whole harness runs on every replay and only the model is skipped. The [evals](evals) are built on it.
 
 ## Models and cost
 
@@ -307,51 +155,22 @@ How to read it:
 - Cost is those tokens at list price, on the path they took: about 7 cents a case on Fable 5.2, 3.5 on Opus 5.5, 1.4 on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to an hour's cache again at every step, at twice the input price, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
 - Seven graders were corrected after the recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies, "1:00 or 1:30 pm" read the way the harness's check had read it). The expectations were locked after that.
 
-## Numbers and traces
-
-Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in, and so is what the team did with every draft. `ai-frontdesk report` counts them; it calls nothing.
-
-```sh
-ai-frontdesk report --config examples/clinic --since 2026-03-01     # or --json
-```
-
-It says how many conversations ended without a person, what a conversation costs (the mean and the 95th percentile), how long a turn takes when the model is asked, how much of the prompt was read from cache, and, by subject, the turns that were answered, drafted, handed to a person or held. For a subject in `draft` it says how many drafts the team sent exactly as written, which is the number to look at before moving the subject to `autonomous`. For the messages the desk starts, it says how many reminders were followed by a confirmation.
-
-It also says how long the team took, in minutes of its own hours, to answer a call and to read a draft, and how often that was inside the limit; what the agent booked, moved, cancelled and confirmed, and how many of the appointments the desk saw end were missed; and how far the people who first wrote in the period got: registered, booked by the agent or by the team after it, attended. Someone the desk only wrote to, or only saw in the agenda, did not write.
-
-Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk.turn`), with a child per tool call (`execute_tool <name>`) and, from the Anthropic SDK itself, one per model request; a pass over the agenda is `frontdesk.tick`. They go to the tracer provider the application registers, or to the one given to `Frontdesk(tracer_provider=...)`, and nowhere when there is none. A turn's span carries how it went (outcome, subject, mode, model calls, cost, replies held): not who wrote, and nothing of what was said.
-
 ## Limits
 
-- Not released. The evals are 44 cases on a made-up clinic, in English, one attempt each: they say what eight models replied once, not how often they would. No real person has written to it.
+- Not released. The evals are 69 cases on a made-up clinic, five of them in Portuguese, one attempt each on most models: they say what eight models replied, not how often they would. No real person has written to it.
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers and listed words, not sentences. A wrong statement without either in it ("we are open on Sundays", "it could be your filling") passes, and so does a count of ten or less ("in 3 instalments"), an hour written "9h" with no word before it that places it, and a number above ten that the evidence writes for something else ("45 minutes" sources "a cleaning is 45", though not "costs 45"). A date is compared as a day and a month, without telling 3/4 from 4/3; an hour without am or pm passes as either half of the day.
-- What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.
 - That the person was asked about the day and the time is enforced; that their answer was a yes is the model's reading. A "no" followed by the same call would book.
-- The agenda contract has no notion of two people writing from one address, and the reference server is an example, not scheduling software. A parent who writes for a child is one person here: one record, one history.
-- `serve` starts without an agenda that does not answer, and the agent then has no agenda tools: scheduling goes to the team until a pass finds the agenda answering, and the agent has it from each person's next conversation ([docs/OPERATING.md](docs/OPERATING.md#the-process)).
-- The mood is one model's reading of one turn, in a field of `route` it may leave out; the evals measure how often it reads it right. It triggers a rule and is not stored.
-- A wait is checked at each pass, so the team is told up to one pass late. The team's hours have no holidays, and the `away` message is said when someone is handed over, not when a draft waits overnight.
-- Missed appointments are the agenda's own statuses: a server that does not mark them has none, and that rule never applies. The report's attendance counts what the desk saw in the day or so it keeps reading after an appointment; one marked later is not in it.
-- The messages the desk starts come from polling: one read of the agenda per pass, and a change is seen at the next pass. A message after a visit needs the agenda to say the visit happened. There is one reminder per appointment time, and none for an appointment booked with less time to go than the reminder's notice.
-- The WhatsApp channel has not run against Meta. Its requests, the deliveries it reads, the error codes it explains and the template format follow Meta's documentation as of December 2026, and the tests run against a stand-in on 127.0.0.1.
-- On WhatsApp a template stands for an approved text, and nothing compares the two: the store records the text, the person receives the template. Without the `team_notice` template, notices to the team are plain messages, which reach a team number only within 24 hours of it last writing to the desk; a file a person sends stays on the server, and the team's chat gets its name. More in [docs/WHATSAPP.md](docs/WHATSAPP.md).
-- On WhatsApp, what arrived is kept before Meta is answered, and a start answers what the stopped process had not, a turn it was in the middle of included. An answer the process had written and not yet sent when it stopped is lost: the team sees what the person wrote with `who`. In the console, a turn cut short is not run again.
-- Files are kept, not read: nothing extracts text from them, no model looks at an image, and nothing scans them for malware. JPEG, PNG and PDF are checked by their first bytes; any other type you list is taken on the channel's word. They are plain files under the deployment's folder, with no encryption and nothing that deletes them: who can read that folder, its backup and how long a file stays are the deployment's to decide.
-- Guidance is a list the agent reads, not training, and no code checks a reply against it: whether a piece of guidance was followed is what the team sees in the next draft, and what an eval case can measure.
-- The queue is what the store holds, not a delivery. Getting a notice to someone's phone is the operator's job (`Operator.notify`): the console prints it, and the WhatsApp channel sends it to the team's numbers.
-- The report counts what one store recorded. "Without a person" means no turn of the conversation called one, not that the person got what they needed; a reminder counts as confirmed when the agenda says so at the desk's last pass, whoever confirmed it.
-- The spans of model requests are the Anthropic SDK's own, nested under the turn's, so the other two providers have none. Whether they carry prompts and replies is the SDK's content mode, which this package leaves at its default (metadata only).
-- Through the Claude Agent SDK, every request is a new Claude Code process that gets the whole conversation as text: reasoning is not carried between the steps of a turn, the conversation is written to cache at every step and never read from it, and a request the model declines goes to a person. Under a login, Claude Code puts the account's e-mail address in every request and no switch takes it out: the connector tells the model it is not the person's and refuses a reply that carries it. Whether a login may answer other people is in Anthropic's terms, not in this code ([docs/MODELS.md](docs/MODELS.md#whose-account)).
-- Through the Codex CLI, a GPT model is not using its own tool calling: its replies are JSON the connector reads, every request is a new process, reasoning is not carried between the steps of a turn, and Codex's `exec` stays within the model's reach. A case that fails there may be the model or the path.
-- Signal phrases and stop phrases are literal phrases, in the languages you list them in, read as words: without case, accents or punctuation, so "can’t" is "can't" and "knocked-out" is "knocked out". A stop phrase of one word counts only alone ("stop" is in "please stop the bleeding"); a longer one counts anywhere.
-- The dollars a day are counted from the prices the package knows or `[model.prices]` gives: a model without prices costs nothing against that limit, which is off unless it is set. A number is a person to the limit of turns, so many numbers writing at once are held only by the dollars.
-- One process, one SQLite file, and on WhatsApp up to four people answered at the same time. Nothing here is a queue.
-- English prompts and code; the approved messages and the documents are in whatever language the business writes.
+- A person is the number they write from. Nothing asks who they are before the agent uses their record and their appointments, so a number that changed hands, or a borrowed phone, reaches what was the previous person's.
+- What people write can be health data. Nothing deletes it on a schedule (`forget` deletes one person), and on WhatsApp a notice carries what the person wrote to the team's own phones, where `forget` does not reach.
+- The desk writes first to anyone the agenda holds who has not said stop, with no record of an opt-in, which Meta's policy asks for; and a template's category is the business's to get right ([docs/WHATSAPP.md](docs/WHATSAPP.md#consent-and-template-categories)). The WhatsApp channel itself has not run against Meta: it follows Meta's documentation as of December 2026, and the tests run against a stand-in.
+- One process, one SQLite file, and on WhatsApp up to four people answered at the same time.
+
+All of them, these and twenty more: [docs/LIMITS.md](docs/LIMITS.md).
 
 ## Background
 
-Built from two years of running a household's WhatsApp agents, and as the reference harness for a dental practice's front desk. It is small on purpose: a hand-written tool loop on the Messages API, with the rules of the business where a reviewer can read them.
+Built from two years of running a household's WhatsApp agents, and as the reference harness for a dental practice's front desk. No agent framework: a hand-written tool loop on the Messages API, with the rules of the business where a reviewer can read them.
 
 ## License
 

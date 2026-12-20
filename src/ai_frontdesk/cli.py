@@ -46,10 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     whatsapp.add_argument("--port", type=int, default=8090)
     exported = commands.add_parser("export", help="everything the store keeps about one person, as JSON")
-    exported.add_argument("person", help="their number at the desk: #5 or 5")
+    exported.add_argument("person", help="their number at the desk: 5 for #5 (a shell reads #5 as a comment)")
     exported.add_argument("--config")
     forgotten = commands.add_parser("forget", help="delete everything the store keeps about one person, and the files they sent")
-    forgotten.add_argument("person", help="their number at the desk: #5 or 5")
+    forgotten.add_argument("person", help="their number at the desk: 5 for #5 (a shell reads #5 as a comment)")
     forgotten.add_argument("--config")
     forgotten.add_argument("--yes", action="store_true", help="delete: without it, only say what would go")
     served = commands.add_parser("agenda-server", help="serve the reference agenda over MCP, on stdin and stdout")
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("export", "forget"):
         number = args.person.lstrip("#")
         if not number.isdigit():
-            print(f"ai-frontdesk: a person is named by their number at the desk, such as #5, not {args.person!r}", file=sys.stderr)
+            print(f"ai-frontdesk: a person is named by their number at the desk, 5 for #5, not {args.person!r}", file=sys.stderr)
             return 2
         return export(config, int(number)) if args.command == "export" else forget(config, int(number), args.yes)
     if args.scripted:

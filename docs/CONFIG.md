@@ -87,6 +87,8 @@ What a new person is asked, one table per field, in order. The agent collects it
 | `[knowledge] config` | none | The [ai-recall](https://github.com/rbritta/ai-recall) configuration of the business's documents. Without it the agent has only `[business] about`. |
 | `[knowledge] passages` | `4` | Passages a search returns. |
 
+A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too.
+
 ## [agenda]
 
 The business's agenda, over MCP: [AGENDA.md](AGENDA.md) is the contract.
