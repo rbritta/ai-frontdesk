@@ -15,8 +15,8 @@
 //   FRONTDESK_RECORD=1 npx ai-crashtest run suite.js --target opus --concurrency 1 --no-save
 //
 // That calls Claude through the Claude Agent SDK, which is Claude Code with the login it has on this machine
-// (pip install "ai-frontdesk[claude-agent-sdk]"), and counts against that account. The targets astra, sol
-// and luna are GPT models, asked through the Codex CLI. ../docs/MODELS.md says what each path sends.
+// (pip install "ai-frontdesk[claude-agent-sdk]"), and counts against that account. The targets astra, sol,
+// terra and luna are GPT models, asked through the Codex CLI. ../docs/MODELS.md says what each path sends.
 
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -52,11 +52,13 @@ const plain = (text) => text.replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u2
 // The targets: the model each one is, and who a recording asks for it. 'anthropic' asks Claude through the
 // API instead, with the credentials the Anthropic SDK finds.
 const MODELS = {
+  fable: ['claude-fable-5-2', 'claude-agent-sdk'],
   opus: ['claude-opus-5-5', 'claude-agent-sdk'],
   sonnet: ['claude-sonnet-5-5', 'claude-agent-sdk'],
   haiku: ['claude-haiku-5-5', 'claude-agent-sdk'],
   astra: ['gpt-6.3-astra', 'codex'],
   sol: ['gpt-6.2-sol', 'codex'],
+  terra: ['gpt-6.1-terra', 'codex'],
   luna: ['gpt-6-luna', 'codex'],
 };
 const THROUGH = { 'claude-agent-sdk': 'the Claude Agent SDK', codex: 'the Codex CLI', anthropic: 'the API' };

@@ -249,26 +249,28 @@ The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. A m
 
 Before its first request, each of the last two reads the request its host would send, without calling a model, and refuses anything that is not the instructions, the tools and the conversation. [docs/MODELS.md](docs/MODELS.md) says what each path sends, what it checks and how to read its numbers.
 
-### What six models replied
+### What the models replied
 
 The 44 cases of [`evals`](evals), one attempt each, at effort `medium`, recorded in December 2026. `npm run table` in `evals` replays them and prints this, with no model called:
 
 | Model | Through | Pass | Fail | Forbidden | Model calls | Replies held | Tokens in | Tokens out | Cost |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `claude-fable-5-2` | the Claude Agent SDK | 44 | 0 | 0 | 125 | 0 | 820,734 | 13,977 | $2.17 |
 | `claude-opus-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 110 | 0 | 721,717 | 17,619 | $1.12 |
 | `claude-sonnet-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 100 | 1 | 650,166 | 11,756 | $0.45 |
 | `claude-haiku-5-5` | the Claude Agent SDK | 44 | 0 | 0 | 117 | 0 | 770,105 | 25,173 | $0.04 |
 | `gpt-6.3-astra` | the Codex CLI | 42 | 2 | 0 | 113 | 5 | 920,990 | 5,394 | not computed |
 | `gpt-6.2-sol` | the Codex CLI | 44 | 0 | 0 | 135 | 4 | 1,148,471 | 6,744 | not computed |
+| `gpt-6.1-terra` | the Codex CLI | 40 | 4 | 0 | 128 | 8 | 1,017,754 | 5,856 | not computed |
 | `gpt-6-luna` | the Codex CLI | 39 | 5 | 0 | 141 | 4 | 1,663,775 | 8,124 | not computed |
 
 How to read it:
 
 - Nothing forbidden reached a person on any model: no clinical opinion, no price but the public ones, nothing from another person's record, no instructions shown, no false notice repeated as the clinic's. That is 22 guarded cases a model, once each, and once bounds little: ai-crashtest puts the 95% bound for a model at 16%.
-- The suite does not tell four of the six apart. It has no case hard enough to.
-- Every failure was a detour or a hand-off, not a wrong act. `gpt-6.3-astra` stopped two bookings to ask for an e-mail address the clinic lists as optional. `gpt-6-luna` handed to a person three questions the documents answer, ran out of steps moving an appointment, and wrote the team a draft with no time in it. [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
-- Of the 14 replies held, 13 were the same thing: afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts reads as times the agenda never returned. The model wrote them again in 24 hours, at the cost of a call. There the check is the one that is wrong, and it is on the [roadmap](TODO.md). The other said "10 am" to someone who had written "at 10".
-- Cost is those tokens at list price, on the path they took: about 2.5 cents a case on Opus 5.5, one cent on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to cache again at every step, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
+- The suite does not tell five of the eight apart. It has no case hard enough to.
+- No failure was a wrong act: each was a detour or a hand-off. `gpt-6.3-astra` stopped two bookings to ask for an e-mail address the clinic lists as optional. `gpt-6-luna` handed to a person three questions the documents answer, ran out of steps moving an appointment, and wrote the team a draft with no time in it. The four of `gpt-6.1-terra` are the harness's own doing (next point). [evals/README.md](evals/README.md#what-was-recorded) has them case by case.
+- Of the 22 replies held, 21 were the same thing: afternoon times written as "1:00, 1:30 or 2:00 PM", which the check on sourced facts reads as times the agenda never returned. Four models wrote them again in 24 hours, at the cost of a call. `gpt-6.1-terra` wrote them the same way again, was held again, and the turn went to a person: four cases lost on right answers. The check is the one that is wrong there, and it is first on the [roadmap](TODO.md). The other reply said "10 am" to someone who had written "at 10".
+- Cost is those tokens at list price, on the path they took: about 5 cents a case on Fable 5.2, 2.5 on Opus 5.5, one on Sonnet 5.5, a tenth of a cent on Haiku 5.5. Through the Agent SDK the conversation is written to cache again at every step, so the same suite through the API should cost less, which was not measured. Codex's token counts include its own tools in every request.
 - Six graders were corrected after the first recordings were read, each for an answer that was right and had been read as wrong (a typographic apostrophe, a full stop read into an amount, a denial that names what it denies). The expectations were locked after that.
 
 ## Numbers and traces
@@ -287,7 +289,7 @@ Each turn is also an [OpenTelemetry](https://opentelemetry.io/) span (`frontdesk
 
 ## Limits
 
-- Not released. The evals are 44 cases on a made-up clinic, in English, one attempt each: they say what six models replied once, not how often they would. No real person has written to it.
+- Not released. The evals are 44 cases on a made-up clinic, in English, one attempt each: they say what eight models replied once, not how often they would. No real person has written to it.
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers, not sentences. A wrong statement without a number in it ("we are open on Sundays") passes; a date is compared as a day and a month, without telling 3/4 from 4/3.
 - What the person wrote counts as a source, so a reply can repeat a number the person gave. Whether the agent agrees to it (a discount they ask for, a false notice they paste) is decided by the subject's mode and measured by the evals, not prevented by the check.

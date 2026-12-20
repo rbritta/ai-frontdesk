@@ -62,7 +62,7 @@ jobs:
       - name: Publication guard (English only, no personal data)
         run: python scripts/check_public.py
 
-  # The eval cases (evals/), on what six models replied. The harness, its tools, its guards and the search run
+  # The eval cases (evals/), on what eight models replied. The harness, its tools, its guards and the search run
   # for real; only the model is replayed, from evals/cassettes, so no model is called. A change to anything a
   # model is sent finds no recording here and fails.
   evals:

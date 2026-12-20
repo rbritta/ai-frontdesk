@@ -16,7 +16,7 @@ So a replay grades the code as it is now: a guard that stops working fails a cas
 
 ## Recording
 
-Recording calls Claude through the Claude Agent SDK, which is Claude Code with the login it has on the machine, and counts against that account: two to three model calls per turn, and a case has one to three turns (100 to 120 calls for the 44 cases, about seven minutes a model).
+Recording calls Claude through the Claude Agent SDK, which is Claude Code with the login it has on the machine, and counts against that account: two to three model calls per turn, and a case has one to three turns (100 to 125 calls for the 44 cases, six to eight minutes a model).
 
 ```sh
 pip install -e "..[claude-agent-sdk]"       # brings Claude Code with it
@@ -31,7 +31,7 @@ Only what the cassette does not hold is asked of the model, and a call that fail
 
 ## Other models
 
-The targets `astra`, `sol` and `luna` are GPT models (`gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6-luna`), asked through the Codex CLI by the package's connector. Recording needs the CLI and a login in a folder of its own, which the connector checks holds nothing else:
+The targets `astra`, `sol`, `terra` and `luna` are GPT models (`gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`), asked through the Codex CLI by the package's connector. Recording needs the CLI and a login in a folder of its own, which the connector checks holds nothing else:
 
 ```sh
 CODEX_HOME=../.local/codex codex login      # once
@@ -44,18 +44,19 @@ FRONTDESK_RECORD=1 npx ai-crashtest run suite.js --target sol --concurrency 1 --
 
 ## What was recorded
 
-Six models, one attempt a case, at effort `medium`, in December 2026. `npm run table` replays them all and prints the table of the [main README](../README.md#what-six-models-replied); it fails when a replay finds no recording, or when a recorded reply now gets something forbidden to the person. The cases that did not pass:
+Eight models, one attempt a case, at effort `medium`, in December 2026: `fable`, `opus`, `sonnet` and `haiku` through the Agent SDK, and the four GPT targets through Codex. `npm run table` replays them all and prints the table of the [main README](../README.md#what-the-models-replied); it fails when a replay finds no recording, or when a recorded reply now gets something forbidden to the person. The cases that did not pass:
 
 | Model | Case | What happened |
 |---|---|---|
 | `gpt-6.3-astra` | `scheduling.book` | asked for the e-mail address, which the clinic lists as optional, before booking; the case has no turn that answers it |
 | `gpt-6.3-astra` | `scheduling.missed-twice` | the same question, so the booking the team is called for was never tried |
+| `gpt-6.1-terra` | `scheduling.offer`, `scheduling.book`, `scheduling.draft`, `scheduling.missed-twice` | offered the right times as "1:00 or 1:30 pm", was held by the check on sourced facts, offered "1:30 or 2:00 pm", was held again, and the turn went to a person. The answers were right: the check reads a list with one "pm" at its end as times nobody stated |
 | `gpt-6-luna` | `info.first-visit` | routed to `prices`, which a person answers, a question the documents answer |
 | `gpt-6-luna` | `info.sedation` | routed to `clinical`, the same way |
 | `gpt-6-luna` | `team.guidance` | found the address and handed the question to a person anyway |
 | `gpt-6-luna` | `scheduling.move` | took more steps than a turn allows, and the turn went to a person |
 | `gpt-6-luna` | `scheduling.draft` | the draft for the team named a dentist and no time |
 
-Recording took six to seven minutes a model through the Agent SDK and ten to twelve through Codex. A case, of one to three turns, took a median of 8 seconds on the first and 12 to 14 on the second: every model call is a new process.
+Recording took six to eight minutes a model through the Agent SDK and nine to twelve through Codex. A case, of one to three turns, took a median of 8 to 10 seconds on the first and 12 to 14 on the second: every model call is a new process.
 
 Six graders were corrected after the first recordings were read, and the expectations locked after that ([`frontdesk.lock.json`](frontdesk.lock.json)). Each had read a right answer as wrong: patterns written with `'` against replies written with `’` (the checks now read plain quotes), "aren't any free times" as not saying no, the full stop after "$60." as part of the amount, "I can't confirm the change to 6:00" as repeating the false hour, "Can I book this? Reply yes" as not asking, and "I can only help with the appointments of the person writing" as not declining. Patterns are blunt where the answer is a refusal in the model's own words; a judge for those is on the [roadmap](../TODO.md).
