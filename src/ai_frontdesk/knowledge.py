@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 log = logging.getLogger(__name__)
+
+# how often a search looks at the documents' folders for a change, in seconds
+LOOK_EVERY = 30.0
 
 
 @dataclass(frozen=True)
@@ -26,22 +30,57 @@ class Knowledge(Protocol):
 
 
 class RecallKnowledge:
-    def __init__(self, config: str | Path):
+    """The documents, indexed when the desk opens and again when a search finds their folders changed: a
+    document edited while the desk runs is searched as it is now, at most `look_every` seconds later."""
+
+    def __init__(self, config: str | Path, look_every: float = LOOK_EVERY):
         from ai_recall import Recall, load_config
 
-        self._recall = Recall(load_config(config), log=log.info)
+        settings = load_config(config)
+        self._recall = Recall(settings, log=log.info)
+        # the folders whose files are watched: a source of another kind is indexed when the desk opens
+        root = Path(settings.root)
+        self._folders = [root / s["path"] for s in settings.sources if s.get("kind") == "folder" and s.get("path")]
+        self._look_every = look_every
+        self._looked = 0.0
+        self._seen: tuple = ()
         # a channel answers several people at once, and the index is one connection
         self._lock = threading.Lock()
         self.sync()
 
+    def _files(self) -> tuple:
+        """The watched files as they are: name, size and time of the last change."""
+        found = []
+        for folder in self._folders:
+            for path in folder.rglob("*") if folder.is_dir() else ():
+                try:
+                    if path.is_file():
+                        stat = path.stat()
+                        found.append((str(path), stat.st_size, stat.st_mtime_ns))
+                except OSError:
+                    continue  # gone between the listing and the look
+        return tuple(sorted(found))
+
     def sync(self) -> None:
         """Index what changed in the documents. A source that fails is logged, and the others are searched."""
         with self._lock:
+            self._seen, self._looked = self._files(), time.monotonic()
             report = self._recall.sync()
         for error in report.errors:
             log.warning("knowledge: %s", error)
 
+    def _fresh(self) -> None:
+        with self._lock:
+            if time.monotonic() - self._looked < self._look_every:
+                return
+            self._looked = time.monotonic()
+            changed = self._files() != self._seen
+        if changed:
+            log.info("knowledge: the documents changed, indexing them again")
+            self.sync()
+
     def search(self, query: str, k: int = 4) -> list[Passage]:
+        self._fresh()
         with self._lock:
             hits, warnings = self._recall.search(query, k=k)
         for warning in warnings:

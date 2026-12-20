@@ -47,6 +47,20 @@ def test_a_changed_document_is_found_after_sync(knowledge, clinic):
     assert any("parking.md" in p.ref for p in knowledge.search("parking lot"))
 
 
+def test_a_document_edited_while_the_desk_runs_is_searched_as_it_is_now(clinic):
+    k = RecallKnowledge(clinic / "recall.toml", look_every=0)
+    try:
+        assert not any("parking.md" in p.ref for p in k.search("parking lot"))
+        (clinic / "knowledge" / "parking.md").write_text(
+            "# Parking\n\nThe lot behind the building is free for patients.\n", encoding="utf-8"
+        )
+        assert any("parking.md" in p.ref for p in k.search("parking lot")), "no sync by hand, no restart"
+        (clinic / "knowledge" / "parking.md").unlink()
+        assert not any("parking.md" in p.ref for p in k.search("parking lot"))
+    finally:
+        k.close()
+
+
 def test_a_source_that_fails_is_logged_and_does_not_stop_the_desk(clinic, caplog):
     (clinic / "recall.toml").write_text(
         (clinic / "recall.toml").read_text(encoding="utf-8").replace('path = "knowledge"', 'path = "gone"'), encoding="utf-8"

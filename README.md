@@ -52,7 +52,7 @@ prices = "Prices depend on an evaluation, so the team handles them..."
 
 The third mode is `draft`: the agent writes the reply and someone from the team sends it, as written or rewritten, or drops it. A subject can start there and move to `autonomous` when its numbers hold.
 
-What the agent may state about the business comes from a folder of documents, searched by [ai-recall](https://github.com/rbritta/ai-recall) in the same process ([`examples/clinic/knowledge`](examples/clinic/knowledge)). A key the configuration does not know is refused with the closest one it does, so a typo cannot turn a subject a person must handle into one the agent answers.
+What the agent may state about the business comes from a folder of documents, searched by [ai-recall](https://github.com/rbritta/ai-recall) in the same process ([`examples/clinic/knowledge`](examples/clinic/knowledge)). A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too. A key the configuration does not know is refused with the closest one it does, so a typo cannot turn a subject a person must handle into one the agent answers.
 
 ## The agenda
 
