@@ -38,6 +38,8 @@ verify_env = "WHATSAPP_VERIFY_TOKEN"
 [whatsapp.templates]           # a key of [messages] -> the template Meta approved for it
 reminder = "appointment_reminder"
 moved = "appointment_moved"
+team_notice = "front_desk_notice"      # see "Outside the 24 hours" below
+reply_waiting = "front_desk_answer"
 ```
 
 Only `phone_number_id` and `team` are required. `ai-frontdesk check` prints how each message the desk starts would go: as which template, or as plain text only.
@@ -54,6 +56,9 @@ The webhook is at `/webhook`. Meta calls an https address only, so put the proce
 - `POST /webhook` takes a delivery. It is read only when `X-Hub-Signature-256` is the HMAC-SHA256 of the body with the app secret; anything else gets 401 and is not parsed.
 - A delivery for another phone number of the same app is ignored.
 - The process answers Meta at once and runs the turn afterwards. A message delivered twice is answered once.
+- Each message is kept in the store before Meta is answered, and taken when its turn starts. A process that stops in between (killed, or the machine restarted) answers it when it starts again.
+- `GET /health` answers 200 with what is in flight (`{"waiting": 0, "running": 1, "closing": false}`), and 503 once the process is closing: for whatever watches it.
+- Ctrl+C and SIGTERM both stop it the same way: no new deliveries, the messages already received are answered, and it waits up to a minute for the turns that are running. A turn still running then is left to end with the process.
 
 ## What is read
 
@@ -91,6 +96,23 @@ The desk sends the fields the approved text uses, by name, each on one line. It 
 
 Nothing compares the template at Meta with the text in `[messages]`. The store records the text; the person receives the template. Keep them the same.
 
+### Outside the 24 hours
+
+Two more templates are the channel's own, for what nobody starts but still has to arrive after the day has passed:
+
+| Key | When | Its fields |
+|---|---|---|
+| `team_notice` | A notice for a team's number that has not written to the desk's number in the last 24 hours. The notice itself waits in the queue: writing anything back (`queue`) shows it, and opens the next 24 hours. | `{what}`: the notice's first line, such as `#1 Ada Byron, draft 1 [information]` |
+| `reply_waiting` | An answer the team sends (`send 12`, `say #5 ...`) to someone whose last message is more than 24 hours old. The answer waits in the store, the person gets this template, and the answer goes out the moment they write, before their new message is answered. | none |
+
+```toml
+[messages]
+team_notice = "Something waits for the team at the front desk: {what}. Reply here to see it."
+reply_waiting = "Harbor Dental has answered your message. Reply here to read the answer."
+```
+
+When WhatsApp reports later that a plain notice or answer failed because the day had passed, it goes again this way. Without these templates, a notice to a quiet team number goes as plain text and may not arrive (`check` warns), and a late answer is tried as plain text, its failure told to the team.
+
 ## The team
 
 The numbers in `team` are not people being served. Each notice goes to them as a message that names the person by the desk's own number for them, and says what can be written back:
@@ -127,9 +149,9 @@ A message the API refuses, and one WhatsApp accepts and later reports as failed,
 
 ## Limits
 
-- Notices to the team are plain messages, so they reach a team number only within 24 hours of that number last writing to the desk's. The queue is in the store either way: `queue` shows it.
+- Without `team_notice`, notices to the team are plain messages, so they reach a team number only within 24 hours of that number last writing to the desk's. The queue is in the store either way: `queue` shows it.
 - A file a person sends stays on the server. The team's chat gets its name and where it was kept, not the file.
-- A message Meta delivered and the process had not answered yet is lost if the process is killed: the wait before a turn is in memory. Stopping it with Ctrl+C answers what was waiting first.
+- A turn cut short by the process dying is not run again: its messages are on record, and the person may get no answer. The team sees them with `who`.
 - An address is the digits WhatsApp reports for the person (`wa_id`), which in some countries is not the number people dial: a Brazilian mobile number can come without its ninth digit. The agenda must hold the same digits for a reminder to reach the same person the desk knows, and so must `team`.
 - Messages the team sends from the WhatsApp Business app on the same number are not seen by the desk.
 - No message is marked as read, and no typing indicator is shown.

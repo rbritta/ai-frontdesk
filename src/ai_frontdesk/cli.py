@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+import threading
 
 from . import __version__
 from .config import ConfigError, load_config
@@ -85,6 +87,17 @@ def show(config) -> int:
             template = channel.templates.get(key)
             how = f"goes as the template `{template}`" if template else "has no template: it reaches only who wrote in the last 24 hours"
             print(f"  the message `{key}` {how}")
+        notice, waiting = channel.templates.get("team_notice"), channel.templates.get("reply_waiting")
+        print(
+            f"  a notice to a team's number that has not written in the last 24 hours goes as the template `{notice}`"
+            if notice
+            else "  warning: no `team_notice` template: a team's number that has not written in the last 24 hours gets no notices"
+        )
+        print(
+            f"  an answer the team sends after the person's last 24 hours waits for them, and they get the template `{waiting}`"
+            if waiting
+            else "  an answer the team sends after the person's last 24 hours is tried as text, and the team is told when WhatsApp refuses it"
+        )
     return 0
 
 
@@ -169,6 +182,8 @@ def serve(config, host: str, port: int) -> int:
         http = whatsapp.server(channel, host, port)
         channel.start()
         print(f"ai-frontdesk: the webhook is at http://{host}:{http.server_address[1]}{whatsapp.PATH}", file=sys.stderr)
+        # a service manager stops a process with SIGTERM: it ends as Ctrl+C does, answering what already arrived
+        previous = signal.signal(signal.SIGTERM, _interrupt) if threading.current_thread() is threading.main_thread() else None
         try:
             http.serve_forever()
         except KeyboardInterrupt:
@@ -176,8 +191,14 @@ def serve(config, host: str, port: int) -> int:
         finally:
             http.server_close()
             channel.close()
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
 
     return with_desk(config, run)
+
+
+def _interrupt(signum, frame) -> None:
+    raise KeyboardInterrupt
 
 
 def with_desk(config, use) -> int:

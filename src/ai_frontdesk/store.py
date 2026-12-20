@@ -200,6 +200,22 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- a channel's messages that Meta was told arrived, until a turn takes them: a restart answers them still
+CREATE TABLE IF NOT EXISTS inbox (
+  id INTEGER PRIMARY KEY,
+  channel TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  body TEXT NOT NULL,
+  arrived_at TEXT NOT NULL
+);
+-- a text for someone the channel could not reach yet: it goes out when they next write
+CREATE TABLE IF NOT EXISTS held (
+  id INTEGER PRIMARY KEY,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id),
+  text TEXT NOT NULL,
+  held_at TEXT NOT NULL,
+  sent_at TEXT
+);
 """
 # columns added after a table first existed: a file from an earlier version gets them when it is opened
 ADDED = (
@@ -426,6 +442,43 @@ class Store:
     def last_from(self, contact_id: int) -> datetime | None:
         """When the person last wrote."""
         at = self._one("SELECT MAX(at) AS at FROM messages WHERE contact_id = ? AND direction = 'in'", contact_id)["at"]
+        return parse_stamp(at) if at else None
+
+    # --- what a channel keeps between its own calls
+
+    def inbox_add(self, channel: str, sender: str, body: str) -> int:
+        """A message the channel took and has not handed to a turn yet."""
+        return self._run(
+            "INSERT INTO inbox (channel, sender, body, arrived_at) VALUES (?, ?, ?, ?)", channel, sender, body, self._now()
+        ).lastrowid
+
+    def inbox(self, channel: str) -> list[tuple[int, str, str]]:
+        """What the channel took and no turn finished: (id, sender, body), oldest first."""
+        return [(r["id"], r["sender"], r["body"]) for r in self._run("SELECT * FROM inbox WHERE channel = ? ORDER BY id", channel)]
+
+    def inbox_done(self, ids) -> None:
+        with self._lock:
+            for i in ids:
+                self._run("DELETE FROM inbox WHERE id = ?", i)
+
+    def hold(self, contact_id: int, text: str) -> None:
+        self._run("INSERT INTO held (contact_id, text, held_at) VALUES (?, ?, ?)", contact_id, text, self._now())
+
+    def take_held(self, contact_id: int) -> list[str]:
+        """The texts held for a person, oldest first, taken: each is given once."""
+        with self._lock:
+            rows = self._run("SELECT id, text FROM held WHERE contact_id = ? AND sent_at IS NULL ORDER BY id", contact_id).fetchall()
+            for r in rows:
+                self._run("UPDATE held SET sent_at = ? WHERE id = ?", self._now(), r["id"])
+            return [r["text"] for r in rows]
+
+    def touch(self, key: str) -> None:
+        """Remember that something happened now."""
+        self.set_meta(f"at:{key}", self._now())
+
+    def touched(self, key: str) -> datetime | None:
+        """When it last happened, if it ever did."""
+        at = self.meta(f"at:{key}")
         return parse_stamp(at) if at else None
 
     def wrote(self, contact_id: int) -> tuple[datetime | None, datetime | None]:

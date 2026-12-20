@@ -1,10 +1,14 @@
 """The front desk on WhatsApp, through Meta's Cloud API.
 
 What people write arrives on a webhook, and what the desk answers goes out through the Graph API. The
-messages one person sends close together are one turn. A message the desk starts goes out as the template
-Meta approved for it when the person has not written in the last day, because WhatsApp takes nothing else
-then. The numbers listed as the team's are not people being served: what they write is a command (team.py),
-and the notices are sent to them.
+messages one person sends close together are one turn, and each is kept in the store before Meta is
+answered, so that a process that stops before the turn still answers it when it starts again.
+
+WhatsApp delivers a plain message only to someone who wrote in the last day; to anyone else, only a template
+Meta approved. So a message the desk starts goes out as its template then; a reply the team sends later
+waits in the store, and the person gets a template saying there is an answer (`reply_waiting`); and a notice
+for a team's number that has not written goes as a template saying something waits (`team_notice`). The
+numbers listed as the team's are not people being served: what they write is a command (team.py).
 
 Only the standard library is used: urllib to call, http.server to listen. Meta calls an https address only,
 so this sits behind something that speaks TLS (a reverse proxy, a tunnel)."""
@@ -17,13 +21,13 @@ import http.client
 import json
 import logging
 import mimetypes
+import queue
 import string
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -37,6 +41,8 @@ log = logging.getLogger(__name__)
 
 CHANNEL = "whatsapp"
 PATH = "/webhook"
+# for whatever watches the process
+HEALTH = "/health"
 # the longest text message the API takes
 TEXT_LIMIT = 4096
 # how long after a person's last message anything but a template still reaches them
@@ -58,7 +64,11 @@ UNREAD = {
 }
 UNREAD_OTHER = "a kind of message this channel does not read"
 # Meta's error codes that are worth more words than Meta's own
-REASONS = {131047: "more than 24 hours have passed since the person last wrote, and WhatsApp then takes only an approved template"}
+OUT_OF_WINDOW = 131047
+REASONS = {OUT_OF_WINDOW: "more than 24 hours have passed since the person last wrote, and WhatsApp then takes only an approved template"}
+# the approved messages this channel sends as templates of its own: the keys in [messages] and [whatsapp.templates]
+TEAM_NOTICE = "team_notice"
+REPLY_WAITING = "reply_waiting"
 
 
 class WhatsAppError(Exception):
@@ -86,6 +96,18 @@ class Received:
     text: str = ""
     media: tuple[Media, ...] = ()
     unread: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Sent:
+    """A message that went out, remembered by WhatsApp's id: to tell what a failure reported later was about."""
+
+    address: str
+    text: str
+    # a reply to a person: when WhatsApp says the day passed, it can wait for them instead
+    reply: bool = False
+    # for a notice to the team: what it is about, in one line
+    what: str = ""
 
 
 @dataclass(frozen=True)
@@ -277,11 +299,16 @@ class WhatsApp:
         self._verify = verify
         self._lock = threading.Condition()
         self._waiting: dict[str, list[Received]] = {}
+        # the rows of the store's inbox that hold what waits, by sender
+        self._kept: dict[str, list[int]] = {}
         self._timers: dict[str, threading.Timer] = {}
         self._busy = 0
-        self._turns = ThreadPoolExecutor(max_workers=TURNS, thread_name_prefix="frontdesk-turn")
-        # the last messages that went out, by WhatsApp's id: whose it was and what it said
-        self._sent: dict[str, tuple[str, str]] = {}
+        # the turns run on a few threads of their own, started on the first turn; daemons, so that a
+        # turn that never ends cannot keep the process from leaving
+        self._jobs: queue.SimpleQueue = queue.SimpleQueue()
+        self._workers: list[threading.Thread] = []
+        # the last messages that went out, by WhatsApp's id
+        self._sent: dict[str, Sent] = {}
         # what was already acted on: a command of the team's, a failure reported
         self._seen: dict[str, None] = {}
         self._stop = threading.Event()
@@ -314,6 +341,8 @@ class WhatsApp:
 
     def _arrived(self, message: Received) -> None:
         if message.sender in self.config.team:
+            # for the next day, a plain message reaches this number
+            self.desk.store.touch(f"{CHANNEL}:team:{message.sender}")
             if message.id is None or self._first(message.id):
                 self._do(self._command, message)
             return
@@ -324,6 +353,8 @@ class WhatsApp:
             waiting = self._waiting.setdefault(message.sender, [])
             if message.id is not None and any(m.id == message.id for m in waiting):
                 return  # delivered twice while it waited
+            # kept before Meta is answered: Meta does not deliver it again, and the process may stop before the turn
+            self._kept.setdefault(message.sender, []).append(self.desk.store.inbox_add(CHANNEL, message.sender, _stored(message)))
             waiting.append(message)
             timer = self._timers.pop(message.sender, None)
             if timer:
@@ -336,10 +367,11 @@ class WhatsApp:
     def _quiet(self, sender: str) -> None:
         with self._lock:
             messages = self._waiting.pop(sender, [])
+            kept = self._kept.pop(sender, [])
             self._timers.pop(sender, None)
             self._busy += bool(messages)
         if messages:
-            self._start(self._turn, messages)
+            self._start(self._turn, messages, kept)
 
     def _do(self, work, *args) -> None:
         with self._lock:
@@ -350,8 +382,18 @@ class WhatsApp:
         """Run a turn or a command: on the pool, or right here when nothing waits (`wait_seconds` at 0)."""
         if self.config.wait_seconds <= 0:
             self._guarded(work, *args)
-        else:
-            self._turns.submit(self._guarded, work, *args)
+            return
+        with self._lock:
+            if not self._workers:
+                self._workers = [threading.Thread(target=self._work, daemon=True, name=f"frontdesk-turn-{i}") for i in range(TURNS)]
+                for worker in self._workers:
+                    worker.start()
+        self._jobs.put((work, args))
+
+    def _work(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            work, args = job
+            self._guarded(work, *args)
 
     def _guarded(self, work, *args) -> None:
         try:
@@ -369,14 +411,28 @@ class WhatsApp:
                 self._busy -= 1
                 self._lock.notify_all()
 
-    def _turn(self, messages: list[Received]) -> None:
-        inbound = [
-            Inbound(address=m.sender, text=m.text, channel=CHANNEL, id=m.id, name=m.name, files=self._files(m), unread=m.unread)
-            for m in messages
-        ]
-        out = self.desk.receive(*inbound)
-        log.info("%d message(s) from the number ending in %s: %d sent back", len(messages), messages[0].sender[-4:], len(out))
+    def _turn(self, messages: list[Received], kept: list[int] | tuple = ()) -> None:
+        sender = messages[0].sender
+        try:
+            self._give_held(sender)
+            inbound = [
+                Inbound(address=m.sender, text=m.text, channel=CHANNEL, id=m.id, name=m.name, files=self._files(m), unread=m.unread)
+                for m in messages
+            ]
+            out = self.desk.receive(*inbound)
+        finally:
+            # taken: a turn that failed was told to the team, and is not run again
+            self.desk.store.inbox_done(kept)
+        log.info("%d message(s) from the number ending in %s: %d sent back", len(messages), sender[-4:], len(out))
         self.deliver(out)
+
+    def _give_held(self, sender: str) -> None:
+        """They wrote, so a plain message reaches them again: what waited for them goes first."""
+        for text in self.desk.store.take_held(self.desk.store.contact(CHANNEL, sender).id):
+            try:
+                self._remember(self.cloud.text(digits(sender), text), Sent(sender, text))
+            except WhatsAppError as e:
+                self._lost(CHANNEL, sender, text, explain(e.code, str(e)))
 
     def _files(self, message: Received) -> tuple[Attachment, ...]:
         documents = self.desk.config.documents
@@ -431,11 +487,23 @@ class WhatsApp:
                 # a template takes no empty field, and outside the day after they wrote nothing else reaches them
                 raise WhatsAppError(f"the template `{template}` needs {', '.join(empty)}, and there is nothing to fill it with")
             ids = self.cloud.template(to, template, fields)
+        elif not message.template and self.config.templates.get(REPLY_WAITING) and not self._writes(message.address):
+            # an answer the team sent after the day passed: it waits for them, and they are told there is one
+            self._hold(message.address, message.text)
+            return
         else:
             ids = self.cloud.text(to, message.text)
+        self._remember(ids, Sent(message.address, message.text, reply=not message.template))
+
+    def _hold(self, address: str, text: str) -> None:
+        self.desk.store.hold(self.desk.store.contact(CHANNEL, address).id, text)
+        ids = self.cloud.template(digits(address), self.config.templates[REPLY_WAITING], {})
+        self._remember(ids, Sent(address, text))
+
+    def _remember(self, ids: list[str], sent: Sent) -> None:
         with self._lock:
-            for sent in filter(None, ids):
-                self._sent[sent] = (message.address, message.text)
+            for i in filter(None, ids):
+                self._sent[i] = sent
             while len(self._sent) > REMEMBERED:
                 del self._sent[next(iter(self._sent))]
 
@@ -453,12 +521,23 @@ class WhatsApp:
     def _undelivered(self, failure: Failed) -> None:
         if not self._first(f"failed:{failure.id}"):
             return
+        with self._lock:
+            sent = self._sent.get(failure.id, Sent(failure.recipient, ""))
+        late = failure.code == OUT_OF_WINDOW
         if failure.recipient in self.config.team:
+            if late and sent.what and self.config.templates.get(TEAM_NOTICE):
+                self._tell(failure.recipient, "", sent.what, template=True)
+                return
             log.warning("a message to the team's number ending in %s was not delivered: %s", failure.recipient[-4:], failure.why)
             return
-        with self._lock:
-            address, text = self._sent.get(failure.id, (failure.recipient, ""))
-        self._lost(CHANNEL, address, text, explain(failure.code, failure.why))
+        why = explain(failure.code, failure.why)
+        if late and sent.reply and sent.text and self.config.templates.get(REPLY_WAITING):
+            try:
+                self._hold(sent.address, sent.text)
+                return
+            except WhatsAppError as e:
+                why = f"{why}; and the template that says an answer waits did not go out either: {explain(e.code, str(e))}"
+        self._lost(CHANNEL, sent.address, sent.text, why)
 
     # --- to the team
 
@@ -466,19 +545,35 @@ class WhatsApp:
         """The desk's operator: a notice goes to each of the team's numbers. The desk recorded it first, so
         one that does not arrive still waits in the queue."""
         text = announce(notice)
+        what = " ".join(text.splitlines()[0].split()).rstrip(":")
         for number in self.config.team:
-            self._tell(number, text)
+            self._tell(number, text, what)
 
-    def _tell(self, number: str, text: str) -> None:
+    def _tell(self, number: str, text: str, what: str = "", template: bool = False) -> None:
+        """A line to a team's number. A notice (`what` says what it is about) goes as the `team_notice`
+        template when the number has not written in the last day: the notice itself waits in the queue."""
+        named = self.config.templates.get(TEAM_NOTICE)
         try:
-            self.cloud.text(number, text)
+            if what and named and (template or not self._team_writes(number)):
+                self.cloud.template(number, named, {"what": what})
+                return
+            ids = self.cloud.text(number, text)
+            if what and named:
+                # should WhatsApp say later that the day had passed, the notice goes again as the template
+                self._remember(ids, Sent(number, text, what=what))
         except WhatsAppError as e:
             log.warning("a message to the team's number ending in %s did not go out: %s", number[-4:], e)
+
+    def _team_writes(self, number: str) -> bool:
+        last = self.desk.store.touched(f"{CHANNEL}:team:{number}")
+        return last is not None and self.desk.clock() - last < WINDOW
 
     # --- the clock
 
     def start(self) -> None:
-        """Begin the passes over the agenda for the messages the desk starts, one every `tick_minutes`."""
+        """Answer what arrived before the process last stopped, and begin the passes over the agenda for the
+        messages the desk starts, one every `tick_minutes`."""
+        self._replay()
 
         def loop() -> None:
             while not self._stop.wait(self.config.tick_minutes * 60):
@@ -496,13 +591,38 @@ class WhatsApp:
         except Exception:
             log.exception("a pass over the agenda failed")
 
+    def _replay(self) -> None:
+        taken: dict[str, tuple[list[Received], list[int]]] = {}
+        for row, sender, body in self.desk.store.inbox(CHANNEL):
+            try:
+                message = _loaded(body)
+            except (ValueError, TypeError, KeyError):
+                log.warning("a message kept in the inbox could not be read, and is dropped")
+                self.desk.store.inbox_done([row])
+                continue
+            messages, rows = taken.setdefault(sender, ([], []))
+            messages.append(message)
+            rows.append(row)
+        if taken:
+            log.info("answering %d message(s) that arrived before the process last stopped", sum(len(m) for m, _ in taken.values()))
+        for messages, rows in taken.values():
+            self._do(self._turn, messages, rows)
+
+    def health(self) -> tuple[int, dict]:
+        """For whatever watches the process: 200 and what is in flight, or 503 once it is closing."""
+        with self._lock:
+            state = {"waiting": sum(len(m) for m in self._waiting.values()), "running": self._busy, "closing": self._stop.is_set()}
+        return (503 if state["closing"] else 200), state
+
     def idle(self, timeout: float | None = None) -> bool:
         """Wait until no message waits and no turn runs. False when `timeout` seconds were not enough."""
         with self._lock:
             return self._lock.wait_for(lambda: not self._waiting and not self._busy, timeout)
 
-    def close(self) -> None:
-        """Stop the clock and answer what already arrived: Meta was told those messages were received."""
+    def close(self, timeout: float = 60.0) -> bool:
+        """Stop the clock and answer what already arrived (Meta was told those messages were received),
+        waiting at most `timeout` seconds. A turn still running then is left to end with the process: its
+        messages stay in the store's inbox, taken again at the next start. False when time ran out."""
         self._stop.set()
         with self._lock:
             for timer in self._timers.values():
@@ -511,13 +631,39 @@ class WhatsApp:
             senders = list(self._waiting)
         for sender in senders:
             self._quiet(sender)
-        self._turns.shutdown(wait=True)
+        done = self.idle(timeout)
+        if not done:
+            with self._lock:
+                running = self._busy
+            log.warning(
+                "closing with %d turn(s) unfinished after %g seconds: their messages are taken again at the next start", running, timeout
+            )
+        for _ in self._workers:
+            self._jobs.put(None)
         if self._ticker:
             self._ticker.join(timeout=5)
+        return done
+
+
+def _stored(message: Received) -> str:
+    return json.dumps(asdict(message))
+
+
+def _loaded(body: str) -> Received:
+    d = json.loads(body)
+    media = tuple(Media(id=str(m["id"]), media_type=str(m["media_type"]), name=str(m["name"])) for m in d.get("media", []))
+    return Received(
+        sender=str(d["sender"]),
+        id=d.get("id"),
+        name=d.get("name"),
+        text=str(d.get("text", "")),
+        media=media,
+        unread=tuple(d.get("unread", [])),
+    )
 
 
 def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> ThreadingHTTPServer:
-    """The webhook as an HTTP server: Meta's check of the address on GET, its deliveries on POST."""
+    """The webhook as an HTTP server: Meta's check of the address on GET, its deliveries on POST; and `/health`."""
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "ai-frontdesk"
@@ -525,20 +671,24 @@ def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> Thre
 
         def do_GET(self) -> None:
             url = urllib.parse.urlsplit(self.path)
+            if url.path == HEALTH:
+                status, state = channel.health()
+                return self._answer(status, json.dumps(state), "application/json")
             if url.path != PATH:
                 return self._answer(404)
             challenge = channel.challenge(dict(urllib.parse.parse_qsl(url.query)))
             return self._answer(403) if challenge is None else self._answer(200, challenge)
 
         def do_POST(self) -> None:
-            if urllib.parse.urlsplit(self.path).path != PATH:
-                return self._answer(404)
             length = self.headers.get("Content-Length", "")
             if not length.isdigit():
                 return self._answer(411)
             if int(length) > BODY_LIMIT:
                 return self._answer(413)
+            # read before any answer: a body left unread resets the connection under the client's feet
             body = self.rfile.read(int(length))
+            if urllib.parse.urlsplit(self.path).path != PATH:
+                return self._answer(404)
             try:
                 status = channel.webhook(body, self.headers.get("X-Hub-Signature-256"))
             except Exception:
@@ -546,10 +696,10 @@ def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> Thre
                 status = 500
             return self._answer(status)
 
-        def _answer(self, status: int, text: str = "") -> None:
+        def _answer(self, status: int, text: str = "", kind: str = "text/plain") -> None:
             data = text.encode()
             self.send_response(status)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)

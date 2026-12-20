@@ -10,7 +10,9 @@ import itertools
 import json
 import logging
 import shutil
+import signal
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_frontdesk import ConfigError, parse_config
+from ai_frontdesk import ConfigError, Store, parse_config
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.cli import main
 from ai_frontdesk.config import WhatsAppConfig
@@ -559,6 +561,90 @@ def test_a_turn_that_breaks_does_not_take_the_channel_with_it(channel_of, graph,
     assert graph.texts(ADA)[-1] == ANSWER
 
 
+def templates_of(graph, to: str) -> list[str]:
+    return [m["template"]["name"] for m in graph.sent if m["to"] == to and m["type"] == "template"]
+
+
+def test_an_answer_sent_after_the_day_passed_waits_for_the_person(channel_of, graph, config, clock):
+    waiting = settings(graph, templates={"reply_waiting": "answer_waiting"})
+    channel = channel_of(
+        lookup(), [say(ANSWER)], lookup(), [say("You're welcome!")], config=with_mode(config, "information", "draft"), whatsapp=waiting
+    )
+    post(channel, delivery(wrote("What time do you open?")))
+    clock.advance(hours=30)
+    post(channel, delivery(wrote("send 1", TEAM)))
+    assert ANSWER not in graph.texts(ADA) and templates_of(graph, ADA) == ["answer_waiting"]
+    assert graph.texts(TEAM)[-1] == "Sent to #1 Ada Byron.", "for the team it went: the person has it as soon as they write"
+    post(channel, delivery(wrote("thanks")))
+    assert graph.texts(ADA) == [config.message("disclosure"), ANSWER], "what waited went as soon as they wrote"
+    assert channel.desk.store.pending_drafts()[0].text == "You're welcome!", "and their new message had its turn"
+    post(channel, delivery(wrote("bye")))
+    assert graph.texts(ADA).count(ANSWER) == 1, "and only once"
+
+
+def test_without_the_template_an_answer_after_the_day_is_tried_and_its_failure_told(channel_of, graph, config, clock):
+    channel = channel_of(lookup(), [say(ANSWER)], config=with_mode(config, "information", "draft"))
+    post(channel, delivery(wrote("What time do you open?")))
+    clock.advance(hours=30)
+    post(channel, delivery(wrote("send 1", TEAM)))
+    assert graph.texts(ADA)[-1] == ANSWER, "WhatsApp decides"
+    answered = next(i for i, m in enumerate(graph.sent, 1) if m["to"] == ADA and m.get("text", {}).get("body") == ANSWER)
+    post(channel, delivery(statuses=(not_delivered(f"wamid.out{answered}"),)))
+    assert "more than 24 hours have passed" in graph.texts(TEAM)[-1] and ANSWER in graph.texts(TEAM)[-1]
+
+
+def test_an_answer_whatsapp_refused_for_the_day_waits_for_the_person(channel_of, graph, config):
+    channel = channel_of(lookup(), [say(ANSWER)], whatsapp=settings(graph, templates={"reply_waiting": "answer_waiting"}))
+    post(channel, delivery(wrote("What time do you open?")))
+    answered = f"wamid.out{len(graph.sent)}"
+    post(channel, delivery(statuses=(not_delivered(answered),)))
+    assert templates_of(graph, ADA) == ["answer_waiting"] and graph.texts(TEAM) == []
+    post(channel, delivery(statuses=(not_delivered(f"wamid.out{len(graph.sent)}"),)))
+    assert "a message did not go out" in graph.texts(TEAM)[-1], "the template failing is the team's to know, and is not tried again"
+    assert channel.desk.store.take_held(1) == [ANSWER]
+
+
+def test_a_message_kept_before_meta_was_answered_is_answered_after_a_restart(channel_of, graph, config, clock):
+    store = Store(":memory:", clock)
+    first = channel_of(whatsapp=settings(graph, wait_seconds=60), store=store)
+    post(first, delivery(wrote("What time do you open?", id="wamid.kept")))
+    # the process stops before the turn: nothing is answered, and the message is in the store
+    with first._lock:
+        for timer in first._timers.values():
+            timer.cancel()
+        first._timers.clear()
+        first._waiting.clear()
+    assert graph.sent == [] and len(store.inbox("whatsapp")) == 1
+    again = channel_of(lookup(), [say(ANSWER)], whatsapp=settings(graph, wait_seconds=0.05), store=store)
+    again.start()
+    assert again.idle(20)
+    assert graph.texts(ADA) == [config.message("disclosure"), ANSWER] and store.inbox("whatsapp") == []
+    again.close()
+    again.start()
+    assert again.idle(20) and graph.texts(ADA).count(ANSWER) == 1, "taken once"
+
+
+def test_closing_does_not_wait_forever_for_a_turn_that_hangs(channel_of, graph, caplog):
+    release = threading.Event()
+    channel = channel_of(lookup(), [say(ANSWER)], whatsapp=settings(graph, wait_seconds=0.01))
+    answer = channel.desk.model.respond
+
+    def hanging(**request):
+        release.wait(30)
+        return answer(**request)
+
+    channel.desk.model.respond = hanging
+    post(channel, delivery(wrote("hours?")))
+    assert not channel.idle(0.3)
+    assert channel.health() == (200, {"waiting": 0, "running": 1, "closing": False})
+    with caplog.at_level(logging.WARNING, logger="ai_frontdesk.whatsapp"):
+        assert channel.close(timeout=0.2) is False
+    assert "1 turn(s) unfinished" in caplog.text and channel.health()[0] == 503
+    assert all(w.daemon for w in channel._workers), "a turn that never ends cannot keep the process from leaving"
+    release.set()
+    assert channel.idle(20)
+
+
 # --- the messages the desk starts
 
 
@@ -651,6 +737,36 @@ def test_the_team_reads_a_draft_on_its_own_number_and_sends_it_from_there(channe
     assert channel.desk.queue() == []
 
 
+def test_a_notice_reaches_a_team_number_that_has_not_written_as_its_template(channel_of, graph, config, clock):
+    notices = settings(graph, templates={"team_notice": "front_desk_notice"})
+    channel = channel_of(
+        lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], config=with_mode(config, "information", "draft"), whatsapp=notices
+    )
+    post(channel, delivery(wrote("What time do you open?")))
+    (sent,) = [m for m in graph.sent if m["to"] == TEAM]
+    assert sent["type"] == "template" and sent["template"]["name"] == "front_desk_notice"
+    assert sent["template"]["components"][0]["parameters"] == [
+        {"type": "text", "parameter_name": "what", "text": "#1 Ada Byron, draft 1 [information]"}
+    ]
+    post(channel, delivery(wrote("queue", TEAM)))
+    post(channel, delivery(wrote("And on Saturday?")))
+    assert graph.texts(TEAM)[-1].startswith("#1 Ada Byron, draft 2"), "it wrote: the next notice is the notice itself"
+    clock.advance(hours=25)
+    channel.desk.discard(2, "answered by phone", again=False)
+    post(channel, delivery(wrote("Thanks!")))
+    assert [m["type"] for m in graph.sent if m["to"] == TEAM][-1] == "template", "a day later, the template again"
+
+
+def test_a_notice_whatsapp_refused_for_the_day_goes_again_as_the_template(channel_of, graph, config):
+    notices = settings(graph, templates={"team_notice": "front_desk_notice"})
+    channel = channel_of(lookup(), [say(ANSWER)], config=with_mode(config, "information", "draft"), whatsapp=notices)
+    post(channel, delivery(wrote("queue", TEAM)))
+    post(channel, delivery(wrote("What time do you open?")))
+    notice = next(i for i, m in enumerate(graph.sent, 1) if m["to"] == TEAM and m["type"] == "text" and "draft 1" in m["text"]["body"])
+    post(channel, delivery(statuses=(not_delivered(f"wamid.out{notice}", recipient=TEAM),)))
+    assert graph.sent[-1]["to"] == TEAM and graph.sent[-1]["type"] == "template"
+
+
 def test_what_the_team_writes_is_never_a_person_to_answer(channel_of, graph):
     channel = channel_of()
     post(channel, delivery(wrote("what time do you open?", TEAM)))
@@ -732,6 +848,13 @@ def test_a_delivery_over_http_is_answered_on_whatsapp(listening, graph):
     assert len(channel.desk.model.requests) == 2, "only the signed one was read"
 
 
+def test_whatever_watches_the_process_asks_it_how_it_is(listening):
+    channel, at = listening()
+    assert ask(f"{at}/health") == (200, json.dumps({"waiting": 0, "running": 0, "closing": False}))
+    channel.close()
+    assert ask(f"{at}/health")[0] == 503
+
+
 def test_a_body_too_large_or_of_no_stated_length_is_refused_unread(listening):
     channel, at = listening()
     host, port = at.removeprefix("http://").split(":")
@@ -796,6 +919,22 @@ def test_the_whatsapp_table(tmp_path):
         assert error in str(raised.value)
 
 
+def test_the_templates_the_channel_sends_of_its_own_take_only_what_it_has(tmp_path):
+    own = {"team_notice": "front_desk_notice", "reply_waiting": "answer_waiting"}
+    texts = {
+        "messages__team_notice": "Something waits at the front desk: {what}. Reply here to see it.",
+        "messages__reply_waiting": "We answered you. Reply here to read it.",
+    }
+    assert parse_config(parsed(whatsapp={**TABLE, "templates": own}, **texts), tmp_path).whatsapp.templates == own
+    for key, text, error in [
+        ("team_notice", "For {name}: {what}", "`team_notice` can use only {what}, and it uses {name}"),
+        ("reply_waiting", "Hi {first_name}, we answered.", "`reply_waiting` can use no field, and it uses {first_name}"),
+    ]:
+        with pytest.raises(ConfigError) as raised:
+            parse_config(parsed(whatsapp={**TABLE, "templates": own}, **{**texts, f"messages__{key}": text}), tmp_path)
+        assert error in str(raised.value)
+
+
 def test_check_says_how_each_started_message_would_go(clinic, capsys):
     with (clinic / "frontdesk.toml").open("a", encoding="utf-8") as f:
         f.write('[whatsapp.templates]\nreminder = "appointment_reminder"\n')
@@ -804,6 +943,8 @@ def test_check_says_how_each_started_message_would_go(clinic, capsys):
     assert f"on WhatsApp: number {PHONE}; the team's numbers end in 9999" in out
     assert "  the message `reminder` goes as the template `appointment_reminder`" in out
     assert "  the message `moved` has no template: it reaches only who wrote in the last 24 hours" in out
+    assert "  warning: no `team_notice` template: a team's number that has not written in the last 24 hours gets no notices" in out
+    assert "is tried as text, and the team is told when WhatsApp refuses it" in out
 
 
 def test_a_channel_needs_its_table(desk_of):
@@ -853,3 +994,24 @@ def test_serve_runs_the_channel_until_interrupted(clinic, monkeypatch, capsys):
     assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
     assert checked == [(200, "42")]
     assert "ai-frontdesk: the webhook is at http://127.0.0.1:" in capsys.readouterr().err
+
+
+def test_serve_ends_on_sigterm_as_on_ctrl_c(clinic, monkeypatch):
+    for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
+    monkeypatch.setattr("logging.basicConfig", lambda **options: None)
+    closed = []
+    monkeypatch.setattr(WhatsApp, "close", lambda self, timeout=60.0: closed.append(timeout) or True)
+    before = signal.getsignal(signal.SIGTERM)
+
+    def until_stopped(listener):
+        signal.raise_signal(signal.SIGTERM)
+        for _ in range(200):  # the handler runs between two steps of this thread
+            time.sleep(0.01)
+        raise AssertionError("SIGTERM did not end the server")
+
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", until_stopped)
+    assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
+    assert closed == [60.0], "what already arrived is answered"
+    assert signal.getsignal(signal.SIGTERM) == before

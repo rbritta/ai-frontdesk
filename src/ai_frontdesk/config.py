@@ -604,6 +604,12 @@ def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
     for key in templates:
         if key not in messages:
             raise ConfigError(f"[whatsapp.templates]: [messages] has no {key!r}")
+    # the two the channel sends of its own: what it can fill them with
+    for key, allowed in (("team_notice", {"what"}), ("reply_waiting", set())):
+        extra = sorted({name for _, name, _, _ in string.Formatter().parse(messages.get(key, "")) if name} - allowed)
+        if key in templates and extra:
+            can = f"only {{{', '.join(sorted(allowed))}}}" if allowed else "no field"
+            raise ConfigError(f"[messages]: `{key}` can use {can}, and it uses {', '.join(f'{{{x}}}' for x in extra)}")
     team = tuple(digits(n) for n in _phrases(w, "team", "[whatsapp]"))
     if not team or not all(team):
         raise ConfigError(
