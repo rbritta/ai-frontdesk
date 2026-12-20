@@ -636,6 +636,14 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     )
 
 
+def _fields(text: str, where: str) -> list[str]:
+    """The {fields} a text uses, by name: `{}` is one with no name, which no text is given."""
+    try:
+        return [name for _, name, _, _ in string.Formatter().parse(text) if name is not None]
+    except ValueError as e:
+        raise ConfigError(f"{where} is not a text with {{fields}} ({e}): a brace that is meant is written twice, {{{{ or }}}}") from e
+
+
 def name_in(record: dict, key: str = "") -> str | None:
     """The person's name as their record has it: `key`, the field whose role is the name when there is
     one, else one called `full_name` or `name`."""
@@ -675,8 +683,8 @@ def _team(data: dict, messages: dict[str, str]) -> TeamConfig:
         if key not in TEAM_TEXTS:
             near = difflib.get_close_matches(key, TEAM_TEXTS, n=1)
             raise ConfigError(f"[team.messages]: no text is called {key!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
-        given = {name for _, name, _, _ in string.Formatter().parse(text) if name}
-        known = {name for _, name, _, _ in string.Formatter().parse(TEAM_TEXTS[key]) if name}
+        given = set(_fields(text, f"[team.messages]: `{key}`"))
+        known = set(_fields(TEAM_TEXTS[key], key))
         if given - known:
             can = ", ".join(f"{{{x}}}" for x in sorted(known)) or "no field"
             raise ConfigError(f"[team.messages]: `{key}` can use {can}, and it uses {', '.join(f'{{{x}}}' for x in sorted(given - known))}")
@@ -727,7 +735,7 @@ def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
             raise ConfigError(f"[whatsapp.templates]: [messages] has no {key!r}")
     # the two the channel sends of its own: what it can fill them with
     for key, allowed in (("team_notice", {"what"}), ("reply_waiting", set())):
-        extra = sorted({name for _, name, _, _ in string.Formatter().parse(messages.get(key, "")) if name} - allowed)
+        extra = sorted(set(_fields(messages.get(key, ""), f"[messages]: `{key}`")) - allowed)
         if key in templates and extra:
             can = f"only {{{', '.join(sorted(allowed))}}}" if allowed else "no field"
             raise ConfigError(f"[messages]: `{key}` can use {can}, and it uses {', '.join(f'{{{x}}}' for x in extra)}")
@@ -829,11 +837,7 @@ def _outreach(data: dict, messages: dict[str, str], agenda: AgendaConfig | None)
         if key not in messages:
             raise ConfigError(f"{where}: `message` names {key!r}, and [messages] has none by that name")
         allowed = TEMPLATE_FIELDS + (MOVED_FIELDS if when == "moved" else ())
-        try:
-            used = [name for _, name, _, _ in string.Formatter().parse(messages[key]) if name is not None]
-        except ValueError as e:
-            raise ConfigError(f"[messages]: `{key}` is not a text with {{fields}} ({e})") from e
-        for name in used:
+        for name in _fields(messages[key], f"[messages]: `{key}`"):
             if name not in allowed:
                 raise ConfigError(f"[messages]: `{key}` uses {{{name}}}; a {when} message can fill in: {', '.join(allowed)}")
         mode = r.get("mode", "draft")

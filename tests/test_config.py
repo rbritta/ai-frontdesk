@@ -406,6 +406,14 @@ def test_the_team_reads_its_own_words_and_writes_its_own_commands(tmp_path):
     refuses("`Enviar` must be one word in lowercase", team__commands={"Enviar": "send"})
 
 
+def test_a_text_with_a_brace_that_does_not_close_is_refused_and_says_where():
+    refuses(r"\[team.messages\]: `sent` is not a text with \{fields\}", team__messages={"sent": "Sent to {person"})
+    refuses(r"`sent` can use \{person\}, and it uses \{\}", team__messages={"sent": "Sent to {}"})
+    whatsapp = {"phone_number_id": "1", "team": ["+1 555 0100"], "templates": {"team_notice": "frontdesk_team"}}
+    refuses(r"\[messages\]: `team_notice` is not a text with \{fields\}", whatsapp=whatsapp, messages__team_notice="About {what")
+    refuses(r"\[messages\]: `team_notice` is not a text with \{fields\}", whatsapp=whatsapp, messages__team_notice="About {what}}")
+
+
 def test_the_deployment_in_portuguese_on_the_config_page_parses(tmp_path):
     page = (Path(__file__).resolve().parent.parent / "docs" / "CONFIG.md").read_text(encoding="utf-8")
     block = page.split("```toml pt-BR\n", 1)[1].split("```", 1)[0]
