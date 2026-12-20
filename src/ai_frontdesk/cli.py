@@ -36,6 +36,13 @@ def main(argv: list[str] | None = None) -> int:
         "--host", default="127.0.0.1", help="where to listen (default: 127.0.0.1, behind a proxy or a tunnel that speaks TLS)"
     )
     whatsapp.add_argument("--port", type=int, default=8090)
+    exported = commands.add_parser("export", help="everything the store keeps about one person, as JSON")
+    exported.add_argument("person", help="their number at the desk: #5 or 5")
+    exported.add_argument("--config")
+    forgotten = commands.add_parser("forget", help="delete everything the store keeps about one person, and the files they sent")
+    forgotten.add_argument("person", help="their number at the desk: #5 or 5")
+    forgotten.add_argument("--config")
+    forgotten.add_argument("--yes", action="store_true", help="delete: without it, only say what would go")
     served = commands.add_parser("agenda-server", help="serve the reference agenda over MCP, on stdin and stdout")
     served.add_argument("--config", required=True, help="the agenda's settings (agenda.toml)")
     served.add_argument("--database", help="the SQLite file (default: the one the settings name)")
@@ -60,6 +67,12 @@ def main(argv: list[str] | None = None) -> int:
         return numbers(config, args.since, args.json)
     if args.command == "serve":
         return serve(config, args.host, args.port)
+    if args.command in ("export", "forget"):
+        number = args.person.lstrip("#")
+        if not number.isdigit():
+            print(f"ai-frontdesk: a person is named by their number at the desk, such as #5, not {args.person!r}", file=sys.stderr)
+            return 2
+        return export(config, int(number)) if args.command == "export" else forget(config, int(number), args.yes)
     return talk(config, args.address, args.name)
 
 
@@ -149,6 +162,63 @@ def numbers(config, since: str | None, as_json: bool) -> int:
     with Store(config.store) as store:
         found = report(store, since, config)
     print(json.dumps(found, indent=2) if as_json else render(found))
+    return 0
+
+
+def export(config, contact_id: int) -> int:
+    """Everything the store keeps about a person, as JSON on stdout. Reads the store; calls nothing."""
+    import json
+
+    from .store import Store
+
+    with Store(config.store) as store:
+        try:
+            found = store.everything_about(contact_id)
+        except LookupError:
+            print(f"ai-frontdesk: the store has no #{contact_id}", file=sys.stderr)
+            return 1
+    print(json.dumps(found, indent=2, ensure_ascii=False))
+    return 0
+
+
+def forget(config, contact_id: int, yes: bool) -> int:
+    """Delete a person from the store, and the files they sent from the folder they were kept in."""
+    from pathlib import Path
+
+    from .store import Store
+
+    with Store(config.store) as store:
+        try:
+            found = store.everything_about(contact_id)
+        except LookupError:
+            print(f"ai-frontdesk: the store has no #{contact_id}", file=sys.stderr)
+            return 1
+        rows = {k: len(v) for k, v in found.items() if isinstance(v, list) and v}
+        who = f"#{contact_id} {found['contact'].get('name') or ''}".strip()
+        if not yes:
+            print(
+                f"would delete {who}: " + ", ".join(f"{n} {table}" for table, n in rows.items())
+                if rows
+                else f"would delete {who}: the record only"
+            )
+            print("nothing was deleted: run again with --yes")
+            return 1
+        gone, paths = store.forget(contact_id)
+    folder = config.documents.folder.resolve() if config.documents else None
+    kept = []
+    for path in map(Path, paths):
+        # only what the store put under the deployment's folder
+        if folder is None or not path.resolve().is_relative_to(folder):
+            kept.append(str(path))
+            continue
+        path.unlink(missing_ok=True)
+        if path.parent != folder and not any(path.parent.iterdir()):
+            path.parent.rmdir()
+    print(f"forgot {who}: " + ", ".join(f"{n} {table}" for table, n in gone.items()))
+    for path in kept:
+        print(f"  not deleted, outside the files folder: {path}")
+    if config.agenda:
+        print("  the agenda keeps its own record of them: remove it there")
     return 0
 
 

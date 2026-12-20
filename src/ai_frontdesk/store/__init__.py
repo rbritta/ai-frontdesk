@@ -11,11 +11,12 @@ from __future__ import annotations
 from .agenda import Agenda
 from .base import Contact, Conversation, Draft, Handoff, parse_stamp, stamp, utcnow
 from .people import People
+from .privacy import Privacy
 from .records import Records
 from .team import Team
 
 __all__ = ["Contact", "Conversation", "Draft", "Handoff", "Store", "parse_stamp", "stamp", "utcnow"]
 
 
-class Store(People, Team, Agenda, Records):
+class Store(People, Team, Agenda, Records, Privacy):
     """The one SQLite file of a deployment. Safe to share between threads: one connection, one lock."""

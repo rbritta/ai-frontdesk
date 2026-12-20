@@ -1,0 +1,97 @@
+"""What the store keeps about one person: all of it out with `export`, all of it gone with `forget`."""
+
+from __future__ import annotations
+
+import json
+import shutil
+
+import pytest
+
+from ai_frontdesk import Attachment, Inbound, Store, load_config
+from ai_frontdesk.cli import main
+from ai_frontdesk.testing import call, say
+
+from conftest import CLINIC, lookup, with_mode
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 1200
+ANSWER = "We're open Monday to Friday, 8:00 to 18:00."
+
+
+@pytest.fixture
+def deployment(tmp_path, desk_of, clock):
+    """A copy of the example, its store on disk, where Ada sent a file, got a draft and was handed over, and Bo wrote once."""
+    folder = tmp_path / "clinic"
+    shutil.copytree(CLINIC, folder, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    config = with_mode(load_config(folder), "information", "draft")
+    store = Store(config.store, clock)
+    desk = desk_of(
+        [call("route", subject="other"), call("file_document", file="file 1", document="exam")],
+        [say("Got it, thank you!")],
+        lookup(),
+        [say(ANSWER)],
+        [call("route", subject="other"), call("hand_off", reason="wants to talk to the dentist")],
+        lookup(),
+        [say(ANSWER)],
+        config=config,
+        store=store,
+    )
+    desk.receive(Inbound("+1", "my x-ray", name="Ada", files=(Attachment("x-ray.png", "image/png", PNG),)))
+    desk.receive(Inbound("+1", "what time do you open?"))
+    desk.receive(Inbound("+1", "can I talk to the dentist?"))
+    desk.receive(Inbound("+2", "hours?", name="Bo"))
+    store.close()
+    return folder, config
+
+
+def test_export_is_everything_about_one_person_and_nothing_about_another(deployment, capsys):
+    folder, config = deployment
+    assert main(["export", "#1", "--config", str(folder)]) == 0
+    found = json.loads(capsys.readouterr().out)
+    assert found["contact"]["name"] == "Ada" and found["contact"]["address"] == "+1"
+    assert [m["text"] for m in found["messages"] if m["direction"] == "in"][:2] == ["my x-ray [sent 1 file(s)]", "what time do you open?"]
+    assert [d["text"] for d in found["drafts"]] == [ANSWER]
+    assert found["files"][0]["path"].endswith("1-x-ray.png") and found["handoffs"][0]["reason"] == "wants to talk to the dentist"
+    assert found["conversations"][0]["transcript"][0]["role"] == "user", "what the model was sent, block for block"
+    assert "Bo" not in json.dumps(found) and "hours?" not in json.dumps(found)
+    assert main(["export", "9", "--config", str(folder)]) == 1 and "the store has no #9" in capsys.readouterr().err
+    assert main(["export", "ada", "--config", str(folder)]) == 2
+
+
+def test_forget_says_what_would_go_and_deletes_only_with_yes(deployment, capsys, clock):
+    folder, config = deployment
+    kept = config.documents.folder / "1" / "1-x-ray.png"
+    assert kept.exists()
+    assert main(["forget", "#1", "--config", str(folder)]) == 1
+    said = capsys.readouterr().out
+    assert said.startswith("would delete #1 Ada: ") and "1 files" in said and "nothing was deleted" in said
+    assert kept.exists()
+    assert main(["forget", "#1", "--yes", "--config", str(folder)]) == 0
+    said = capsys.readouterr().out
+    assert said.startswith("forgot #1 Ada: ") and "1 contacts" in said
+    assert "the agenda keeps its own record of them" in said
+    assert not kept.exists() and not kept.parent.exists(), "the file and the person's folder"
+    with Store(config.store, clock) as store:
+        tables = ("contacts", "messages", "drafts", "handoffs", "notices", "notes", "turns", "conversations", "files", "transcript")
+        left = json.dumps([[dict(r) for r in store._run(f"SELECT * FROM {table}")] for table in tables])
+        assert "Ada" not in left and "x-ray" not in left and "dentist" not in left
+        assert store.contact_by_id(2).name == "Bo" and len(store.messages(2)) == 2, "Bo is untouched"
+        assert store._one("SELECT COUNT(*) AS n FROM transcript")["n"] > 0
+    assert main(["forget", "#1", "--yes", "--config", str(folder)]) == 1
+
+
+def test_forget_is_all_or_nothing(deployment, clock, monkeypatch):
+    _, config = deployment
+    with Store(config.store, clock) as store:
+        before = store.everything_about(1)
+        run = store._run
+
+        def failing(sql, *args):
+            if sql.startswith("DELETE FROM contacts"):
+                raise RuntimeError("the disk is full")
+            return run(sql, *args)
+
+        monkeypatch.setattr(store, "_run", failing)
+        with pytest.raises(RuntimeError):
+            store.forget(1)
+        monkeypatch.setattr(store, "_run", run)
+        assert store.everything_about(1) == before
