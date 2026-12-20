@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -55,6 +58,26 @@ def test_export_is_everything_about_one_person_and_nothing_about_another(deploym
     assert "Bo" not in json.dumps(found) and "hours?" not in json.dumps(found)
     assert main(["export", "9", "--config", str(folder)]) == 1 and "the store has no #9" in capsys.readouterr().err
     assert main(["export", "ada", "--config", str(folder)]) == 2
+
+
+def test_what_a_command_prints_is_utf8_wherever_it_goes(deployment, clock, tmp_path):
+    """Written to a file on Windows, stdout takes the code page, which has no emoji."""
+    folder, config = deployment
+    store = Store(config.store, clock)
+    store.log(store.contact("console", "+3", "\u0141ukasz \u017b\u00f3\u0142w").id, "in", "Obrigada \U0001f60a")
+    store.close()
+    out = tmp_path / "out.json"
+    environment = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    with out.open("wb") as file:
+        done = subprocess.run(
+            [sys.executable, "-m", "ai_frontdesk", "export", "3", "--config", str(folder)],
+            stdout=file,
+            stderr=subprocess.PIPE,
+            env=environment,
+        )
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    found = json.loads(out.read_text(encoding="utf-8"))
+    assert found["contact"]["name"] == "\u0141ukasz \u017b\u00f3\u0142w" and found["messages"][0]["text"] == "Obrigada \U0001f60a"
 
 
 def test_forget_says_what_would_go_and_deletes_only_with_yes(deployment, capsys, clock):

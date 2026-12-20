@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import signal
 import sys
 import threading
@@ -55,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
         from . import agenda_server
 
         return agenda_server.main([args.config, *([args.database] if args.database else [])])
+    # what it prints is UTF-8 wherever it goes: a file on Windows would otherwise get the locale's code page,
+    # which has no emoji, and JSON read elsewhere is read as UTF-8
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     try:
         config = load_config(args.config)
     except ConfigError as e:
