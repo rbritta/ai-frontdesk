@@ -625,7 +625,10 @@ class WhatsApp:
     def close(self, timeout: float = 60.0) -> bool:
         """Stop the clock and answer what already arrived (Meta was told those messages were received),
         waiting at most `timeout` seconds. A turn still running then is left to end with the process: its
-        messages stay in the store's inbox, taken again at the next start. False when time ran out."""
+        messages stay in the store's inbox, taken again at the next start. False when time ran out. Closing
+        again waits for nothing."""
+        if self._stop.is_set():
+            return self.idle(0)
         self._stop.set()
         with self._lock:
             for timer in self._timers.values():

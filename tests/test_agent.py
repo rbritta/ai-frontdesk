@@ -655,3 +655,53 @@ def test_two_turns_for_the_same_person_run_one_after_the_other(desk_of):
     later = json.dumps(desk.model.requests[2]["messages"])
     assert first["text"] in later and ANSWER in later, "the later turn is told what the earlier one said"
     assert desk._locks == {}
+
+
+# --- a turn the process died in the middle of
+
+
+class Died(BaseException):
+    """The process stopping: no handler of the harness runs."""
+
+
+def test_a_turn_the_process_died_in_is_run_again_when_the_message_comes_back(desk_of, config):
+    desk = desk_of(Died(), lookup(), [say(ANSWER)])
+    with pytest.raises(Died):
+        desk.receive(Inbound("+1", "What time do you open?", id="wamid.1"))
+    assert desk.store.contact("console", "+1").disclosed is False, "nothing was sent: the disclosure was not made"
+    # the channel hands the same message over again at the next start
+    out = desk.receive(Inbound("+1", "What time do you open?", id="wamid.1"))
+    assert [o.text for o in out] == [config.message("disclosure"), ANSWER]
+    assert desk.store.contact("console", "+1").disclosed is True
+    # the cut conversation ended on a system message, which takes nothing but a reply after it: a new one
+    assert desk.store.conversation(1).id == 2
+    # and once answered, the same delivery is not answered again
+    assert desk.receive(Inbound("+1", "What time do you open?", id="wamid.1")) == []
+
+
+def test_a_conversation_cut_in_the_middle_of_a_tool_call_is_not_continued(desk_of):
+    desk = desk_of([call("route", subject="information")], Died(), lookup(), [say(ANSWER)])
+    with pytest.raises(Died):
+        desk.receive(Inbound("+1", "hours?", id="wamid.1"))
+    assert desk.store.transcript(1)[-1]["role"] == "user", "it ended on the tool's result"
+    out = desk.receive(Inbound("+1", "hours?", id="wamid.1"))
+    assert out[-1].text == ANSWER and desk.store.conversation(1).id == 2
+
+
+def test_the_scripted_model_refuses_what_the_api_refuses():
+    from ai_frontdesk.testing import Malformed, well_formed
+
+    ok = [{"role": "user", "content": "hi"}, {"role": "system", "content": "Now: 9:00"}, {"role": "assistant", "content": "Hello"}]
+    well_formed(ok)
+    well_formed(ok[:2])
+    with pytest.raises(Malformed, match="system message"):
+        well_formed([*ok[:2], {"role": "user", "content": "again"}])
+    with pytest.raises(Malformed, match="opens with a user"):
+        well_formed([{"role": "system", "content": "x"}])
+    asked = {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "route", "input": {}}]}
+    with pytest.raises(Malformed, match="not answered"):
+        well_formed([ok[0], asked, {"role": "user", "content": "hm"}])
+    with pytest.raises(Malformed, match="no call before it"):
+        well_formed(
+            [ok[0], {"role": "assistant", "content": "x"}, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t9"}]}]
+        )

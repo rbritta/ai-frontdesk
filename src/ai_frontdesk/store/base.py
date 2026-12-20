@@ -220,6 +220,9 @@ ADDED = (
     ("drafts", "reason", "TEXT NOT NULL DEFAULT ''"),
     ("conversations", "after_message", "INTEGER NOT NULL DEFAULT 0"),
     ("notes", "said", "TEXT NOT NULL DEFAULT ''"),
+    # a message from the person is settled when the turn that read it ended: one the process died in the
+    # middle of is read again at the next start
+    ("messages", "settled", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 

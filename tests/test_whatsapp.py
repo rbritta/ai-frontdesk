@@ -1035,3 +1035,24 @@ def test_two_team_numbers_sending_the_same_draft_at_once_send_it_once(channel_of
     assert graph.texts(ADA).count(ANSWER) == 1
     said = graph.texts(TEAM)[-1:] + graph.texts(other)[-1:]
     assert sorted(said) == ["Not done: draft 1 was already sent", "Sent to #1 Ada Byron."]
+
+
+def test_a_turn_the_process_stopped_in_is_answered_after_a_restart(channel_of, graph, config, clock):
+    store = Store(":memory:", clock)
+    release = threading.Event()
+    first = channel_of(whatsapp=settings(graph, wait_seconds=0.01), store=store)
+
+    def stopped(**request):
+        release.wait()  # the process stopped: this thread never comes back to the harness
+        raise AssertionError("not reached")
+
+    first.desk.model.respond = stopped
+    post(first, delivery(wrote("What time do you open?", id="wamid.cut")))
+    assert first.close(timeout=0.2) is False, "the turn is still running when the process stops"
+    assert graph.sent == [] and len(store.inbox("whatsapp")) == 1
+    again = channel_of(lookup(), [say(ANSWER)], whatsapp=settings(graph, wait_seconds=0.01), store=store)
+    again.start()
+    assert again.idle(20)
+    assert graph.texts(ADA) == [config.message("disclosure"), ANSWER], "answered, and told who answers"
+    assert store.inbox("whatsapp") == []
+    again.close()

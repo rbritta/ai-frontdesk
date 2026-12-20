@@ -439,6 +439,7 @@ class _TurnRun:
         self.held: list[str] = []
         self.file_notes: list[str] = []
         self.kept: list[int] = []
+        self.disclosing = False
 
     def run(self) -> list[Outbound]:
         first = self.inbound[0]
@@ -454,7 +455,11 @@ class _TurnRun:
             sent = [f"[sent {len(m.files)} file(s)]"] if m.files else []
             sent += [f"[sent {what}]" for what in m.unread]
             if not self.store.log(self.contact.id, "in", " ".join(x for x in (text, *sent) if x), m.id):
-                continue  # the channel delivered this one before
+                again = self.store.unsettled(self.contact.id, m.id) if m.id else None
+                if again is None:
+                    continue  # the channel delivered this one before, and it was answered
+                # a turn the process died in the middle of: read again, as if it had just arrived
+                self.before = min(self.before, again - 1)
             fresh.extend([text] if text else [])
             arrived.extend(m.files)
             unread.extend(m.unread)
@@ -494,8 +499,9 @@ class _TurnRun:
             return self.done("quiet")
 
         if not self.contact.disclosed:
+            # marked when the turn ends, with what it sends: a turn cut short says it again
             self.say(self.config.message("disclosure"), "approved")
-            self.store.set_disclosed(self.contact.id)
+            self.disclosing = True
 
         hit = guards.signal(self.text, self.config.subjects)
         told, said = self.store.take_notes(self.contact.id)
@@ -528,9 +534,10 @@ class _TurnRun:
             and current.size < limits.session_messages
             and now - current.last_at <= timedelta(hours=limits.session_idle_hours)
         )
-        if fits and current is not None:
+        transcript = self.store.transcript(current.id) if fits and current is not None else []
+        if fits and current is not None and finished(transcript):
             self.conversation = current
-            self.transcript = self.store.transcript(current.id)
+            self.transcript = transcript
             told = context(self.config, now, notes=notes)
             about = about_them(self.config, said=said)
         else:
@@ -780,6 +787,9 @@ class _TurnRun:
         )
         if self.conversation is not None:
             self.store.mark(self.conversation.id, subject, outcome)
+        if self.disclosing:
+            self.store.set_disclosed(self.contact.id)
+        self.store.settle(self.contact.id)
         self.store.record_turn(
             contact_id=self.contact.id,
             conversation_id=self.conversation.id if self.conversation else None,
@@ -817,6 +827,16 @@ class _TurnRun:
         self.cost += reply.usage.cost(self.desk.model.prices(reply.model or None))
         for key, n in zip(self.tokens, (reply.usage.input, reply.usage.output, reply.usage.cache_read, reply.usage.cache_write)):
             self.tokens[key] += n
+
+
+def finished(transcript: list[dict]) -> bool:
+    """Whether a conversation ended a turn: its last message is a reply with no tool call left open. One the
+    process stopped in the middle of ends in the person's message, a system message or a tool call, and the
+    API takes nothing after those that a new turn would append: the next message starts a new conversation."""
+    if not transcript or transcript[-1]["role"] != "assistant":
+        return False
+    content = transcript[-1]["content"]
+    return isinstance(content, str) or not any(b.get("type") == "tool_use" for b in content)
 
 
 def _text(content) -> str:

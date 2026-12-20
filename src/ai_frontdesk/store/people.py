@@ -80,19 +80,35 @@ class People(Base):
         self._run("UPDATE contacts SET opted_out_at = ? WHERE id = ?", self._now() if out else None, contact_id)
 
     def log(self, contact_id: int, direction: str, text: str, channel_id: str | None = None) -> bool:
-        """Record a message people saw. False when the channel already delivered this one (a webhook retry)."""
+        """Record a message people saw. False when the channel already delivered this one (a webhook retry).
+        A message from the person stays unsettled until the turn that read it ends (`settle`)."""
         try:
             self._run(
-                "INSERT INTO messages (contact_id, direction, text, channel_id, at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO messages (contact_id, direction, text, channel_id, at, settled) VALUES (?, ?, ?, ?, ?, ?)",
                 contact_id,
                 direction,
                 text,
                 channel_id,
                 self._now(),
+                0 if direction == "in" else 1,
             )
             return True
         except sqlite3.IntegrityError:
             return False
+
+    def unsettled(self, contact_id: int, channel_id: str) -> int | None:
+        """The row of a message the channel delivered before whose turn never ended (the process stopped in
+        the middle of it), or None: a message whose turn ended is not read twice."""
+        row = self._one(
+            "SELECT id FROM messages WHERE contact_id = ? AND channel_id = ? AND direction = 'in' AND settled = 0",
+            contact_id,
+            channel_id,
+        )
+        return row["id"] if row else None
+
+    def settle(self, contact_id: int) -> None:
+        """The turn that read the person's messages ended: none of them is read again."""
+        self._run("UPDATE messages SET settled = 1 WHERE contact_id = ? AND direction = 'in' AND settled = 0", contact_id)
 
     def last_from(self, contact_id: int) -> datetime | None:
         """When the person last wrote."""

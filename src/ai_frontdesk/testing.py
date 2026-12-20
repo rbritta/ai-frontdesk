@@ -55,6 +55,7 @@ class ScriptedModel:
     def respond(self, *, system: str, tools: list[dict], messages: list[dict]) -> ModelReply:
         request = {"system": system, "tools": copy.deepcopy(tools), "messages": copy.deepcopy(messages)}
         self.requests.append(request)
+        well_formed(messages)
         if not self.steps:
             raise ScriptOver("the script is over: the harness asked the model for one more reply than the test wrote")
         step = self.steps.pop(0)
@@ -67,6 +68,39 @@ class ScriptedModel:
         blocks = [step] if isinstance(step, dict) else list(step)
         stop = "tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn"
         return ModelReply(content=blocks, stop_reason=stop, usage=copy.copy(self.usage), model=self.name)
+
+
+class Malformed(Unanswered, AssertionError):
+    """The harness sent a sequence of messages the API refuses."""
+
+
+def well_formed(messages: list[dict]) -> None:
+    """Raise `Malformed` for a request the Messages API would refuse: it opens with the person's message; a
+    system message follows a user message and is the last, or followed by a reply; a reply follows a user or
+    system message; every tool call is answered by the next message, and nothing else is."""
+    if not messages or messages[0]["role"] != "user":
+        raise Malformed("a request opens with a user message")
+    for i, m in enumerate(messages):
+        role, before = m["role"], messages[i - 1]["role"] if i else None
+        after = messages[i + 1]["role"] if i + 1 < len(messages) else None
+        if role == "system" and (before != "user" or after not in (None, "assistant")):
+            raise Malformed(f"message {i}: a system message after {before} and before {after}")
+        if role == "assistant" and before not in ("user", "system"):
+            raise Malformed(f"message {i}: a reply after {before}")
+        if role == "user" and before == "user":
+            raise Malformed(f"message {i}: two user messages in a row")
+        content = m["content"] if isinstance(m["content"], list) else []
+        called = {b["id"] for b in content if b.get("type") == "tool_use"}
+        if role == "assistant" and called:
+            nxt = messages[i + 1] if after else None
+            answered = {b.get("tool_use_id") for b in (nxt["content"] if nxt and isinstance(nxt["content"], list) else [])}
+            if after is not None and (nxt is None or nxt["role"] != "user" or not called <= answered):
+                raise Malformed(f"message {i}: a tool call not answered by the next message")
+        if role == "user" and any(b.get("type") == "tool_result" for b in content):
+            prev = messages[i - 1]
+            asked = {b["id"] for b in (prev["content"] if isinstance(prev["content"], list) else []) if b.get("type") == "tool_use"}
+            if prev["role"] != "assistant" or not {b["tool_use_id"] for b in content if b.get("type") == "tool_result"} <= asked:
+                raise Malformed(f"message {i}: a tool result with no call before it")
 
 
 class ScriptOver(Unanswered, AssertionError):
