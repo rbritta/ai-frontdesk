@@ -206,6 +206,27 @@ def test_chat_runs_the_console_over_the_deployment(tmp_path, monkeypatch, capsys
     assert (clinic / ".frontdesk" / "frontdesk.db").is_file() and (clinic / ".recall").is_dir()
 
 
+def test_chat_with_a_script_tries_the_desk_with_no_model(tmp_path, monkeypatch, capsys):
+    """The example's script, typed as it says: the documents searched, the team called, nothing signed in to."""
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+
+    def nobody(config):
+        raise AssertionError("no model is opened")
+
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", nobody)
+    typed_lines = iter(["what time do you open on Saturday?", "how much is an implant?", "/back", "thanks!", "and again?", "/quit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed_lines))
+    assert main(["chat", "--config", str(clinic), "--as", "+1", "--scripted", str(clinic / "scripted.py")]) == 0
+    out = capsys.readouterr().out
+    assert "desk: On Saturday we're open from 9:00 to 13:00, and Monday to Friday from 8:00 to 18:00." in out
+    assert "team: #1 needs a person [prices]: subject: prices" in out and "desk: You're welcome! Write any time." in out
+    assert "model: the script is over" in out, "one more line than the script holds is said, and the console goes on"
+    (tmp_path / "none.py").write_text("x = 1\n", encoding="utf-8")
+    assert main(["chat", "--config", str(clinic), "--scripted", str(tmp_path / "none.py")]) == 2
+    assert "sets no `model`" in capsys.readouterr().err
+
+
 def test_check_shows_the_appointments_part_when_an_agenda_is_configured(capsys):
     assert main(["check", "--offline", "--config", str(CLINIC)]) == 0
     out = capsys.readouterr().out

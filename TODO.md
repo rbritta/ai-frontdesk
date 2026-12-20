@@ -23,6 +23,6 @@ What is planned, in the order it will be built. What is done is in the [changelo
 - More than one process on one store.
 - Reading the yes: today the code makes sure the person was asked about the day and the time, and wrote back; that the reply agreed is the model's reading.
 - The subject checked beside the model's label (by code, or by a small classifier run alongside), since the mode of a subject depends on it.
-- The console without a model (`chat --replay`), to try the harness with nothing to sign in to.
+- The console replaying a recorded eval case (`chat --replay`): `--scripted` runs it with no model, but the replies are written by hand.
 - What the agenda knows of the person, shown to the model when the deployment chooses to.
 - The agenda telling the desk what changed, instead of the desk reading it at every pass.

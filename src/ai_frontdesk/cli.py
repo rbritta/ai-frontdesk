@@ -20,6 +20,11 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument("--config", help="the deployment's frontdesk.toml (default: the one here or above)")
     chat.add_argument("--as", dest="address", default="you", help="who is writing: an address, as a phone number would be")
     chat.add_argument("--name", help="the name the channel would show for them")
+    chat.add_argument(
+        "--scripted",
+        metavar="FILE",
+        help="a Python file that sets `model`, such as a ScriptedModel: no model is called (examples/clinic/scripted.py)",
+    )
     check = commands.add_parser(
         "check", help="read the configuration, open the agenda and check its answers, and say what the agent would be told"
     )
@@ -85,6 +90,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ai-frontdesk: a person is named by their number at the desk, such as #5, not {args.person!r}", file=sys.stderr)
             return 2
         return export(config, int(number)) if args.command == "export" else forget(config, int(number), args.yes)
+    if args.scripted:
+        try:
+            model = scripted(args.scripted)
+        except (OSError, LookupError, SyntaxError) as e:
+            print(f"ai-frontdesk: --scripted: {e}", file=sys.stderr)
+            return 2
+        return talk(config, args.address, args.name, model)
     return talk(config, args.address, args.name)
 
 
@@ -282,10 +294,20 @@ def forget(config, contact_id: int, yes: bool) -> int:
     return 0
 
 
-def talk(config, address: str, name: str | None) -> int:
+def scripted(path: str):
+    """The model a script sets, as `model`."""
+    import runpy
+
+    found = runpy.run_path(path).get("model")
+    if not hasattr(found, "respond"):
+        raise LookupError(f"{path} sets no `model` (a ScriptedModel, or anything with `respond`)")
+    return found
+
+
+def talk(config, address: str, name: str | None, model=None) -> int:
     from .console import Console
 
-    return with_desk(config, lambda desk: Console(desk, address, name).run())
+    return with_desk(config, lambda desk: Console(desk, address, name).run(), model=model)
 
 
 def serve(config, host: str, port: int) -> int:
@@ -336,14 +358,14 @@ def _interrupt(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
-def with_desk(config, use, wait_for_agenda: bool = False) -> int:
+def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
     """Open the deployment (its knowledge, its agenda, the model), hand its front desk to `use`, and close it."""
     from .agenda import AgendaError
     from .agent import Frontdesk
     from .mcp import McpError
 
     try:
-        with Frontdesk.open(config, wait_for_agenda=wait_for_agenda) as desk:
+        with Frontdesk.open(config, model, wait_for_agenda=wait_for_agenda) as desk:
             use(desk)
     except (McpError, AgendaError) as e:
         print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)

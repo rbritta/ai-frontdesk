@@ -29,6 +29,7 @@ from typing import Callable
 from .agent import Frontdesk, Inbound, Outbound
 from .config import COMMANDS
 from .files import Attachment
+from .model import Unanswered
 from .operator import Recorder
 from .store import Contact
 from .team import TeamDesk, announce, listing
@@ -67,7 +68,10 @@ class Console:
         if not line:
             return True
         if not line.startswith("/"):
-            self.show(self.desk.receive(Inbound(address=self.address, text=line, name=self.name)))
+            try:
+                self.show(self.desk.receive(Inbound(address=self.address, text=line, name=self.name)))
+            except Unanswered as e:  # a scripted model with no reply left
+                self.out(f"model: {e}")
             return True
         command, _, rest = line[1:].partition(" ")
         rest = rest.strip()

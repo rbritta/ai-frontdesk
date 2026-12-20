@@ -57,7 +57,7 @@ class ScriptedModel:
         self.requests.append(request)
         well_formed(messages)
         if not self.steps:
-            raise ScriptOver("the script is over: the harness asked the model for one more reply than the test wrote")
+            raise ScriptOver("the script is over: the harness asked the model for one more reply than it holds")
         step = self.steps.pop(0)
         if callable(step):
             step = step(request)
@@ -104,7 +104,7 @@ def well_formed(messages: list[dict]) -> None:
 
 
 class ScriptOver(Unanswered, AssertionError):
-    """The harness asked a scripted model for more replies than the test wrote."""
+    """The harness asked a scripted model for more replies than its script holds."""
 
 
 class NotRecorded(Unanswered, LookupError):
