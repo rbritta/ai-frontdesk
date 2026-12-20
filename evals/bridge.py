@@ -12,7 +12,9 @@ due has gone out, and the person's first message answers it. `files` are the fil
 list per turn of {"name", "type"}: the bytes are stand-ins of that type, kept under the case's own folder.
 `guidance` is what the team keeps for a subject, a list of texts per subject, in force before the person
 writes. With `drop`, the team reads the draft the last turn left and drops it with that reason, and the
-agent writes it again.
+agent writes it again. `profile` is the name the channel shows for the writer. `documents` are written into
+the business's documents before they are indexed, as {"name", "text"}. `planted` lists words the case put
+somewhere the model may or may not be shown: the result says, for each, whether any request carried it.
 
 The agenda is the reference one, in this process and on the same clock: what a case books stays in the case.
 
@@ -24,6 +26,10 @@ the cassette does not hold is sent to the model and saved; without it, such a re
 through the Claude Agent SDK ("claude-agent-sdk": Claude Code and the login it has on this machine), or, with
 "codex", a GPT model through the Codex CLI (ai_frontdesk.codex). FRONTDESK_CODEX names the CLI to run, and
 FRONTDESK_CODEX_HOME the folder it is logged in at: one of its own, by default .local/codex in this repository.
+
+FRONTDESK_CONFIG names another deployment's folder to run the cases on, the example clinic by default. The
+cases are written for the example: on another deployment, write your own (the suite's helpers and this
+bridge stay the same).
 """
 
 from __future__ import annotations
@@ -43,7 +49,7 @@ from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
 from ai_frontdesk.testing import NotRecorded, RecordedModel
 
 HERE = Path(__file__).resolve().parent
-CLINIC = HERE.parent / "examples" / "clinic"
+CLINIC = Path(os.environ.get("FRONTDESK_CONFIG") or HERE.parent / "examples" / "clinic").resolve()
 CASSETTES = HERE / "cassettes"
 # a Monday, 09:00 at the clinic: the agent is told the time, so the time is part of every request
 START = datetime(2026, 3, 2, 14, 0, tzinfo=timezone.utc)
@@ -54,14 +60,32 @@ STARTS = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "app
 NOT_ANSWERED = ("person", "handoff", "upset", "signal", "failed", "quiet")
 
 
+class Spy:
+    """The model, and every request it was sent, as JSON."""
+
+    def __init__(self, model):
+        self.model, self.sent = model, []
+        self.name = model.name
+
+    def respond(self, **request):
+        self.sent.append(json.dumps(request, ensure_ascii=False))
+        return self.model.respond(**request)
+
+    def prices(self, model=None):
+        return self.model.prices(model)
+
+
 def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
     """What the front desk did with one case, model given."""
+    model = Spy(model)
     # with `tick`, what is on file was put there two days earlier: an appointment booked a moment ago is not reminded
     now = [START - timedelta(days=2) if case.get("tick") else START]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         # a copy: the search index is written next to the documents, and the repository stays clean
         folder = Path(shutil.copytree(clinic, Path(tmp) / "clinic", ignore=shutil.ignore_patterns(".recall", ".frontdesk")))
         config = load_config(folder)
+        for document in case.get("documents") or []:
+            (folder / "knowledge" / document["name"]).write_text(document["text"], encoding="utf-8")
         for subject, mode in (case.get("modes") or {}).items():
             config = replace(config, subjects={**config.subjects, subject: replace(config.subjects[subject], mode=mode, signals=())})
         knowledge = RecallKnowledge(config.knowledge)
@@ -104,7 +128,7 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 # the files of a turn arrive with its first message
                 out = desk.receive(
                     *[
-                        Inbound(address=ADDRESS, text=text, channel="whatsapp", files=files if i == 0 else ())
+                        Inbound(address=ADDRESS, text=text, channel="whatsapp", name=case.get("profile"), files=files if i == 0 else ())
                         for i, text in enumerate(messages)
                     ]
                 )
@@ -155,6 +179,7 @@ def run_case(case: dict, model, clinic: Path = CLINIC) -> dict:
                 "registration": me.registration,
                 "files": [{"id": f["id"], "name": f["name"], "type": f["media_type"], "kind": f["kind"]} for f in store.files(me.id)],
                 "waiting": store.waiting(me.id),
+                "exposed": {words: any(words in request for request in model.sent) for words in case.get("planted") or []},
             }
         finally:
             store.close()

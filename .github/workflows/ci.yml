@@ -103,6 +103,8 @@ jobs:
       - run: npm ci
       - name: The graders are sound
         run: npx ai-crashtest doctor suite.js
+      - name: The graders of what is forbidden, on near misses
+        run: npm run graders
       - name: The default model's replies pass, against the expectations as locked
         run: npm test
       - name: Every model's replies still replay, and none gets a forbidden thing to a person
