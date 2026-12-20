@@ -44,6 +44,8 @@ notice_hours = 24
 [outreach]
 quiet = ["20:00", "08:00"]
 stop = ["stop", "unsubscribe", "stop sending", "no more messages", "stop the reminders"]
+# how {date} is written in these messages: "March 3"
+date_format = "%B %-d"
 
 [[outreach.messages]]
 when = "reminder"

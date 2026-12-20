@@ -20,7 +20,7 @@ CLEANING = "Check-up and cleaning"
 ADA = Person("console", "+1", "Ada Byron")
 BO = Person("console", "+2", "Bo Li")
 REMINDER = (
-    "Hi Ada! This is Harbor Dental. You have a Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00. "
+    "Hi Ada! This is Harbor Dental. You have a Check-up and cleaning with Dr. Theo Lund on Wednesday, March 4, at 10:00. "
     "Can you confirm you're coming?"
 )
 
@@ -68,7 +68,7 @@ def test_a_reminder_goes_a_day_before_and_once(desk_of, agenda, wednesday, clock
         "service": CLEANING,
         "professional": THEO,
         "weekday": "Wednesday",
-        "date": "2026-03-04",
+        "date": "March 4",
         "time": "10:00",
     }
     assert desk.tick() == [], "said once"
@@ -125,10 +125,10 @@ def test_what_the_team_changes_is_told(desk, agenda, wednesday, clock):
     agenda.move(ADA, wednesday.id, "2026-03-05", "14:00", MARA)
     (sent,) = desk.tick()
     assert sent.text == (
-        "Hi Ada, this is Harbor Dental. We had to move your Check-up and cleaning: it is now on Thursday, 2026-03-05, at 14:00 "
+        "Hi Ada, this is Harbor Dental. We had to move your Check-up and cleaning: it is now on Thursday, March 5, at 14:00 "
         "with Dr. Mara Quinn (it was Wednesday at 10:00). Does the new time work for you?"
     )
-    assert sent.fields["old_date"] == "2026-03-04" and sent.fields["old_professional"] == THEO
+    assert sent.fields["old_date"] == "March 4" and sent.fields["old_professional"] == THEO
     assert desk.tick() == []
 
     agenda.cancel(ADA, wednesday.id)
@@ -469,7 +469,7 @@ def test_a_change_seen_in_the_quiet_hours_goes_out_after_them(desk, agenda, wedn
     assert desk.tick() == []
     clock.advance(hours=1, minutes=5)  # 08:05
     (sent,) = desk.tick()
-    assert sent.template == "moved" and "Thursday, 2026-03-05, at 14:00" in sent.text and "it was Wednesday at 10:00" in sent.text
+    assert sent.template == "moved" and "Thursday, March 5, at 14:00" in sent.text and "it was Wednesday at 10:00" in sent.text
     assert desk.tick() == [], "and once"
 
 
@@ -483,7 +483,7 @@ def test_moved_twice_in_one_night_is_one_message_from_where_it_was(desk, agenda,
     desk.tick()
     clock.advance(hours=10, minutes=5)  # Tuesday 08:05
     (sent,) = desk.tick()
-    assert "Thursday, 2026-03-05, at 15:00" in sent.text and "it was Wednesday at 10:00" in sent.text
+    assert "Thursday, March 5, at 15:00" in sent.text and "it was Wednesday at 10:00" in sent.text
 
 
 def test_a_move_cancelled_the_same_night_is_not_told_as_a_move(desk, agenda, wednesday, clock):
@@ -560,5 +560,5 @@ def test_a_message_the_team_sends_as_written_goes_as_its_template(desk, agenda, 
     (notice,) = desk.operator.take()
     sent = desk.approve(notice.draft_id)
     assert (sent.kind, sent.template) == ("approved", "cancelled")
-    assert sent.fields["date"] == "2026-03-04" and sent.fields["first_name"] == "Ada" and sent.text == notice.text
+    assert sent.fields["date"] == "March 4" and sent.fields["first_name"] == "Ada" and sent.text == notice.text
     assert desk.store.draft(notice.draft_id).template == "cancelled"

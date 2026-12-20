@@ -117,6 +117,12 @@ class ConfigError(ValueError):
     pass
 
 
+def write_date(day: date, form: str) -> str:
+    """A date as `form` writes it (strftime), with %-d and %-m, the day and the month without a leading zero,
+    on every system: "%B %-d" is "March 3"."""
+    return day.strftime(form.replace("%-d", str(day.day)).replace("%-m", str(day.month)))
+
+
 @dataclass(frozen=True)
 class Business:
     name: str
@@ -826,7 +832,7 @@ def _outreach(data: dict, messages: dict[str, str], agenda: AgendaConfig | None)
         raise ConfigError("[outreach]: `weekdays` is the seven names, from Monday")
     date_format = _text(o, "date_format", "[outreach]", "%Y-%m-%d")
     try:
-        written = date(2026, 1, 2).strftime(date_format)
+        written = write_date(date(2026, 1, 2), date_format)
     except ValueError:
         written = ""
     if not any(c.isdigit() for c in written):

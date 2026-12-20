@@ -203,6 +203,16 @@ def reaching(rule: dict | None = None, messages: dict | None = None, with_agenda
     return data
 
 
+def test_a_date_in_the_messages_the_desk_starts_can_be_written_as_people_write_it():
+    from datetime import date
+
+    from ai_frontdesk.config import write_date
+
+    assert write_date(date(2026, 3, 4), "%B %-d") == "March 4", "with no leading zero, on Windows too"
+    assert write_date(date(2026, 3, 4), "%-d/%-m/%Y") == "4/3/2026" and write_date(date(2026, 3, 4), "%d/%m/%Y") == "04/03/2026"
+    assert load_config(CLINIC).outreach.date_format == "%B %-d", "the example tells a person no date in figures"
+
+
 def test_the_messages_the_desk_starts():
     example = load_config(CLINIC).outreach
     assert [(r.when, r.mode, r.hours) for r in example.rules] == [

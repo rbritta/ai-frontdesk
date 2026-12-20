@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 
 from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person
 from . import guards
-from .config import Config, OutreachConfig, OutreachRule
+from .config import Config, OutreachConfig, OutreachRule, write_date
 from .mcp import McpError
 from .operator import Notice
 from .store import Contact
@@ -279,7 +279,7 @@ def fields(desk_config: Config, config: OutreachConfig, occasion: Occasion, cont
 
     def day(d: str) -> tuple[str, str]:
         when = date.fromisoformat(d)
-        return config.weekdays[when.weekday()], when.strftime(config.date_format)
+        return config.weekdays[when.weekday()], write_date(when, config.date_format)
 
     weekday, written = day(a.date)
     filled = {

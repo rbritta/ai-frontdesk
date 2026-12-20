@@ -52,7 +52,7 @@ ANSWER = "We're open Monday to Friday, 8:00 to 18:00, and Saturday 9:00 to 13:00
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 1200
 THEO, CLEANING = "Dr. Theo Lund", "Check-up and cleaning"
 REMINDER = (
-    "Hi Ada! This is Harbor Dental. You have a Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00. "
+    "Hi Ada! This is Harbor Dental. You have a Check-up and cleaning with Dr. Theo Lund on Wednesday, March 4, at 10:00. "
     "Can you confirm you're coming?"
 )
 LATE = "Message failed to send because more than 24 hours have passed since the customer last replied to this number."
@@ -673,7 +673,7 @@ def test_a_started_message_goes_as_its_template_to_someone_who_has_not_written(r
         "service": CLEANING,
         "professional": THEO,
         "weekday": "Wednesday",
-        "date": "2026-03-04",
+        "date": "March 4",
         "time": "10:00",
     }, "the fields the approved text uses, and no other"
     assert channel.desk.store.messages(1)[-1]["text"] == REMINDER, "on record as the text the template stands for"
