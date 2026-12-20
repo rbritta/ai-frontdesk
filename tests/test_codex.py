@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -493,3 +494,35 @@ def test_a_cli_that_is_not_there_or_does_not_answer(tmp_path):
         CodexModel(SOL, home=tmp_path / "h", command=[sys.executable, str(slow)], timeout=0.5).respond(
             system="s", tools=TOOLS, messages=HELLO
         )
+
+
+# a program that starts one that holds its pipes, as `npx` or a `.cmd` shim does: the one started ticks a file
+# while it lives
+LAUNCHER = """
+import subprocess, sys, time
+subprocess.Popen([sys.executable, "-c", "import sys, time\\nfor _ in range(100):\\n    open(sys.argv[1], 'a').write('.')\\n    time.sleep(0.1)", sys.argv[1]])
+if sys.argv[2] == "stays":
+    time.sleep(10)
+"""
+
+
+def ticking(path: Path) -> bool:
+    """Whether what writes to `path` is still alive."""
+    before = path.stat().st_size if path.exists() else 0
+    time.sleep(0.5)
+    return (path.stat().st_size if path.exists() else 0) > before
+
+
+@pytest.mark.parametrize("launcher", ["stays", "leaves"])
+def test_a_cli_whose_child_holds_the_pipes_is_not_waited_for(tmp_path, launcher):
+    program, ticks = tmp_path / "launcher.py", tmp_path / "ticks"
+    program.write_text(LAUNCHER, encoding="utf-8")
+    model = CodexModel(SOL, home=tmp_path / "h", command=[sys.executable, str(program), str(ticks), launcher], timeout=1)
+    model._checked = True
+    start = time.monotonic()
+    with pytest.raises(ModelError, match="did not answer in 1 seconds"):
+        model.respond(system="s", tools=TOOLS, messages=HELLO)
+    assert time.monotonic() - start < 5
+    if launcher == "stays" or sys.platform != "win32":
+        # on Windows the child is reached through the launcher: one that left leaves it where it is
+        assert not ticking(ticks), "what the launcher started is stopped with it"

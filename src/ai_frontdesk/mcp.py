@@ -11,11 +11,12 @@ import os
 import queue
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from . import __version__
+from . import __version__, children
 
 PROTOCOL = "2025-06-18"
 
@@ -46,6 +47,8 @@ class StdioTransport:
                 stdout=subprocess.PIPE,
                 # the server's log is the server's: it goes where this process's errors go
                 stderr=None,
+                # a group of its own: a launcher's child that holds the pipes is stopped with it
+                **children.alone(),
             )
         except OSError as e:
             raise McpError(f"could not start the server ({' '.join(command)}): {e}") from e
@@ -57,8 +60,10 @@ class StdioTransport:
         self._reader.start()
 
     def _read(self) -> None:
-        for line in self._stdout:
-            self._lines.put(line)
+        # the pipe is closed here, when it ends, and not by `close`, which would wait for this read to end
+        with self._stdout:
+            for line in self._stdout:
+                self._lines.put(line)
         self._lines.put(None)
 
     def send(self, message: dict) -> dict | None:
@@ -69,9 +74,11 @@ class StdioTransport:
             raise McpError(f"the server is gone: {e}") from e
         if "id" not in message:
             return None
+        # one time for the answer, however many other lines come first
+        end = time.monotonic() + self.timeout
         while True:
             try:
-                line = self._lines.get(timeout=self.timeout)
+                line = self._lines.get(timeout=max(0.0, end - time.monotonic()))
             except queue.Empty:
                 raise McpError(f"the server did not answer {message['method']} in {self.timeout:g} s") from None
             if line is None:
@@ -94,11 +101,13 @@ class StdioTransport:
         try:
             process.wait(timeout=min(self.timeout, 2.0))
         except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        # the reader ends when the process's stdout does; only then is the pipe closed, from this side too
-        self._reader.join(timeout=5)
-        self._stdout.close()
+            children.stop(process)
+        # the reader ends when the server's stdout does; something the server started may still hold it, and
+        # is stopped too where it can be reached. Whatever still holds it then, this does not wait for
+        self._reader.join(timeout=1)
+        if self._reader.is_alive():
+            children.stop(process)
+            self._reader.join(timeout=1)
 
 
 class HttpTransport:
@@ -118,12 +127,20 @@ class HttpTransport:
         if self.protocol:
             headers["MCP-Protocol-Version"] = self.protocol
         request = urllib.request.Request(self.url, data=json.dumps(message).encode("utf-8"), headers=headers, method="POST")
+        end = time.monotonic() + self.timeout
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 (the URL is the deployment's own)
                 self._session = response.headers.get("Mcp-Session-Id") or self._session
                 if "id" not in message:
                     return None
-                body = response.read().decode("utf-8", "replace")
+                # read as it comes, against one time for the whole answer: a server that sends a little now
+                # and then is no answer
+                chunks = []
+                while chunk := response.read1(65536):
+                    chunks.append(chunk)
+                    if time.monotonic() > end:
+                        raise McpError(f"the server did not answer {message['method']} in {self.timeout:g} s")
+                body = b"".join(chunks).decode("utf-8", "replace")
                 kind = response.headers.get("Content-Type", "")
         except urllib.error.HTTPError as e:
             # the error is the response, with its body open: closed here, not whenever it is collected

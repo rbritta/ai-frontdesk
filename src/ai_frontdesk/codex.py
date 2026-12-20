@@ -21,6 +21,7 @@ here to run the same cases on another vendor's models; docs/MODELS.md says how t
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -30,6 +31,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from . import children
 from .config import ModelConfig, Prices
 from .flat import as_json
 from .model import ModelError, ModelReply, Usage
@@ -343,19 +345,18 @@ def _last(err: str) -> str:
 
 def _run(args: list, stdin: str, env: dict, cwd: str, timeout: float) -> tuple:
     try:
-        done = subprocess.run(
-            args,
-            # as bytes: in text mode, Windows would turn every line break of the conversation into two characters
-            input=stdin.encode("utf-8"),
-            env=env,
-            cwd=cwd,
-            timeout=timeout,
-            capture_output=True,
-            # on Windows, no console window per request
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        # a group of its own: `codex` is often a launcher, and what it starts holds the pipes too
+        process = subprocess.Popen(
+            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd, **children.alone(window=False)
         )
     except FileNotFoundError as e:
         raise ModelError(f"the Codex CLI was not found ({args[0]}): install it, or say where it is in [model] command") from e
+    try:
+        # as bytes: in text mode, Windows would turn every line break of the conversation into two characters
+        out, err = process.communicate(stdin.encode("utf-8"), timeout=timeout)
     except subprocess.TimeoutExpired as e:
+        children.stop(process)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.communicate(timeout=1)  # what is left in the pipes, which closes them, if nothing still holds them
         raise ModelError(f"Codex did not answer in {timeout:g} seconds") from e
-    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+    return process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")

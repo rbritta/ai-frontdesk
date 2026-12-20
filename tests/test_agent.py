@@ -418,6 +418,24 @@ def test_a_turn_stops_when_it_has_taken_too_long(desk_of, monkeypatch):
     assert "the turn took longer than 180 seconds" in desk.operator.take()[0].reason
 
 
+def test_a_model_that_does_not_answer_is_not_waited_for_past_the_turns_time(desk_of, config, monkeypatch):
+    """A connector's own timeout may count the silence between bytes: a model that sends a little now and then
+    would hold the turn, and its thread, for as long as it liked."""
+    short = dataclasses.replace(config, limits=dataclasses.replace(config.limits, turn_seconds=0.3))
+    desk = desk_of(lookup(), [say(ANSWER)], config=short)
+    release = threading.Event()
+    asked = desk.model.respond
+    monkeypatch.setattr(desk.model, "respond", lambda **request: release.wait(10) and asked(**request))
+    start = time.monotonic()
+    try:
+        out = desk.receive(Inbound("+1", "hours?"))
+    finally:
+        release.set()
+    assert time.monotonic() - start < 5
+    assert texts(out)[-1] == desk.config.message("trouble")
+    assert "the turn took longer than 0.3 seconds" in desk.operator.take()[0].reason
+
+
 def test_a_turn_stops_at_the_limit_of_model_calls(desk_of, config):
     limited = dataclasses.replace(config, limits=dataclasses.replace(config.limits, rounds=3))
     desk = desk_of(lookup(), [call("search_info", query="again")], [call("search_info", query="and again")], config=limited)

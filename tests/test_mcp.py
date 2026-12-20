@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -88,6 +89,55 @@ def test_what_is_not_the_answer_is_skipped(tmp_path):
         client.close()
 
 
+# a server that answers `initialize` and then only talks: `tools/list` gets a line that is not the answer
+# every tenth of a second, for five seconds
+TALKER = (
+    "import sys, json, time\n"
+    "for line in sys.stdin:\n"
+    "    msg = json.loads(line)\n"
+    "    if msg.get('method') == 'initialize':\n"
+    "        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {}}), flush=True)\n"
+    "    elif 'id' in msg:\n"
+    "        for _ in range(50):\n"
+    "            print('still starting...', flush=True); time.sleep(0.1)\n"
+)
+
+
+def test_a_server_that_talks_without_answering_has_the_same_time(tmp_path):
+    client = McpClient.stdio([PYTHON, "-c", TALKER], timeout=0.5)
+    start = time.monotonic()
+    try:
+        with pytest.raises(McpError, match="did not answer tools/list in 0.5 s"):
+            client.tools()
+        assert time.monotonic() - start < 3
+    finally:
+        client.close()
+
+
+# a launcher whose child holds the server's stdout after the server is gone: it ticks a file while it lives
+LAUNCHED = (
+    "import subprocess, sys, json\n"
+    "subprocess.Popen([sys.executable, '-c', 'import sys, time\\nfor _ in range(100):\\n    open(sys.argv[1], \"a\").write(\".\")\\n    time.sleep(0.1)', sys.argv[1]])\n"
+    "for line in sys.stdin:\n"
+    "    msg = json.loads(line)\n"
+    "    if 'id' in msg:\n"
+    "        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {}}), flush=True)\n"
+)
+
+
+def test_closing_a_server_whose_child_holds_its_pipe_does_not_wait_for_the_child(tmp_path):
+    ticks = tmp_path / "ticks"
+    client = McpClient.stdio([PYTHON, "-c", LAUNCHED, str(ticks)])
+    start = time.monotonic()
+    client.close()
+    assert time.monotonic() - start < 5
+    if sys.platform != "win32":
+        # on Windows the child is reached through the server, which is gone by then
+        before = ticks.stat().st_size
+        time.sleep(0.5)
+        assert ticks.stat().st_size == before, "the server's child is stopped with it"
+
+
 def test_a_server_gone_after_starting(tmp_path):
     client = McpClient.stdio(served(tmp_path))
     client.transport._process.kill()
@@ -138,6 +188,20 @@ def http():
                 answer["result"] = results[message["method"]]
             else:
                 answer["error"] = {"code": -32601, "message": "method not found"}
+            if stub.mode == "drip":
+                data = json.dumps(answer).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                try:
+                    for i in range(len(data)):  # a byte every twentieth of a second
+                        self.wfile.write(data[i : i + 1])
+                        self.wfile.flush()
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+                return
             if stub.mode == "sse":
                 other = json.dumps({"jsonrpc": "2.0", "method": "notifications/progress"})
                 data = f"event: message\ndata: {other}\n\nevent: message\ndata: {json.dumps(answer)}\n\n".encode()
@@ -242,3 +306,12 @@ def test_transports_close_quietly(tmp_path):
     transport.close()
     transport.close()
     HttpTransport("http://127.0.0.1:9").close()
+
+
+def test_a_server_at_a_url_that_answers_a_byte_at_a_time_has_the_same_time(http):
+    client = McpClient.http(http.url, timeout=0.5)
+    http.mode = "drip"
+    start = time.monotonic()
+    with pytest.raises(McpError, match="did not answer tools/list in 0.5 s"):
+        client.tools()
+    assert time.monotonic() - start < 3

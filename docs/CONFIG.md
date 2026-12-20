@@ -61,7 +61,7 @@ What a new person is asked, one table per field, in order. The agent collects it
 | `effort` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`. |
 | `max_tokens` | `2048` | The longest reply, in tokens (256 or more). |
 | `fallbacks` | `true` | On the API, a request the safety classifiers decline is tried on another model within the same call. |
-| `timeout` | `60` | Seconds one model call may take. |
+| `timeout` | `60` | Seconds one model call may take; `300` with `codex` and `claude-agent-sdk`, whose program is stopped then. With `anthropic` it is the API client's timeout, which counts the silence between bytes: `[limits] turn_seconds` is the bound on the whole call. |
 | `retries` | `1` | How many times the API's client tries a call again. |
 | `command` | none | The program to run, with `codex` or `claude-agent-sdk`, when it is not the default one. |
 | `home` | `.frontdesk/codex` | With `codex`: the folder its login is kept in, and nothing else. |
@@ -72,7 +72,7 @@ What a new person is asked, one table per field, in order. The agent collects it
 | Key | Default | |
 |---|---|---|
 | `rounds` | `6` | Model calls in one turn. Past it the person gets `trouble` and a person is called. |
-| `turn_seconds` | `180` | How long one turn may take, the same way. |
+| `turn_seconds` | `180` | How long one turn may take, the same way. It is wall-clock time: a model still answering then is not waited for. |
 | `session_idle_hours` | `12` | After this silence, the next message starts a new conversation (a new request prefix) from the person's record. |
 | `session_messages` | `80` | And past this many messages. |
 | `guidance` | `12` | Pieces of guidance the team may keep for one subject. |

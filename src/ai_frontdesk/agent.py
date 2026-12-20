@@ -16,6 +16,7 @@ the team edited a draft, a person handled a stretch) is appended as a message fr
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import threading
@@ -35,7 +36,7 @@ from .config import Config, Subject
 from .files import Attachment
 from .knowledge import Knowledge
 from .mcp import McpError
-from .model import Model, ModelError, Unanswered
+from .model import Model, ModelError, ModelReply, Unanswered
 from .operator import Notice, Operator, Recorder, Waiting
 from .prompt import about_them, build, context, prefix_hash
 from .store import Contact, Conversation, Draft, Store, parse_stamp, utcnow
@@ -590,10 +591,15 @@ class _TurnRun:
         while True:
             if self.calls >= self.config.limits.rounds:
                 return self.fail("the turn took more steps than the limit allows")
-            if time.perf_counter() - self.started > self.config.limits.turn_seconds:
+            left = self.config.limits.turn_seconds - (time.perf_counter() - self.started)
+            if left <= 0:
                 return self.fail(f"the turn took longer than {self.config.limits.turn_seconds:g} seconds")
             try:
-                reply = desk.model.respond(system=desk.prompt.system, tools=desk.tools, messages=self.transcript)
+                # the model is waited for as long as the turn has left, whatever its connector does
+                reply = _within(left, lambda: desk.model.respond(system=desk.prompt.system, tools=desk.tools, messages=self.transcript))
+            except _Late:
+                log.warning("the model was still answering when the turn's time ran out: its reply will be dropped")
+                return self.fail(f"the turn took longer than {self.config.limits.turn_seconds:g} seconds")
             except ModelError as e:
                 return self.fail(f"the model could not be reached ({e})")
             except Unanswered:
@@ -873,3 +879,31 @@ def _text(content) -> str:
     if isinstance(content, list):
         return " ".join(b.get("text", "") for b in content if isinstance(b, dict))
     return str(content or "")
+
+
+class _Late(Exception):
+    """What `_within` waited for was still running when its time ran out."""
+
+
+def _within(seconds: float, work: Callable[[], ModelReply]) -> ModelReply:
+    """`work()` on a thread of its own, waited for `seconds` at most. A model connector's own timeout may
+    not be one: an HTTP client's counts the silence between bytes, not the whole answer. Past `seconds`,
+    `_Late`, and the thread is left to end on its own: a daemon, so it cannot keep the process from leaving."""
+    done = threading.Event()
+    outcome: list = []
+    context = contextvars.copy_context()  # the turn's span, so that what the call traces is under it
+
+    def run() -> None:
+        try:
+            outcome.append(context.run(work))
+        except BaseException as e:  # noqa: BLE001 - raised again where the turn waits
+            outcome.append(e)
+        finally:
+            done.set()
+
+    threading.Thread(target=run, daemon=True, name="frontdesk-model").start()
+    if not done.wait(seconds):
+        raise _Late
+    if isinstance(outcome[0], BaseException):
+        raise outcome[0]
+    return outcome[0]

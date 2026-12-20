@@ -229,7 +229,7 @@ The prompt asks for the right behavior. These do not depend on it:
 
 11. **The team's rules apply to the agent's reading, not to its judgment.** Whether someone upset gets a person is `[team] upset`, applied by code to what `route` says. The agent does not book for someone past the limit of missed appointments, or change an appointment closer than the notice the business set: the tools refuse, and the agent can only hand over.
 
-Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error of any kind, a declined request, a reply cut short, a turn past its limit of model calls or past its time limit all end the same way: the fixed message, and a person. A model call has a timeout and a number of retries (`[model] timeout`, `retries`), and a turn has a time limit (`[limits] turn_seconds`), so a model that hangs keeps one person waiting for a while, not the channel.
+Messages that say who is answering, that a person was called, or that something failed are fixed text from `[messages]`, never written by the model. A model error of any kind, a declined request, a reply cut short, a turn past its limit of model calls or past its time limit all end the same way: the fixed message, and a person. A model call has a timeout and a number of retries (`[model] timeout`, `retries`), and a turn has a time limit (`[limits] turn_seconds`) in wall-clock time: a model that hangs, or answers a byte now and then, keeps one person waiting for a while, not the channel. A Codex run or an agenda server that does not answer in time is stopped with whatever it started.
 
 ## The conversation only grows
 
