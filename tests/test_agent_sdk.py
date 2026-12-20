@@ -111,8 +111,10 @@ class ClaudeCode:
                 }
                 # a real one asks more than once, and for more than this: what is not a request to a model is not read
                 for sent in (b"not json", json.dumps({"session": "started"}).encode(), *[json.dumps(self.request(body)).encode()] * 2):
-                    with pytest.raises(urllib.error.HTTPError, match="400"):
+                    with pytest.raises(urllib.error.HTTPError, match="400") as refused:
                         urllib.request.urlopen(urllib.request.Request(f"{api}/v1/messages?beta=true", data=sent, method="POST"))
+                    # the error holds the answer's connection open until it is closed
+                    refused.value.close()
             return {
                 "content": [],
                 "subtype": "success",
