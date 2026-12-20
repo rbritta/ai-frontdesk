@@ -254,7 +254,9 @@ def asked(config, name: str, provider: str):
 
 
 def main() -> int:
-    case = json.load(sys.stdin)
+    # the suite writes UTF-8; read as the console's encoding (cp1252 on Windows), an accented letter would reach
+    # the model as two other letters
+    case = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     name = case.get("model") or "claude-opus-5-5"
     config = load_config(CLINIC)
     provider = case.get("provider") or "anthropic"

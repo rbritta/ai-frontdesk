@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -335,6 +336,19 @@ def test_the_bridge_as_a_process_replays_and_refuses_what_is_not_recorded(bridge
     assert missing.returncode == 3 and missing.stdout == ""
     assert missing.stderr.startswith("not recorded: scripted.json holds no reply of scripted")
     assert process({**case, "attempt": 1}).returncode == 3, "another attempt is another recording"
+
+
+def test_the_bridge_reads_the_case_as_utf8_whatever_the_console_uses(bridge, monkeypatch, capsys, tmp_path):
+    """The suite writes the case in UTF-8. On Windows the console reads cp1252, and an accented letter would
+    reach the model as two other letters: the request would not be the one recorded on another system."""
+    said = "Você abre no sábado?"  # pt-BR
+    case = {"turns": [[said]], "model": "scripted", "cassettes": str(tmp_path)}
+    script = ScriptedModel([call("route", subject="information")], [say("Yes, from 9:00 to 13:00.")])
+    bridge.run_case(case, RecordedModel(tmp_path / "scripted.json", script))
+    written = json.dumps(case, ensure_ascii=False).encode("utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(written), encoding="cp1252"))
+    assert bridge.main() == 0
+    assert json.loads(capsys.readouterr().out)["text"] == "Yes, from 9:00 to 13:00."
 
 
 def test_a_recording_asks_the_provider_the_target_names(bridge, config, monkeypatch, tmp_path):
