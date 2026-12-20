@@ -20,7 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument("--config", help="the deployment's frontdesk.toml (default: the one here or above)")
     chat.add_argument("--as", dest="address", default="you", help="who is writing: an address, as a phone number would be")
     chat.add_argument("--name", help="the name the channel would show for them")
-    check = commands.add_parser("check", help="read the configuration, open the agenda, and say what the agent would be told")
+    check = commands.add_parser(
+        "check", help="read the configuration, open the agenda and check its answers, and say what the agent would be told"
+    )
     check.add_argument("--config")
     check.add_argument("--offline", action="store_true", help="do not open the agenda")
     corrected = commands.add_parser("corrections", help="the replies the team rewrote or dropped, as eval cases still to confirm (JSONL)")
@@ -123,16 +125,19 @@ def show(config, offline: bool = False) -> int:
             else "  an answer the team sends after the person's last 24 hours is tried as text, and the team is told when WhatsApp refuses it"
         )
     if config.agenda and not offline:
-        lines, opened = agenda_check(config)
+        lines, fine = agenda_check(config)
         for line in lines:
             print(line)
-        return 0 if opened else 1
+        return 0 if fine else 1
     return 0
 
 
 def agenda_check(config) -> tuple[list[str], bool]:
-    """Open the agenda as the desk would, and say what it offers. False when it did not open."""
+    """Open the agenda as the desk would, say what it offers, and read a little of it. False when it did not
+    open, or answered in a shape the desk does not read."""
     import os
+
+    from datetime import datetime
 
     from .agenda import AgendaError, open_agenda
     from .mcp import McpError
@@ -151,9 +156,13 @@ def agenda_check(config) -> tuple[list[str], bool]:
         lines.append(f"the agenda answers, with: {', '.join(sorted(t['name'] for t in agenda.client.tools()))}")
         if config.outreach and not agenda.lists:
             lines.append("warning: the agenda has no list_agenda, which [outreach] needs: the desk will start no message")
+        # what the desk reads, read once: an answer in another shape would show only in a conversation
+        today = datetime.now(config.business.zone).date()
+        problems = agenda.conformance(today)
+        lines += [f"error: the agenda's answer is not the contract's (docs/AGENDA.md): {p}" for p in problems]
     finally:
         agenda.close()
-    return lines, True
+    return lines, not problems
 
 
 def rules(config) -> list[str]:

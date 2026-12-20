@@ -39,7 +39,7 @@ ai-frontdesk check --config examples/clinic     # what the agent is told, the mo
 ai-frontdesk chat  --config examples/clinic     # talk to it; "/team" shows the team's side
 ```
 
-`check` reads the configuration and opens the agenda, and calls no model (`--offline` opens nothing). `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
+`check` reads the configuration, opens the agenda and reads a little of it (its services, two weeks of free times and of appointments) to say what in its answers is not the contract's shape, and calls no model (`--offline` opens nothing). `chat` calls Claude through the API, with the credentials the Anthropic SDK finds (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`). With `provider = "claude-agent-sdk"` under `[model]` it asks through Claude Code instead, signed in the way Claude Code is on the machine ([Models and cost](#models-and-cost)). The example is Harbor Dental, a made-up clinic, with an agenda of its own in a SQLite file.
 
 ## A deployment is one file
 

@@ -7,6 +7,7 @@ data, because there is no parameter to put it in."""
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -21,6 +22,8 @@ from .files import takes
 from .knowledge import Knowledge
 from .mcp import McpError
 from .store import Contact, Store
+
+log = logging.getLogger(__name__)
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MONTHS = (
@@ -196,6 +199,8 @@ class ToolBox:
         except McpError:
             return result(UNREACHED, error=True)
         except Exception as e:  # a tool's bug must not strand the conversation: the model is told, and can hand off
+            # and whoever runs the desk sees why: an agenda server's answer in another shape ends here, as a KeyError
+            log.exception("the tool %s failed", tool.name)
             return result(f"The tool failed ({type(e).__name__}). Do not retry it; hand the conversation off.", error=True)
 
     # --- the tools

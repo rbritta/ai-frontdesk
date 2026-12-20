@@ -53,6 +53,8 @@ How a server learns `done` and `missed` is its own business (a check-in, the pro
 
 A result goes in `structuredContent`, and as the same JSON in a text block for clients that read only text. The front desk reads either.
 
+`ai-frontdesk check` reads a little of a server to compare its answers with these shapes: `list_services`, the first service's `find_slots` for two weeks, and `list_agenda` for those weeks. It changes nothing, and says each field that is missing or of another kind. A tool that fails in a conversation is logged with its name and the error.
+
 ## What the server must refuse
 
 A refusal is a tool result with `isError` and a sentence a person could read: the agent is shown the sentence and works from it ("that time is no longer free: ask for the free times again"). A protocol error is for what is not a refusal: an unknown tool, a broken request.

@@ -10,6 +10,7 @@ that is how an agenda is read and said, and both sides know which time zone the 
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
@@ -140,6 +141,38 @@ class McpAgenda:
 
     def close(self) -> None:
         self.client.close()
+
+    def conformance(self, today: date) -> list[str]:
+        """What in the server's answers is not in the contract's shape, asking only what reads: the services,
+        the first one's free times for two weeks, and the agenda of those weeks when the server offers it.
+        Empty when the desk can read them all."""
+        problems: list[str] = []
+        end = (today + timedelta(days=14)).isoformat()
+        asks: list[tuple[str, dict, str, dict]] = [("list_services", {}, "services", SERVICE)]
+        try:
+            services = self._call("list_services").get("services")
+            first = services[0]["name"] if isinstance(services, list) and services and isinstance(services[0], dict) else None
+        except (AgendaError, McpError):
+            first = None
+        if first:
+            asks.append(("find_slots", {"service": first, "from": today.isoformat(), "to": end}, "slots", SLOT))
+        if self.lists:
+            asks.append(("list_agenda", {"from": (today - timedelta(days=2)).isoformat(), "to": end}, "appointments", BOOKED))
+        for tool, arguments, key, shape in asks:
+            try:
+                answer = self._call(tool, **arguments)
+            except (AgendaError, McpError) as e:
+                problems.append(f"{tool}: {e}")
+                continue
+            items = answer.get(key)
+            if not isinstance(items, list):
+                problems.append(f'{tool}: the answer has no list "{key}"')
+                continue
+            for i, item in enumerate(items):
+                problems += [f"{tool}: {key}[{i}]{wrong}" for wrong in _unlike(item, shape)]
+            if tool == "list_services" and not items:
+                problems.append("list_services: no service, so nothing can be booked")
+        return problems
 
     def _call(self, tool: str, **arguments) -> dict:
         result = self.client.call(tool, {k: v for k, v in arguments.items() if v is not None})
@@ -275,6 +308,35 @@ def open_agenda(config: AgendaConfig, root: str | Path) -> McpAgenda:
         return McpAgenda(McpClient.stdio(command, cwd=root, timeout=config.timeout))
     token = os.environ.get(config.token_env, "") if config.token_env else ""
     return McpAgenda(McpClient.http(config.url, headers={"Authorization": f"Bearer {token}"} if token else None, timeout=config.timeout))
+
+
+# what each item of an answer holds, as the desk reads it: a type, or the pattern a text must match
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+HOUR = re.compile(r"\d{2}:\d{2}")
+SERVICE: dict[str, object] = {"name": str, "minutes": int}
+SLOT = {"date": DAY, "time": HOUR, "professional": str, "minutes": int}
+APPOINTMENT = {"id": object, "date": DAY, "time": HOUR, "professional": str, "service": str, "minutes": int}
+BOOKED = {**APPOINTMENT, "person": {"channel": str, "address": str}}
+
+
+def _unlike(item: object, shape: dict, where: str = "") -> list[str]:
+    """How an item differs from its shape: each field missing or of another kind, said briefly."""
+    if not isinstance(item, dict):
+        return [f"{where} is not an object"]
+    problems = []
+    for key, kind in shape.items():
+        value = item.get(key)
+        if value is None:
+            problems.append(f"{where} has no `{key}`")
+        elif isinstance(kind, dict):
+            problems += _unlike(value, kind, f"{where}.{key}")
+        elif isinstance(kind, re.Pattern) and not (isinstance(value, str) and kind.fullmatch(value)):
+            problems.append(f"{where}: `{key}` is {value!r}, not {'YYYY-MM-DD' if kind is DAY else 'HH:MM'}")
+        elif kind is int and (isinstance(value, bool) or not str(value).isdigit()):
+            problems.append(f"{where}: `{key}` is {value!r}, not a whole number")
+        elif kind is str and not isinstance(value, str):
+            problems.append(f"{where}: `{key}` is {value!r}, not text")
+    return problems
 
 
 def _person(person: Person) -> dict:

@@ -8,7 +8,8 @@ import pytest
 import ai_frontdesk
 from ai_frontdesk import Frontdesk, Store
 from ai_frontdesk.cli import main
-from ai_frontdesk.mcp import McpError
+from ai_frontdesk.agenda import McpAgenda
+from ai_frontdesk.mcp import McpError, ToolResult
 from ai_frontdesk.console import Console
 from ai_frontdesk.testing import ScriptedModel, call, say
 
@@ -356,6 +357,9 @@ class Offering:
         self.lists = "list_agenda" in tools
         self.closed = False
 
+    def conformance(self, today):
+        return []
+
     def close(self):
         self.closed = True
 
@@ -368,6 +372,60 @@ def test_check_warns_of_an_agenda_that_cannot_start_the_desks_messages(copy, cap
         "warning: the agenda has no list_agenda, which [outreach] needs: the desk will start no message"
     )
     assert offered.closed
+
+
+class Answering:
+    """An MCP client of a server with all the contract's tools, whose answers are what it is given."""
+
+    def __init__(self, **answers):
+        self.answers = answers
+
+    def tools(self):
+        return [{"name": name} for name in (*McpAgenda.TOOLS, "list_agenda")]
+
+    def call(self, name, arguments=None):
+        return ToolResult(data=self.answers.get(name, {}), text="")
+
+    def close(self):
+        pass
+
+
+def test_check_reads_a_little_of_the_agenda_and_says_what_is_not_the_contracts_shape(copy, capsys, monkeypatch):
+    """A server of the right tools that answers in another shape would show only in a conversation, as a KeyError."""
+    client = Answering(
+        list_services={"services": [{"name": "Cut", "minutes": 30}]},
+        find_slots={"slots": [{"date": "2026-03-03", "time": "9h"}]},
+        list_agenda={
+            "appointments": [
+                {
+                    "id": 7,
+                    "date": "03/03/2026",
+                    "time": "09:00",
+                    "professional": "Mara",
+                    "service": "Cut",
+                    "minutes": "30",
+                    "person": {"address": "1"},
+                }
+            ]
+        },
+    )
+    monkeypatch.setattr("ai_frontdesk.agenda.open_agenda", lambda settings, root: McpAgenda(client))
+    assert main(["check", "--config", str(copy)]) == 1
+    said = [
+        line.removeprefix("error: the agenda's answer is not the contract's (docs/AGENDA.md): ")
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("error:")
+    ]
+    assert said == [
+        "find_slots: slots[0]: `time` is '9h', not HH:MM",
+        "find_slots: slots[0] has no `professional`",
+        "find_slots: slots[0] has no `minutes`",
+        "list_agenda: appointments[0]: `date` is '03/03/2026', not YYYY-MM-DD",
+        "list_agenda: appointments[0].person has no `channel`",
+    ]
+    client.answers = {"list_services": {"services": []}}
+    assert main(["check", "--config", str(copy)]) == 1
+    assert "list_services: no service, so nothing can be booked" in capsys.readouterr().out
 
 
 def test_check_says_why_the_agenda_did_not_open_and_which_token_is_missing(copy, capsys, monkeypatch):

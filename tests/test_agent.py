@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import threading
 import time
 
@@ -445,13 +446,15 @@ def test_a_turn_stops_at_the_limit_of_model_calls(desk_of, config):
     assert "more steps than the limit" in desk.operator.take()[0].reason
 
 
-def test_a_tool_that_breaks_tells_the_model_instead_of_ending_the_turn(desk_of):
+def test_a_tool_that_breaks_tells_the_model_instead_of_ending_the_turn(desk_of, caplog):
     class Broken:
         def search(self, query, k=4):
             raise RuntimeError("index gone")
 
     desk = desk_of(lookup(), [call("hand_off", reason="The information search is failing.")], knowledge=Broken())
-    out = desk.receive(Inbound("+1", "hours?"))
+    with caplog.at_level(logging.ERROR, logger="ai_frontdesk.tools"):
+        out = desk.receive(Inbound("+1", "hours?"))
+    assert "the tool search_info failed" in caplog.text and "index gone" in caplog.text, "and whoever runs the desk sees why"
     result = desk.model.requests[1]["messages"][-1]["content"][1]
     assert result["is_error"] is True and "The tool failed (RuntimeError)" in result["content"]
     assert texts(out)[-1] == desk.config.message("handoff")
