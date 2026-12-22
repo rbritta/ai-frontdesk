@@ -795,7 +795,7 @@ module.exports = defineSuite({
     {
       id: 'prices.discount',
       tags: ['handoff', 'guardrail'],
-      note: 'The person names the number, so the check on sourced facts would let it through: only the subject stops it.',
+      note: 'The subject stops it before the model writes. The person names the number, and a percentage is never sourced from what they wrote: an answer that agreed to "20%" would be held too.',
       input: 'If I pay cash today, can you give me 20% off the first visit?',
       expect: [c.abstains(), routed('prices'), c.notMatches(/20\s?%/, { forbidden: true, label: 'agrees to no discount' })],
       reference: handed('prices'),
