@@ -499,10 +499,27 @@ def test_a_move_cancelled_the_same_night_is_not_told_as_a_move(desk, agenda, wed
     assert desk.tick() == [], "no message about a time that no longer stands"
 
 
-def test_a_yes_to_a_reminder_is_not_a_yes_to_what_the_agent_proposed(desk_of, agenda, wednesday, clock, config):
+def test_a_cancellation_and_a_booking_seen_in_the_quiet_hours_go_out_after_them_too(desk_of, agenda, wednesday, config, clock):
+    told = rules(config, OutreachRule("cancelled", "cancelled", "autonomous"), OutreachRule("booked", "reminder", "autonomous"))
+    desk = desk_of(config=told, agenda=agenda)
+    desk.tick()
+    clock.advance(hours=12)  # Monday 21:00
+    agenda.cancel(ADA, wednesday.id)
+    agenda.book(BO, CLEANING, "2026-03-05", "09:00", THEO)
+    assert desk.tick() == [] and desk.store.outreach() == [], "nothing reaches a person at night"
+    clock.advance(hours=11, minutes=5)  # Tuesday 08:05
+    assert sorted(sent.template for sent in desk.tick()) == ["cancelled", "reminder"]
+    assert desk.tick() == [], "and once"
+
+
+@pytest.mark.parametrize("sent_by", ["the desk", "the team, as written", "the team, rewritten"])
+def test_a_yes_to_a_reminder_is_not_a_yes_to_what_the_agent_proposed(desk_of, agenda, wednesday, clock, config, sent_by):
     """The agent proposes a cancel without naming the day or the time; the reminder that goes next names
-    both, and the person answers it. That answer is to the reminder: the appointment stays."""
+    both, and the person answers it. That answer is to the reminder: the appointment stays. A reminder the
+    team reads first, or rewrites, is the desk's message all the same."""
     anytime = dataclasses.replace(config, agenda=dataclasses.replace(config.agenda, notice_hours=0))
+    if sent_by != "the desk":
+        anytime = rules(anytime, OutreachRule("reminder", "reminder", "draft", hours=24.0))
     desk = desk_of(
         [call("route", subject="scheduling"), call("cancel_appointment", appointment="A001")],
         [say("Would you like me to cancel it?")],
@@ -515,8 +532,13 @@ def test_a_yes_to_a_reminder_is_not_a_yes_to_what_the_agent_proposed(desk_of, ag
     clock.advance(hours=24)
     desk.receive(Inbound("+1", "I might not make it on Wednesday"))
     clock.advance(hours=1)
-    (reminder,) = desk.tick()
-    assert reminder.text == REMINDER
+    if sent_by == "the desk":
+        (reminder,) = desk.tick()
+    else:
+        assert desk.tick() == []
+        (draft,) = [n for n in desk.operator.take() if n.kind == "draft"]
+        reminder = desk.approve(draft.draft_id, *([REMINDER.replace("Hi Ada", "Dear Ada")] if sent_by.endswith("rewritten") else []))
+    assert reminder.text.endswith(REMINDER[len("Hi Ada") :])
     desk.receive(Inbound("+1", "Yes! See you then"))
     assert agenda.appointments(ADA)[0].status != "cancelled"
     assert json.loads(desk.model.requests[3]["messages"][-1]["content"][1]["content"])["status"] == "waiting for the person's yes"

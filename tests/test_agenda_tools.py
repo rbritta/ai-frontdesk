@@ -215,6 +215,21 @@ def test_in_draft_mode_the_agent_looks_up_and_the_team_books(ada, agenda, config
     assert agenda.appointments(ADA) == [] and desk.store.proposal(1, 1) is None
 
 
+def test_a_turn_that_drafts_books_nothing_whatever_it_is_routed_to_next(ada, agenda, config):
+    """A question whose subject is in `draft`, then the agenda's subject, which is not: the reply waits for the
+    team, and so does the booking."""
+    desk = ada(
+        [call("route", subject="information"), route(), look()],
+        [call("book_appointment", **TUESDAY_4PM)],
+        [say("We open at 8:00, and Tuesday at 16:00 with Dr. Mara Quinn is free; the team will confirm it.")],
+        config=with_mode(config, "information", "draft"),
+    )
+    out = desk.receive(Inbound("+1", "what time do you open, and can I have a first visit tomorrow at 16:00?"))
+    assert "the team does the booking" in results(desk, 2)[0]["why"]
+    assert [o.kind for o in out] == ["approved"] and len(desk.store.pending_drafts()) == 1
+    assert agenda.appointments(ADA) == [] and desk.store.proposal(1, 1) is None
+
+
 def test_cancelling_takes_a_yes_and_reaches_only_the_writers_own(ada, agenda):
     mine = agenda.book(ADA, "First visit", "2026-03-03", "16:00", MARA)
     theirs = agenda.book(Person("console", "+2", "Bo Li"), "First visit", "2026-03-04", "09:00", THEO)

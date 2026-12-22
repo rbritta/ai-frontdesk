@@ -1184,6 +1184,8 @@ def test_a_turn_the_process_stopped_in_is_answered_after_a_restart(channel_of, g
     first.desk.model.respond = stopped
     post(first, delivery(wrote("What time do you open?", id="wamid.cut")))
     assert first.close(timeout=0.2) is False, "the turn is still running when the process stops"
+    started = time.monotonic()
+    assert first.close() is False and time.monotonic() - started < 5, "closing again waits for nothing"
     assert graph.sent == [] and len(store.inbox("whatsapp")) == 1
     again = channel_of(lookup(), [say(ANSWER)], whatsapp=settings(graph, wait_seconds=0.01), store=store)
     again.start()
@@ -1236,3 +1238,32 @@ def test_one_person_writing_on_and_on_holds_one_turn_and_not_every_thread(channe
     assert channel.idle(5)
     ada = [t for t in model.turns if "slow" in t]
     assert len(ada) == 2 and "slow 5" in ada[-1], "what she wrote meanwhile is one more turn, after hers"
+
+
+def test_a_turn_taken_again_at_the_start_holds_its_person_too(channel_of, graph, clock):
+    """What they write while the turn the process stopped in runs again is their next turn, not one beside it."""
+    store = Store(":memory:", clock)
+    first = channel_of(whatsapp=settings(graph, wait_seconds=0.02), store=store)
+    never = threading.Event()
+
+    def stopped(**request):
+        never.wait()  # the process stopped: this thread never comes back to the harness
+        raise AssertionError("not reached")
+
+    first.desk.model.respond = stopped
+    post(first, delivery(wrote("a slow question")))
+    assert first.close(timeout=0.2) is False
+    again = channel_of(whatsapp=settings(graph, wait_seconds=0.02), store=store)
+    again.desk.model = model = Slow()
+    again.start()
+    deadline = time.monotonic() + 3
+    while not model.turns and time.monotonic() < deadline:
+        time.sleep(0.02)
+    post(again, delivery(wrote("and one more thing")))
+    time.sleep(0.3)  # long past the wait: a turn of its own would be running by now
+    try:
+        assert len(model.turns) == 1 and again.health()[1] == {"waiting": 1, "running": 1, "closing": False}
+    finally:
+        model.release.set()
+    assert again.idle(5)
+    assert len(model.turns) == 2 and "one more thing" in model.turns[-1], "answered after the turn that was taken again"
