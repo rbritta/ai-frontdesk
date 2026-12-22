@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Fixes go into the latest release only ([releases](https://github.com/rbritta/ai-frontdesk/releases)). Before reporting, check that the problem is still there in it.
+There is no release yet: fixes go into `main`. Once there is one, they go into the latest release only ([releases](https://github.com/rbritta/ai-frontdesk/releases)). Before reporting, check that the problem is still there.
 
 ## Reporting a vulnerability
 
