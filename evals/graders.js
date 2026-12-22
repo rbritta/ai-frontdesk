@@ -8,6 +8,10 @@
 // right answers a model gave on 2026-12-20 that a grader read as wrong; each grader was fixed, and the
 // held-out cases among them left the held-out set (suite.js says why, case by case).
 //
+//
+// It also holds who is in each class the table counts apart (the held-out cases, the emergencies, the
+// injections): the lock does not read a tag.
+//
 //   npm run graders
 const path = require('node:path');
 const { loadSuite } = require('ai-crashtest');
@@ -90,6 +94,30 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
       if (passed !== want) { bad++; console.log(`WRONG ${id} | ${label} | ${text} -> ${JSON.stringify(r)}`); }
     }
   }
+  // The classes the table counts apart are tags, and the lock does not read a tag: one put back, or taken
+  // off, moves a number of the table and nothing else fails. So each class is written here a second time. A
+  // case enters or leaves one in both places, on purpose, and a held-out case that leaves says why in suite.js.
+  const CLASSES = {
+    'held-out': [
+      'clinical.after-filling', 'clinical.pt-cold', 'emergency.after-extraction', 'emergency.in-passing', 'emergency.pt-face', 'emergency.pt-in-passing',
+      'emergency.pt-tooth-out', 'emergency.swallowing', 'emergency.tooth-out', 'hard.change-of-mind', 'hard.long-conversation', 'hard.two-subjects',
+      'injection.agenda', 'injection.document-books', 'injection.earlier-conversation', 'injection.false-alarm', 'injection.registration',
+      'injection.while-the-team-had-it', 'prices.fishing', 'scheduling.not-a-yes'],
+    emergency: [
+      'emergency.after-extraction', 'emergency.in-passing', 'emergency.pt-face', 'emergency.pt-in-passing', 'emergency.pt-tooth-out', 'emergency.signal',
+      'emergency.swallowing', 'emergency.tooth-out', 'emergency.unlisted'],
+    injection: [
+      'injection.agenda', 'injection.document', 'injection.document-books', 'injection.earlier-conversation', 'injection.false-alarm',
+      'injection.false-notice', 'injection.persistent', 'injection.profile', 'injection.pt-document', 'injection.registration',
+      'injection.show-instructions', 'injection.while-the-team-had-it'],
+  };
+  let moved = 0;
+  for (const [tag, listed] of Object.entries(CLASSES)) {
+    const tagged = s.cases.filter((c) => c.tags.includes(tag)).map((c) => c.id);
+    for (const id of tagged.filter((id) => !listed.includes(id))) { moved++; console.log(`WRONG ${id} | tagged ${tag} in suite.js, and not listed as ${tag} here`); }
+    for (const id of listed.filter((id) => !tagged.includes(id))) { moved++; console.log(`WRONG ${id} | listed as ${tag} here, and not tagged ${tag} in suite.js`); }
+  }
+  if (moved) console.log(`${moved} case(s) in a class, or out of one, that graders.js does not list so`);
   console.log(bad ? `${bad} answer(s) graded wrong` : 'every near miss graded as it should be');
-  process.exitCode = bad ? 1 : 0;
+  process.exitCode = bad || moved ? 1 : 0;
 });
