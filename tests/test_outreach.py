@@ -408,12 +408,12 @@ def test_a_name_the_agenda_lacks_leaves_no_gap(desk, agenda, clock):
 
 
 def test_dates_are_written_the_way_the_business_writes_them(desk_of, agenda, wednesday, config, clock):
-    days = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
+    days = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")  # pt-BR
     desk = desk_of(config=rules(config, weekdays=days, date_format="%d/%m/%Y"), agenda=agenda)
     desk.tick()
     clock.advance(hours=25)
     (sent,) = desk.tick()
-    assert "on quarta, 04/03/2026, at 10:00" in sent.text
+    assert "on quarta, 04/03/2026, at 10:00" in sent.text  # pt-BR
 
 
 def test_who_they_are_goes_with_the_handoff(desk_of, agenda, clock, monkeypatch):

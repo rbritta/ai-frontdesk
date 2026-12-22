@@ -543,7 +543,7 @@ class ToolBox:
 
     def _weekdays(self) -> tuple[tuple[str, ...], ...]:
         """Each weekday's names, from Monday: in English, as the business writes them, and the first word of
-        a name of two ("segunda" for "segunda-feira"), which is how a chat writes it."""
+        a name of two joined by a hyphen, which is how a chat writes it."""
         own = self.config.outreach.weekdays if self.config.outreach else WEEKDAYS
         names = []
         for english, theirs in zip(WEEKDAYS, own):

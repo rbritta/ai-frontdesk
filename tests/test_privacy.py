@@ -64,7 +64,7 @@ def test_what_a_command_prints_is_utf8_wherever_it_goes(deployment, clock, tmp_p
     """Written to a file on Windows, stdout takes the code page, which has no emoji."""
     folder, config = deployment
     store = Store(config.store, clock)
-    store.log(store.contact("console", "+3", "\u0141ukasz \u017b\u00f3\u0142w").id, "in", "Obrigada \U0001f60a")
+    store.log(store.contact("console", "+3", "\u0141ukasz \u017b\u00f3\u0142w").id, "in", "Thank you \U0001f60a")
     store.close()
     out = tmp_path / "out.json"
     environment = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
@@ -77,7 +77,7 @@ def test_what_a_command_prints_is_utf8_wherever_it_goes(deployment, clock, tmp_p
         )
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     found = json.loads(out.read_text(encoding="utf-8"))
-    assert found["contact"]["name"] == "\u0141ukasz \u017b\u00f3\u0142w" and found["messages"][0]["text"] == "Obrigada \U0001f60a"
+    assert found["contact"]["name"] == "\u0141ukasz \u017b\u00f3\u0142w" and found["messages"][0]["text"] == "Thank you \U0001f60a"
 
 
 def test_forget_says_what_would_go_and_deletes_only_with_yes(deployment, capsys, clock):
