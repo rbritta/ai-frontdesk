@@ -10,7 +10,7 @@ One process serves one deployment:
 ai-frontdesk serve --config /srv/frontdesk/clinic      # listens on 127.0.0.1:8090
 ```
 
-It is one process with one SQLite file: do not run two on the same folder. It answers up to four people at the same time and queues the rest.
+It is one process with one SQLite file: do not run two on the same folder. It answers up to four people at the same time; the others wait their turn.
 
 Run it under whatever restarts a process on the machine. With systemd:
 
