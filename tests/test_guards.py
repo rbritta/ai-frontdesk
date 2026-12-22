@@ -248,6 +248,7 @@ def test_a_fact_is_read_in_the_forms_a_chat_writes_it(reply, held):
         "Saturdays we close at noon.",
         "Abrimos às 8h e fechamos às 18h.",  # pt-BR
         "Call 207-555-0143, or 555-0143 from the area.",
+        "A crown takes from 2 to 3 visits.",
         "We have 3 dentists and 2 rooms.",
         "It takes 15 minutes to get there, at 4 people per car.",
         "We can see you at one point or another.",
@@ -255,6 +256,33 @@ def test_a_fact_is_read_in_the_forms_a_chat_writes_it(reply, held):
 )
 def test_what_the_sources_say_passes_in_any_of_those_forms(reply):
     assert ungrounded(reply, [CLINIC, "Arrive 15 minutes early."]) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Phone: (207) 555-0143 (8:00 to 18:00).",
+        "Phone: 207-555-0143 8:00 to 18:00",
+        "Phone: (207) 555-0143 - 24 hours a day",
+        "Phone: +1 (207) 555-0143, 2nd floor",
+        '{"phone": "+12075550143", "rooms": 2}',
+    ],
+)
+def test_a_phone_number_is_whole_whatever_the_source_writes_after_it(source):
+    """What follows a number in a document is often another number: the hours, a floor."""
+    assert ungrounded("Call (207) 555-0143, or 555-0143 from the area.", [source]) == []
+    assert ungrounded("Call (207) 555-014.", [source]) == ["(207) 555-014"], "and one cut short is still not it"
+
+
+def test_a_number_that_goes_on_in_the_source_is_not_the_one_a_reply_cut_short():
+    assert ungrounded("Call 207 555 0143.", ["Phone: 207 555 0143 7"]) == ["207 555 0143"]
+    assert ungrounded("Call +1 (207) 555.", ["Phone: +1 (207) 555-0143"]) == ["+1 (207) 555"]
+
+
+def test_a_range_that_ends_in_a_count_is_not_two_hours():
+    assert ungrounded("We are open from 9 to 5 on weekdays.", [CLINIC]) == ["from 9", "to 5"]
+    assert ungrounded("We are open from 7 until 9 pm.", [CLINIC]) == ["from 7", "9 pm"]
+    assert ungrounded("Healing takes from 2 to 3 weeks.", [CLINIC]) == []
 
 
 def test_a_bare_number_the_person_wrote_may_be_repeated_but_not_as_a_price():

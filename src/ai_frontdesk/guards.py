@@ -48,11 +48,12 @@ PLACES = (
     r"at|by|until|till|til|to|from|after|before|às|as|das|até|ate|desde|a\s+partir\s+das?|depois\s+das?|antes\s+das?|"  # pt-BR
     r"entre|a\s+las|de\s+las|hasta(?:\s+las?)?|desde\s+las?"  # pt-BR
 )
-FOLLOWS = (
-    r"(?=\s*(?:$|[.,;:!?)\]–—-]|(?:and|or|on|to|until|till|with|for|sharp|tomorrow|today|tonight|this|next|in\s+the|every|"
+AFTER = (
+    r"\s*(?:$|[.,;:!?)\]–—-]|(?:and|or|on|to|until|till|with|for|sharp|tomorrow|today|tonight|this|next|in\s+the|every|"
     r"e|ou|no|na|nos|nas|aos?|com|para|pra|até|às|as|hoje|amanhã|amanha|em\s+ponto|da|de|do|"  # pt-BR
-    r"y|o|con|hasta|mañana|manana|hoy)(?!\w)))"
+    r"y|o|con|hasta|mañana|manana|hoy)(?!\w))"
 )
+FOLLOWS = rf"(?={AFTER})"
 HOUR_WORDS = {
     **dict.fromkeys(("one", "uma", "una"), 1),  # pt-BR
     **dict.fromkeys(("two", "duas", "dos"), 2),
@@ -67,9 +68,12 @@ HOUR_WORDS = {
     **dict.fromkeys(("eleven", "onze", "once"), 11),
     **dict.fromkeys(("twelve", "doze", "doce"), 12),
 }
-AT_HOUR = re.compile(
-    rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{'|'.join(HOUR_WORDS)})"
-    rf"(?:\s?(?:h|hs|hrs?|horas?|o['’]?clock)(?!\w){FOLLOWS}?|{FOLLOWS})",
+SAYS_HOUR = r"\s?(?:h|hs|hrs?|horas?|o['’]?clock)(?!\w)"  # pt-BR
+AT_HOUR = re.compile(rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{'|'.join(HOUR_WORDS)})(?:{SAYS_HOUR}{FOLLOWS}?|{FOLLOWS})", re.I)
+# "from 2 to 3 weeks": a count. A second number that nothing reads as an hour says the first is none either
+COUNT_AFTER = re.compile(
+    rf"\s*(?:to|until|till|til|and|or|a|e|ou|às|as|até|ate|y|o|hasta)\s+(?:\d{{1,2}}|{'|'.join(HOUR_WORDS)})(?!\w)"  # pt-BR
+    rf"(?!{SAYS_HOUR})(?!{AFTER})",
     re.I,
 )
 NOON = re.compile(r"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[- ]noite|medianoche)(?!\w)", re.I)  # pt-BR
@@ -77,6 +81,8 @@ NOON = re.compile(r"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[-
 # sources, never demanded of a reply.
 BARE_HOUR = re.compile(r"(?<![\w:.,])(\d{1,2})\s?h(?![\w])", re.I)
 PHONE = re.compile(r"(?<![\w/(])(?:\(\s?)?\+?\d[\d\s().-]{5,}\d(?![\w/])")
+# what a phone number is written with between its digits
+IN_A_PHONE = r"[\s().+-]{0,3}"
 # a dose: an amount of a medicine, or how often to take it. Read before any other number
 DOSE_UNITS = {
     "mg": "mg",
@@ -251,7 +257,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(MONTH_DATE, "date", month_date)
     twelve = any(m.group(3) or m.group(5) for m in CLOCK.finditer(text) if clock_of(m))
     take(CLOCK, "time", either_half if twelve else clock_of)
-    take(AT_HOUR, "time", lambda m: hour_of(m.group(1)))
+    take(AT_HOUR, "time", lambda m: None if COUNT_AFTER.match(m.string, m.end()) else hour_of(m.group(1)))
     take(NOON, "time", lambda m: "0" if fold(m.group(1)).startswith(("midn", "meia", "medianoche")) else "720")
     if lenient:
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
@@ -318,6 +324,14 @@ def day_key(a: str, b: str) -> str | None:
 def phone_key(written: str) -> str | None:
     digits = re.sub(r"\D", "", written)
     return digits if 7 <= len(digits) <= 15 else None
+
+
+def writes_phone(text: str, digits: str) -> bool:
+    """Whether a text writes this phone number whole: its digits in a row, with what a number is written with
+    between them. A country or an area code may come before; no digit of the same number comes after, so
+    "555-014" is not in "555-0142", while the hours in "555-0142 (8:00 to 18:00)" are not the number's."""
+    apart = CLOCK.sub(lambda m: " " * len(m.group(0)), text)
+    return re.search(IN_A_PHONE.join(digits) + r"(?![.-]?\d|\s\d)", apart) is not None
 
 
 # the number words a price or a percentage is spelled with, and what each adds: a hundred multiplies what
@@ -390,9 +404,6 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
     known: set[tuple[str, str]] = set()
     # every number the evidence writes, however it is read: what a number above ten in a reply is checked against
     numbers: set[str] = set()
-    # the evidence's digits, each run whole once spaces and brackets are out: a phone number is one of them, or
-    # one without its country or area code, and never one cut short
-    runs: list[str] = []
     for text, theirs in [*((s, False) for s in sources), *((s, True) for s in said)]:
         known.update(
             (kind, value)
@@ -407,11 +418,10 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
                 numbers.add(read[1])
                 if not theirs:
                     known.add(read)
-        runs += re.findall(r"\d+", re.sub(r"[\s().+-]", "", text))
     missing = []
     for kind, values, written in stated:
         if kind == "phone":
-            ok = any(run.endswith(values[0]) for run in runs)
+            ok = any(writes_phone(text, values[0]) for text in (*sources, *said))
         elif kind == "number":
             ok = values[0] in numbers
         else:
