@@ -170,7 +170,16 @@ def test_a_database_named_to_the_command_that_cannot_be_opened_ends_it_with_a_se
         (EXAMPLE.replace('name = "Dr. Theo Lund"\n', ""), "in [[professionals]], `name` is missing"),
         (EXAMPLE.replace("America/New_York", "Mars/Olympus"), "`timezone` is 'Mars/Olympus', which is no time zone"),
         (EXAMPLE.replace('"America/New_York"', "5"), "`timezone` is not written as the agenda reads it"),
-        (EXAMPLE.replace("minutes = 40", 'minutes = "forty"'), "[[services]] is not written as the agenda reads it (invalid literal"),
+        (
+            EXAMPLE.replace("minutes = 40", 'minutes = "forty"'),
+            "[[services]] is not written as the agenda reads it (`minutes` is 'forty': it",
+        ),
+        # what `int` would take, and is no number of minutes or of days
+        (EXAMPLE.replace("minutes = 40", "minutes = true"), "(`minutes` is True: it is a whole number from 1 to 1440)"),
+        (EXAMPLE.replace("minutes = 40", "minutes = 1.9"), "(`minutes` is 1.9: it is a whole number from 1 to 1440)"),
+        (EXAMPLE.replace("minutes = 40", "minutes = 0"), "(`minutes` is 0: it is"),
+        (EXAMPLE.replace("minutes = 40", "minutes = 1441"), "(`minutes` is 1441: it is"),
+        (EXAMPLE.replace("days_ahead = 60", "days_ahead = 999999999"), "(`days_ahead` is 999999999: it is a whole number from 1 to 3650)"),
         (
             EXAMPLE.replace('sat = [["09:00", "13:00"]]', 'sat = ["9h", "13h"]'),
             "[hours] is not written as the agenda reads it (Invalid isoformat",
@@ -188,10 +197,10 @@ def test_a_database_named_to_the_command_that_cannot_be_opened_ends_it_with_a_se
             "[hours] is not written as the agenda reads it ('str' object has no attribute",
         ),
         # settings that load and cannot be served: a day cut at every 0 minutes never ends
-        (EXAMPLE.replace("step_minutes = 30", "step_minutes = 0"), "`step_minutes` is 0, and `days_ahead` is 60: each is 1 or more"),
-        (EXAMPLE.replace("step_minutes = 30", "step_minutes = -30"), "`step_minutes` is -30, and `days_ahead` is 60: each is 1 or more"),
-        (EXAMPLE.replace("days_ahead = 60", "days_ahead = 0"), "`step_minutes` is 30, and `days_ahead` is 0: each is 1 or more"),
-        (EXAMPLE.replace("days_ahead = 60", "days_ahead = -5"), "`step_minutes` is 30, and `days_ahead` is -5: each is 1 or more"),
+        (EXAMPLE.replace("step_minutes = 30", "step_minutes = 0"), "(`step_minutes` is 0: it is a whole number from 1 to 1440)"),
+        (EXAMPLE.replace("step_minutes = 30", "step_minutes = -30"), "(`step_minutes` is -30: it is"),
+        (EXAMPLE.replace("days_ahead = 60", "days_ahead = 0"), "(`days_ahead` is 0: it is a whole number from 1 to 3650)"),
+        (EXAMPLE.replace("days_ahead = 60", "days_ahead = -5"), "(`days_ahead` is -5: it is"),
         # and a database that cannot be opened: under what is a file, and where there is a folder
         (EXAMPLE.replace(".frontdesk/agenda.db", "agenda.toml/agenda.db"), "agenda.db cannot be opened ("),
         (EXAMPLE.replace(".frontdesk/agenda.db", "."), " cannot be opened (unable to open database file)"),

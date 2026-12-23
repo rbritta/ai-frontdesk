@@ -27,6 +27,8 @@ from .agenda import CANCELLED, DONE, MISSED, AgendaError, Appointment, Booked, P
 from .config import DAYS
 from .numerals import whole
 
+# the most minutes a visit or a step of the day takes, and the most days ahead a time is offered
+A_DAY, TEN_YEARS = 24 * 60, 3650
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 # how many free times one answer carries: enough to offer, few enough to read
 MOST_SLOTS = 12
@@ -71,6 +73,15 @@ class Settings:
     database: Path = Path("agenda.db")
 
 
+def _length(table: dict, key: str, most: int, unwritten: int | None = None) -> int:
+    """A setting that is a number of minutes or of days, from 1 to `most`. `int` would take a true, a "40" and
+    the 1 of a 1.9; and a day cut at every 0 minutes is a search for free times that never ends."""
+    value = table[key] if unwritten is None else table.get(key, unwritten)
+    if type(value) is not int or not 1 <= value <= most:
+        raise ValueError(f"`{key}` is {value!r}: it is a whole number from 1 to {most}")
+    return value
+
+
 def load_settings(path: str | Path) -> Settings:
     """The agenda's settings, from their file. One that is not there, is not TOML, lacks a key or writes one
     another way is a ValueError that names the file and what is wrong in it."""
@@ -86,7 +97,7 @@ def load_settings(path: str | Path) -> Settings:
         raise ValueError(f"{path}: the settings have no {', '.join(missing)} (examples/clinic/agenda.toml has every key)")
     part = "[[services]]"
     try:
-        services = {s["name"]: Service(s["name"], int(s["minutes"])) for s in data["services"]}
+        services = {s["name"]: Service(s["name"], _length(s, "minutes", A_DAY)) for s in data["services"]}
         part = "[[professionals]]"
         professionals = tuple(Professional(p["name"], tuple(p["services"]), tuple(p["days"])) for p in data["professionals"])
         part = "[hours]"
@@ -96,7 +107,7 @@ def load_settings(path: str | Path) -> Settings:
         part = "`timezone`"
         zone = ZoneInfo(data["timezone"])
         part = "`step_minutes`, `days_ahead` or `database`"
-        step, days_ahead = int(data.get("step_minutes", 30)), int(data.get("days_ahead", 60))
+        step, days_ahead = _length(data, "step_minutes", A_DAY, 30), _length(data, "days_ahead", TEN_YEARS, 60)
         database = path.parent / data.get("database", "agenda.db")
     except ZoneInfoNotFoundError:
         raise ValueError(
@@ -106,9 +117,6 @@ def load_settings(path: str | Path) -> Settings:
         raise ValueError(f"{path}: in {part}, `{e.args[0]}` is missing") from None
     except (TypeError, ValueError, AttributeError) as e:
         raise ValueError(f"{path}: {part} is not written as the agenda reads it ({e})") from None
-    if step < 1 or days_ahead < 1:
-        # a day cut at every 0 minutes is a search for free times that never ends
-        raise ValueError(f"{path}: `step_minutes` is {step}, and `days_ahead` is {days_ahead}: each is 1 or more")
     for p in professionals:
         if any(s not in services for s in p.services) or any(d not in DAYS for d in p.days):
             raise ValueError(f"{path}: {p.name} lists a service or a day the file does not define")
