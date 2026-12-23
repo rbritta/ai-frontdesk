@@ -37,6 +37,11 @@ WEEKDAYS_TOO = (
     ("sabado",),  # pt-BR
     ("domingo",),  # pt-BR
 )
+# four of those names start with a word that is also a place in a row, and before what it counts it is no
+# day: the second visit is no Monday. As the text is read here, without accents
+NTH = r"(?:segunda|quarta|quinta|sexta)"  # pt-BR
+NTH_OF = r"(?:consulta|sessao|sesion|visita|vez|parcela|dose|opiniao|via|cita)"  # pt-BR
+COUNTS = re.compile(rf"{NTH}\s+(?={NTH_OF}(?!\w))")
 # where a sentence ends: not after a.m. or p.m., which end a time
 SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 # a title written short, whose stop ends no sentence: "with Dr. Quinn"
@@ -825,7 +830,7 @@ def _sentence_names(
             return False
     if not any(kind == "time" and start in values for kind, values, _ in stated):
         return False
-    folded = guards.fold(text)
+    folded = COUNTS.sub("", guards.fold(text))
 
     def says(*words: str) -> bool:
         return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", folded) for w in words)

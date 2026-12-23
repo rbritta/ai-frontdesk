@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -537,6 +537,63 @@ def test_another_weekday_is_read_there_too(ada, agenda, config, asked):
     _, result = proposed_then(answering_only(ada, config), asked, "sim")
     assert result["status"] == "waiting for the person's yes", asked
     assert agenda.appointments(ADA) == []
+
+
+PT = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")  # pt-BR
+ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")  # pt-BR
+
+
+@pytest.mark.parametrize(
+    "name, weekday", dict.fromkeys((n, i) for names in (PT, [n.split("-")[0] for n in PT], ES) for i, n in enumerate(names))
+)
+def test_each_weekday_is_read_in_portuguese_and_spanish_and_is_no_other_day(ada, config, name, weekday):
+    weekdays = answering_only(ada, config)().toolbox._weekdays()
+    monday = date(2026, 3, 2)
+    its, after = monday + timedelta(days=weekday), monday + timedelta(days=weekday + 1)
+    assert tools._names(f"{name} 16:00?", its.isoformat(), "16:00", monday, weekdays)
+    assert not tools._names(f"{name} 16:00?", after.isoformat(), "16:00", monday, weekdays), "it is not the day after"
+    assert tools._names(f"{after.isoformat()} 16:00?", after.isoformat(), "16:00", monday, weekdays)
+    assert not tools._names(f"{name}, {after.isoformat()} 16:00?", after.isoformat(), "16:00", monday, weekdays), (
+        "and beside it, it is another day"
+    )
+
+
+@pytest.mark.parametrize(
+    "counted",
+    [
+        "segunda consulta",  # pt-BR
+        "quarta sessão",  # pt-BR
+        "quinta visita",  # pt-BR
+        "sexta vez",  # pt-BR
+        "sexta parcela",  # pt-BR
+        "segunda dose",  # pt-BR
+        "segunda opinião",  # pt-BR
+        "segunda via",  # pt-BR
+        "quinta sesión",  # pt-BR
+        "segunda cita",  # pt-BR
+        "Segunda  Consulta",  # pt-BR
+    ],
+)
+def test_the_first_word_of_a_weekday_before_what_it_counts_is_no_day(ada, config, counted):
+    """What Portuguese calls Monday by is "the second" too, in any deployment: "your second visit" named
+    another day beside Tuesday, so the yes to it booked nothing."""
+    asked = f"Posso marcar a sua {counted} para terça às 16h?"  # pt-BR
+    for desk in (ada(), answering_only(ada, config)()):
+        assert tools._names(asked, "2026-03-03", "16:00", date(2026, 3, 2), desk.toolbox._weekdays()), counted
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Terça às 16h, ou segunda cedo?",  # pt-BR
+        "Terça às 16h, ou segunda viável para você?",  # pt-BR
+        "Terça às 16h, ou segunda-feira consulta e limpeza juntas?",  # pt-BR
+        "Terça às 16h, ou segunda, consulta e limpeza juntas?",  # pt-BR
+        "Terça às 16h, ou a consulta na segunda?",  # pt-BR
+    ],
+)
+def test_the_first_word_of_a_weekday_is_a_day_before_anything_else(ada, asked):
+    assert not tools._names(asked, "2026-03-03", "16:00", date(2026, 3, 2), ada().toolbox._weekdays()), asked
 
 
 @pytest.mark.parametrize(
