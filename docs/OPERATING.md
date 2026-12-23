@@ -101,10 +101,22 @@ An upgrade is a new version of the package and a restart. The store adds the col
 
 ## Before real people write to it
 
-- `ai-frontdesk check` passes, and `chat` answered what the business expects, in its own documents' words.
+- `ai-frontdesk check` passes, and `chat` answered what the business expects, in its own documents' words ([what a try keeps](#trying-the-desk)).
 - Every subject starts in `draft`, and moves to `autonomous` when `ai-frontdesk report` shows the team sending its drafts as written.
 - The team's numbers are in `[whatsapp] team`, and someone has answered a notice on their phone.
 - The model's account allows serving the business's clients ([MODELS.md](MODELS.md#whose-account)), and its data retention is what the business can accept for health data.
+
+## Trying the desk
+
+With `--scripted`, `chat` is a rehearsal: the model's replies are a script ([CODE.md](CODE.md#testing-a-deployment-without-a-model)), no model is called, and nothing of it is kept.
+
+```sh
+ai-frontdesk chat --config . --scripted script.py
+```
+
+The store and the files people send are temporary ones, made for the rehearsal and gone when it ends: each rehearsal starts from nothing, and the deployment's store, the team's queue and `report` never see it. The command says so when it starts. Two things are still the deployment's own. The documents' index is one, and it is rebuilt from the documents anyway. The agenda is the other, and it is another system: an appointment the script books there is booked. Lines piped to `chat` are read as UTF-8.
+
+Without `--scripted`, `chat` is the deployment itself, with whoever types as one more person on a channel called `console`. What is typed is kept in the store as anyone's, a call it causes waits on the team's queue, and its turns count in `report`, among them the share of drafts sent as written that decides when a subject moves to `autonomous`. Try the model in a copy of the folder, or delete the person afterwards (`ai-frontdesk forget 5 --yes`, with the number `/who` shows).
 
 ## Numbers and traces
 

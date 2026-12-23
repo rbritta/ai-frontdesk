@@ -31,4 +31,6 @@ model = ScriptedModel(
 
 The repository's own tests run this way: no test calls a model or the network beyond a stub server on 127.0.0.1. The package ships its types (`py.typed`), and CI checks them with mypy.
 
+`Frontdesk.open(config, model)` keeps what it is sent in the deployment's own store, whatever the model: a test gives it one of its own (`store=Store(tmp_path / "frontdesk.db")`), or runs on a copy of the folder. From the command line, `ai-frontdesk chat --scripted script.py` does that itself ([OPERATING.md](OPERATING.md#trying-the-desk)).
+
 `RecordedModel`, in the same module, replays what a real model answered: each reply is kept in a file under a hash of the request that got it, so the whole harness runs on every replay and only the model is skipped. The [evals](../evals) are built on it.

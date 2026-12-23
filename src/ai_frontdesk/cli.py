@@ -25,7 +25,8 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument(
         "--scripted",
         metavar="FILE",
-        help="a Python file that sets `model`, such as a ScriptedModel: no model is called (examples/clinic/scripted.py)",
+        help="a Python file that sets `model`, such as a ScriptedModel: a rehearsal, in which no model is called and "
+        "nothing is kept (examples/clinic/scripted.py)",
     )
     check = commands.add_parser(
         "check", help="read the configuration, open the agenda and check its answers, and say what the agent would be told"
@@ -97,12 +98,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return export(config, number) if args.command == "export" else forget(config, number, args.yes)
     if args.scripted:
-        try:
-            model = scripted(args.scripted)
-        except (OSError, LookupError, SyntaxError) as e:
-            print(f"ai-frontdesk: --scripted: {e}", file=sys.stderr)
-            return 2
-        return talk(config, args.address, args.name, model)
+        return rehearse(config, args.scripted, lambda config, model: talk(config, args.address, args.name, model))
     return talk(config, args.address, args.name)
 
 
@@ -334,6 +330,28 @@ def scripted(path: str):
     if not hasattr(found, "respond"):
         raise LookupError(f"{path} sets no `model` (a ScriptedModel, or anything with `respond`)")
     return found
+
+
+def rehearse(config, script: str, run) -> int:
+    """`run(config, model)` as a rehearsal: the model is the script's, and the store and the files people send
+    are temporary ones. What is written to try the desk is not the business's record: in the deployment's
+    store it would wait on the team's queue, count in `report`, and be there at the next try."""
+    import tempfile
+    from dataclasses import replace
+    from pathlib import Path
+
+    try:
+        model = scripted(script)
+    except (OSError, LookupError, SyntaxError) as e:
+        print(f"ai-frontdesk: --scripted: {e}", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="ai-frontdesk-", ignore_cleanup_errors=True) as folder:
+        documents = replace(config.documents, folder=Path(folder) / "files") if config.documents else None
+        print("ai-frontdesk: a rehearsal: the store and the files people send are temporary ones, gone when it ends", file=sys.stderr)
+        if config.agenda:
+            # the agenda is another system, and a script that books is not held back from it
+            print("ai-frontdesk: the agenda is the deployment's own: what the script books, moves or cancels there stays", file=sys.stderr)
+        return run(replace(config, store=Path(folder) / "frontdesk.db", documents=documents), model)
 
 
 def talk(config, address: str, name: str | None, model=None) -> int:

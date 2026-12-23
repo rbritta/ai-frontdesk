@@ -3,7 +3,8 @@
     ai-frontdesk chat --config examples/clinic --scripted examples/clinic/scripted.py
 
 The desk runs as it would: the documents are searched, the checks run, the team is called. Only the
-model's turns are fixed, and they come in this order whatever is typed, so type these:
+model's turns are fixed, and they come in this order whatever is typed, so type these (nothing typed is
+kept: a rehearsal's store is a temporary one, and the next one starts from nothing):
 
     what time do you open on Saturday?
     how much is an implant?     (a person's subject: the team is called. /say text answers as the team,
