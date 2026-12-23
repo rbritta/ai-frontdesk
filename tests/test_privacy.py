@@ -58,6 +58,12 @@ def test_export_is_everything_about_one_person_and_nothing_about_another(deploym
     assert "Bo" not in json.dumps(found) and "hours?" not in json.dumps(found)
     assert main(["export", "9", "--config", str(folder)]) == 1 and "the store has no #9" in capsys.readouterr().err
     assert main(["export", "ada", "--config", str(folder)]) == 2
+    # a number past any SQLite counts to is nobody's, said as any other is: it ended in an OverflowError
+    huge, _ = "9" * 20, capsys.readouterr()
+    for command in (["export", huge], ["forget", huge], ["forget", f"#{huge}", "--yes"], ["export", "9" * 5000]):
+        assert main([*command, "--config", str(folder)]) == 1
+        assert capsys.readouterr().err == f"ai-frontdesk: the store has no #{command[1].lstrip('#')}\n"
+    assert main(["export", "2", "--config", str(folder)]) == 0 and '"name": "Bo"' in capsys.readouterr().out
 
 
 def test_export_gives_what_a_started_message_was_filled_in_with_as_data(deployment, clock, capsys):

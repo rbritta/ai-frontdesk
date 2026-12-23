@@ -21,6 +21,7 @@ from .config import WEEKDAYS, Config, Field, Subject
 from .files import takes
 from .knowledge import Knowledge
 from .mcp import McpError
+from .numerals import whole
 from .store import Contact, Store
 
 log = logging.getLogger(__name__)
@@ -347,13 +348,14 @@ class ToolBox:
 
     def _file_document(self) -> Tool:
         def run(turn: Turn, args: dict) -> dict:
-            digits = re.sub(r"\D", "", args["file"])
-            # only a file this person sent: the number of someone else's file names nothing here
-            if not digits or not self.store.label_file(turn.contact.id, int(digits), args["document"]):
+            number = whole(re.sub(r"\D", "", args["file"]))
+            # only a file this person sent: the number of someone else's file names nothing here, and neither
+            # do digits past any number the store counts to
+            if number is None or not self.store.label_file(turn.contact.id, number, args["document"]):
                 return {"status": "not done", "why": "The person has sent no file with that number."}
             return {
                 "status": "filed",
-                "file": int(digits),
+                "file": number,
                 "document": self.documents[args["document"]].label,
                 "still_waiting_for": self._waiting(turn),
             }

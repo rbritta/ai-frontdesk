@@ -29,7 +29,7 @@ import re
 from .agent import Frontdesk, Outbound
 from .config import COMMANDS, TeamConfig, name_in
 from .metrics import NEEDED_A_PERSON
-from .numerals import whole
+from .numerals import past, whole
 from .operator import Notice, Waiting
 from .store import Contact
 
@@ -245,6 +245,8 @@ def parted(text: str) -> tuple[str, str]:
 def number(text: str, what: str) -> int:
     """`12` or `#12` as a number; anything else is the team's slip, said back to them."""
     found = whole(text.lstrip("#"))
+    if found is None and past(text.lstrip("#")):
+        raise ValueError("that number is past any the desk has given")
     if found is None:
         raise ValueError(f"{what} goes by its number, and {text!r} is not one")
     return found

@@ -15,3 +15,8 @@ def whole(text: str) -> int | None:
     """The whole number a text is, or None when it is not one: something else than digits in it, none at all,
     or more of them than any number here has."""
     return int(text) if text.isdecimal() and len(text) <= MOST_DIGITS else None
+
+
+def past(text: str) -> bool:
+    """Whether a text is digits alone and more of them than any number here has: a number, and nobody's."""
+    return text.isdecimal() and len(text) > MOST_DIGITS

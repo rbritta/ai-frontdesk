@@ -12,7 +12,7 @@ from ai_frontdesk import AgendaError
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.agenda_server import Server
 from ai_frontdesk.cli import main
-from ai_frontdesk.numerals import whole
+from ai_frontdesk.numerals import past, whole
 
 from conftest import CLINIC
 
@@ -25,15 +25,22 @@ def test_a_text_is_a_number_when_it_is_digits_and_no_more_of_them_than_the_store
         assert whole(text) == number
     for text in ("", " ", "twelve", "-1", "+1", "1.5", "1e3", "1_000", " 12", "12\n", "0x1f", "\u2460", "\u00bd", *NO_NUMBERS):
         assert whole(text) is None, text[:20]
+    assert [past(text) for text in NO_NUMBERS] == [False, True, True] and not past("9" * 18) and not past("") and not past("1" * 30 + "a")
 
 
 def test_a_person_named_on_the_command_line_by_no_number_is_a_slip_and_not_a_traceback(tmp_path, capsys):
     folder = tmp_path / "clinic"
     shutil.copytree(CLINIC, folder, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
     for written in NO_NUMBERS:
-        assert main(["export", written, "--config", str(folder)]) == 2
-        assert f"a person is named by their number at the desk, 5 for #5, not {written!r}" in capsys.readouterr().err
-        assert main(["forget", f"#{written}", "--yes", "--config", str(folder)]) == 2
+        # digits alone are a number, and one past any the store counts to is nobody's; the rest is no number
+        status, said = (
+            (1, f"the store has no #{written}")
+            if past(written)
+            else (2, f"a person is named by their number at the desk, 5 for #5, not {written!r}")
+        )
+        assert main(["export", written, "--config", str(folder)]) == status
+        assert said in capsys.readouterr().err
+        assert main(["forget", f"#{written}", "--yes", "--config", str(folder)]) == status
     assert not (folder / ".frontdesk").exists(), "and no store was opened to say so"
     capsys.readouterr()
     assert main(["export", "9" * 18, "--config", str(folder)]) == 1, "the largest number there is, is one: nobody's"

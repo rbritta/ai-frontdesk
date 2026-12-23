@@ -351,7 +351,7 @@ class Frontdesk:
         number = person.id if isinstance(person, Contact) else person
         try:
             return self.store.contact_by_id(number)
-        except LookupError:
+        except (LookupError, OverflowError):  # the second: a number past any the store counts to
             raise LookupError(f"the desk has no #{number}") from None
 
     def clear(self, person: Contact | int | None = None) -> int:

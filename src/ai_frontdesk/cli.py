@@ -11,7 +11,7 @@ import threading
 
 from . import __version__
 from .config import ConfigError, load_config
-from .numerals import whole
+from .numerals import past, whole
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,6 +100,9 @@ def main(argv: list[str] | None = None) -> int:
         return serve(config, args.host, args.port)
     if args.command in ("export", "forget"):
         number = whole(args.person.lstrip("#"))
+        if number is None and past(args.person.lstrip("#")):  # nobody's: the store would not even take it to look
+            print(f"ai-frontdesk: the store has no #{args.person.lstrip('#')}", file=sys.stderr)
+            return 1
         if number is None:
             print(f"ai-frontdesk: a person is named by their number at the desk, 5 for #5, not {args.person!r}", file=sys.stderr)
             return 2

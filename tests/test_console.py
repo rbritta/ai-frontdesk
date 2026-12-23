@@ -115,6 +115,9 @@ def test_the_teams_side_of_a_draft(typed, config):
     ]
     assert type_("/send 9") == ["team: Not done: no draft 9"]
     assert type_("/send x") == ["team: Not done: a draft goes by its number, and 'x' is not one"]
+    huge = "9" * 20
+    assert type_(f"/send {huge}", f"/who #{huge}") == ["team: Not done: that number is past any the desk has given"] * 2
+    assert type_(f"/who {huge}") == [f"team: Nobody on record matches '{huge}'."]
 
 
 def test_the_console_reads_the_teams_lines_as_the_teams_chat_does(typed, config):

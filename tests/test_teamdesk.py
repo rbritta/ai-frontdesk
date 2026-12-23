@@ -276,16 +276,55 @@ def test_what_is_written_for_a_number_and_is_none_is_the_teams_slip_in_the_desks
     desk = desk_of()
     team = TeamDesk(desk)
     desk.store.contact("whatsapp", "12075550100", "Ada Byron")
+    late = "Not done: that number is past any the desk has given"
     for written in ("\u00b2", "9" * 19, "9" * 5000):
-        assert team.handle(f"send {written}") == ([f"Not done: a draft goes by its number, and {written!r} is not one"], [])
-        assert team.handle(f"back #{written}") == ([f"Not done: a person goes by its number, and {'#' + written!r} is not one"], [])
-        assert team.handle(f"forget {written}") == ([f"Not done: a piece of guidance goes by its number, and {written!r} is not one"], [])
+        slip = written == "\u00b2"
+        assert team.handle(f"send {written}") == (
+            [f"Not done: a draft goes by its number, and {written!r} is not one" if slip else late],
+            [],
+        )
+        assert team.handle(f"back #{written}") == (
+            [f"Not done: a person goes by its number, and {'#' + written!r} is not one" if slip else late],
+            [],
+        )
+        assert team.handle(f"withdraw {written}") == (
+            [f"Not done: a piece of guidance goes by its number, and {written!r} is not one" if slip else late],
+            [],
+        )
         assert team.handle(f"who {written}") == ([f"Nobody on record matches {written!r}."], []), (
             "a bare number that is nobody's is looked for"
         )
     assert team.handle("send " + "9" * 18) == (["Not done: no draft 999999999999999999"], []), "the largest there is, is a number"
     assert team.handle("back #001") == (["No one had taken #1 Ada Byron's conversation."], [])
     assert team.handle("who 1")[0][0].startswith("#1 Ada Byron (whatsapp 12075550100)")
+
+
+def test_a_number_past_any_the_desk_counts_to_is_answered_in_a_sentence(desk_of, drafting):
+    """A slip of the finger on a number ended in SQLite's OverflowError: a traceback in the console, and on a chat
+    a line from the team that got no answer."""
+    desk = desk_of(lookup(), [say(ANSWER)], config=drafting)
+    desk.receive(Inbound("+1", "hours?", name="Ada Byron"))
+    team, huge = TeamDesk(desk), "9" * 20
+    late = "Not done: that number is past any the desk has given"
+    for line in (
+        f"send {huge}",
+        f"drop #{huge} why",
+        f"keep {huge}",
+        f"withdraw {huge}",
+        f"say #{huge} hi",
+        f"back {huge}",
+        f"clear {huge}",
+    ):
+        assert team.handle(line) == ([late], []), line
+    assert team.handle(f"who #{huge}") == ([late], [])
+    assert team.handle(f"who {huge}") == ([f"Nobody on record matches '{huge}'."], []), "a bare number may be a piece of a phone number"
+    with pytest.raises(LookupError, match=f"the desk has no #{huge}"):
+        desk.person(int(huge))
+    assert team.handle(f"send {'9' * 5000}") == ([late], []), "nor is one longer than Python reads a number"
+    # one digit less is a number like any other, that no draft has
+    assert team.handle(f"send {'9' * 18}") == ([f"Not done: no draft {'9' * 18}"], [])
+    said, sent = team.handle("send 1")
+    assert said == ["Sent to #1 Ada Byron."] and [m.text for m in sent] == [ANSWER], "and a draft's own number still sends it"
 
 
 def test_the_list_of_commands_names_them_as_the_team_writes_them(desk_of, config):

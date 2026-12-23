@@ -116,6 +116,10 @@ def test_asking_for_a_document_and_filing_it_when_it_comes(desk_of, filing, cloc
         ],
         [say("Could you send a photo of your insurance card here?")],
         [call("route", subject="registration"), call("file_document", file="7", document="insurance_card")],
+        [
+            call("file_document", file="9" * 20, document="insurance_card"),
+            call("file_document", file="9" * 5000, document="insurance_card"),
+        ],
         [call("file_document", file="1", document="insurance_card")],
         [say("Thank you, received.")],
         config=filing,
@@ -135,6 +139,9 @@ def test_asking_for_a_document_and_filing_it_when_it_comes(desk_of, filing, cloc
     assert "The person sent a photo (1 KB), kept for the team as file 1." in told(desk, 2)
     wrong = json.loads(desk.model.requests[3]["messages"][-1]["content"][1]["content"])
     assert wrong == {"status": "not done", "why": "The person has sent no file with that number."}
+    # a number past any the store counts to, or longer than a number is read, is the same slip: it was the tool's failure, and a handoff
+    for huge in desk.model.requests[4]["messages"][-1]["content"]:
+        assert json.loads(huge["content"]) == wrong and not huge.get("is_error")
     assert desk.store.waiting(1) == [] and desk.store.files(1)[0]["kind"] == "insurance_card"
 
 
