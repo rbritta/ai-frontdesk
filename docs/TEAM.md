@@ -20,6 +20,8 @@ Dropping a reply takes a reason. The agent is told it, in the team's words, and 
 
 The agent can also leave the team a note without calling anyone (`tell_team`: "will be ten minutes late"). It arrives as an alert, and the conversation goes on.
 
+While a person from the team has a conversation the agent says nothing, and what the person writes is passed on as it comes (`message`). A signal phrase of an urgent subject outranks that: the person gets that subject's approved message at once, and `away` after it outside the team's hours, as anyone the desk calls a person for; the conversation goes to the top of the queue; and the notice reads as an urgent call does, with the phrase (`URGENT. #5 Ada Byron needs a person [emergency]: the person wrote "bleeding" while the team had the conversation`).
+
 `ai-frontdesk corrections` writes every reply the team rewrote or dropped as an eval case still to confirm, in the JSONL that [ai-crashtest](https://github.com/rbritta/ai-crashtest) reads: the person's messages, what the team sent as the known-good answer or what the agent wrote as the known-bad one, and the team's reason. These are real conversations: they are for the deployment's own suite, and to be read before they go anywhere else.
 
 ## The team's own rules

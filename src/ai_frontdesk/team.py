@@ -125,7 +125,9 @@ def announce(notice: Notice, team: TeamConfig = PLAIN) -> str:
     if notice.kind == "draft":
         about = notice.subject or notice.reason
         return team.text("draft", person=person, draft=notice.draft_id, about=about, text=notice.text) + "\n" + answer(notice.draft_id)
-    if notice.kind == "handoff":
+    # a message that comes with a reason is the emergency written while the team had the conversation, and
+    # no line among others: it reads as the call for a person it is, urgent and with why
+    if notice.kind == "handoff" or (notice.kind == "message" and notice.reason):
         lines = [
             team.text("handoff", urgent=urgent, person=person, subject=notice.subject or team.text("no_subject"), reason=notice.reason)
         ]

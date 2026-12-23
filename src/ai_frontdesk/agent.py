@@ -557,7 +557,8 @@ class _TurnRun:
                 reason = f'the person wrote "{hit[1]}" while the team had the conversation'
                 self.store.make_urgent(handoff.id, reason)
                 self.desk.notify(Notice("message", self.contact, text=self.text, subject=hit[0].name, reason=reason, urgent=True))
-                self.say(self.config.message(hit[0].reply), "approved")
+                for text in self.called(hit[0].reply):
+                    self.say(text, "approved")
             else:
                 self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject, urgent=handoff.urgent))
             self.later()
@@ -813,11 +814,7 @@ class _TurnRun:
 
     def to_person(self, outcome: str, reason: str, message: str) -> list[Outbound]:
         """Call someone from the team, tell the person so with the business's own words, and stop."""
-        said = [self.config.message(message)]
-        team = self.config.team
-        if team.away and not waits.there(team, self.desk.clock().astimezone(self.config.business.zone)):
-            # nobody is there to answer now, and the person is told so instead of left waiting
-            said.append(self.config.message(team.away))
+        said = self.called(message)
         subject: Subject | None = self.turn.subject
         if self.transcript[-1]["role"] == "assistant":
             # the model's last words were not sent: say so before recording what was
@@ -843,6 +840,16 @@ class _TurnRun:
     def fail(self, reason: str) -> list[Outbound]:
         """Something went wrong on our side: the person is not left without an answer, a person takes it."""
         return self.to_person("failed", reason, "trouble")
+
+    def called(self, message: str) -> list[str]:
+        """What a person is told when someone from the team is called for them, whoever has the conversation
+        by then: the business's words for it, and outside the team's hours its `away` message too."""
+        said = [self.config.message(message)]
+        team = self.config.team
+        if team.away and not waits.there(team, self.desk.clock().astimezone(self.config.business.zone)):
+            # nobody is there to answer now, and the person is told so instead of left waiting
+            said.append(self.config.message(team.away))
+        return said
 
     def done(self, outcome: str) -> list[Outbound]:
         subject = self.turn.subject.name if self.turn.subject else None

@@ -79,6 +79,46 @@ def test_each_notice_says_who_what_and_what_can_be_answered(desk_of, drafting, a
     assert told(desk) == ["#3, note: the agent left a note: Prefers mornings.\n> clear #3"]
 
 
+def test_an_emergency_written_while_the_team_has_the_conversation_reads_as_an_urgent_call(desk_of, config):
+    """What the team reads, not what the notice holds: URGENT and the phrase are in the text."""
+    billing = dataclasses.replace(config.subjects["billing"], signals=("receipt",))
+    desk = desk_of([call("route", subject="prices")], config=dataclasses.replace(config, subjects={**config.subjects, "billing": billing}))
+    desk.receive(Inbound("+1", "how much is an implant?", name="Ada Byron"))
+    desk.operator.take()
+    desk.receive(Inbound("+1", "my gum is bleeding a lot"))
+    (notice,) = desk.operator.take()
+    urgent = announce(notice)
+    assert urgent == (
+        'URGENT. #1 Ada Byron needs a person [emergency]: the person wrote "bleeding" while the team had the conversation\n'
+        "They wrote: my gum is bleeding a lot\n"
+        "> say #1 text | back #1"
+    )
+    words = dataclasses.replace(config.team, messages={"urgent": "URGENTE. ", "they_wrote": "Escreveu: {text}"})  # pt-BR
+    assert announce(notice, words).startswith("URGENTE. #1 Ada Byron needs a person [emergency]: the person wrote")  # pt-BR
+    assert "\nEscreveu: my gum is bleeding a lot\n" in announce(notice, words), "in the words the team gave for a call"  # pt-BR
+    (listed,), _ = TeamDesk(desk).handle("queue")
+    assert listed.startswith("URGENT. #1 Ada Byron, waiting since ") and listed.endswith(urgent), "and the queue shows it so"
+    desk.receive(Inbound("+1", "please hurry"))
+    desk.receive(Inbound("+1", "and I still need my receipt"))
+    assert told(desk) == [
+        "#1 Ada Byron wrote: please hurry\n> say #1 text | back #1",
+        "#1 Ada Byron wrote: and I still need my receipt\n> say #1 text | back #1",
+    ], "what is no emergency is a line as before: in a conversation urgent by now, and with a phrase of a subject that is not"
+
+
+def test_an_emergency_outside_the_teams_hours_is_told_so_whoever_has_the_conversation(desk_of, config, clock):
+    desk = desk_of([call("route", subject="prices")])
+    desk.receive(Inbound("+1", "how much is an implant?"))
+    in_hours = desk.receive(Inbound("+1", "my gum is bleeding a lot"))
+    assert [o.text for o in in_hours] == [config.message("emergency")], "Monday, 09:00: the team is there"
+    clock.advance(hours=13)
+    at_night = desk.receive(Inbound("+1", "the bleeding is worse"))
+    assert [(o.text, o.kind) for o in at_night] == [(config.message("emergency"), "approved"), (config.message("away"), "approved")]
+    called = desk.receive(Inbound("+2", "my gum is bleeding a lot"))
+    assert [o.text for o in called][1:] == [o.text for o in at_night], "what someone the desk calls a person for is told then"
+    assert desk.receive(Inbound("+1", "hello?")) == [], "and what is no emergency is still the team's, quietly"
+
+
 def test_the_queue_lists_everyone_the_urgent_first(desk_of, drafting, clock, agenda, monkeypatch):
     desk = desk_of(lookup(), [say(ANSWER)], config=drafting, agenda=agenda)
     team = TeamDesk(desk)

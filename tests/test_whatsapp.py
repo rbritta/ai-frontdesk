@@ -800,6 +800,21 @@ def test_the_team_takes_a_conversation_and_gives_it_back(channel_of, graph, conf
     assert graph.texts(ADA)[-1] == ANSWER
 
 
+def test_an_emergency_while_the_team_has_the_conversation_reaches_its_number_as_urgent(channel_of, graph, config):
+    channel = channel_of([call("route", subject="prices")], whatsapp=settings(graph, templates={"team_notice": "front_desk_notice"}))
+    post(channel, delivery(wrote("how much is an implant?")))
+    post(channel, delivery(wrote("my gum is bleeding a lot")))
+    assert graph.texts(ADA)[-1] == config.message("emergency")
+    urgent = 'URGENT. #1 Ada Byron needs a person [emergency]: the person wrote "bleeding" while the team had the conversation'
+    quiet = [m for m in graph.sent if m["to"] == TEAM][-1]
+    assert quiet["template"]["components"][0]["parameters"] == [{"type": "text", "parameter_name": "what", "text": urgent}], (
+        "a number that has not written is told it is urgent, and why, in the one line a template carries"
+    )
+    post(channel, delivery(wrote("queue", TEAM)))
+    post(channel, delivery(wrote("it will not stop bleeding")))
+    assert graph.texts(TEAM)[-1] == f"{urgent}\nThey wrote: it will not stop bleeding\n> say #1 text | back #1"
+
+
 # --- over HTTP
 
 
