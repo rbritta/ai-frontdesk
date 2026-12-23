@@ -440,6 +440,13 @@ def serve(config, host: str, port: int, model=None, rehearsal: bool = False) -> 
             # most often a second `serve`: two on one deployment would each answer what the other answers
             if e.errno == errno.EADDRINUSE:
                 raise _Unheard(f"{host}:{port} is taken: another `ai-frontdesk serve`, or another program, is listening there") from e
+            # Windows refuses a port as forbidden, not as in use, when a listener that keeps it to itself has it on
+            # every address (a first `serve --host 0.0.0.0`), and when the system holds the port back
+            if getattr(e, "winerror", None) == _FORBIDDEN:
+                raise _Unheard(
+                    f"{host}:{port} is taken: another `ai-frontdesk serve`, or another program, has the port on every address, "
+                    "or Windows keeps it for itself (`netsh interface ipv4 show excludedportrange protocol=tcp` lists those)"
+                ) from e
             raise _Unheard(f"cannot listen at {host}:{port}: {e}") from e
         if desk.agenda_later is not None:
             # people are still answered: what needs the agenda goes to the team until it answers
@@ -477,6 +484,10 @@ def _interrupt(signum, frame) -> None:
 
 class _Unheard(Exception):
     """`serve` could not listen where it was told to: why, in a line."""
+
+
+# WSAEACCES, Windows' "forbidden by its access permissions", as `OSError.winerror` has it
+_FORBIDDEN = 10013
 
 
 def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:

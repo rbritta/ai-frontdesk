@@ -1305,14 +1305,32 @@ def test_a_port_has_one_webhook_and_is_free_again_when_it_closes(channel_of):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives a listening port to a socket that asks to share it")
 def test_on_windows_a_program_that_asks_to_share_the_port_does_not_get_it(channel_of):
-    """Not asking for SO_REUSEADDR keeps a second `serve` off the port. Another program that asks for it would
-    still be given the port, and some of Meta's calls with it, unless the first says the port is its alone."""
+    """Windows gives a listening port to a socket that asks for SO_REUSEADDR only when the listener asked for it
+    too, and each then gets some of Meta's calls. Not asking is what keeps a second `serve` off the port, and it
+    keeps such a program off it as well. This passes with or without SO_EXCLUSIVEADDRUSE: the next test has the
+    case that one closes."""
     first = server(channel_of(), "127.0.0.1", 0)
     try:
         with socket.socket() as other:
             other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             with pytest.raises(OSError):
                 other.bind(("127.0.0.1", first.server_address[1]))
+    finally:
+        first.server_close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives one address of a port to a socket while another has them all")
+def test_on_windows_a_port_held_on_every_address_is_not_given_away_on_one_of_them(channel_of):
+    """With `--host 0.0.0.0` the webhook listens on every address. Windows gives a socket that comes later one
+    address of that port, 127.0.0.1 say, and with it the calls a proxy on the machine sends there, whether that
+    socket asks to share or not: unless the first said the port is its alone (SO_EXCLUSIVEADDRUSE)."""
+    first = server(channel_of(), "0.0.0.0", 0)
+    try:
+        for asks_to_share in (False, True):
+            with socket.socket() as other:
+                other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, int(asks_to_share))
+                with pytest.raises(OSError):
+                    other.bind(("127.0.0.1", first.server_address[1]))
     finally:
         first.server_close()
 
@@ -1345,6 +1363,20 @@ def test_a_second_serve_on_the_port_of_the_first_is_refused_in_a_line(clinic, ch
     assert main(["serve", "--config", str(clinic), "--host", "192.0.2.1", "--port", "0"]) == 1
     said = capsys.readouterr().err.strip()
     assert said.startswith("ai-frontdesk: cannot listen at 192.0.2.1:0: ") and "\n" not in said and "is taken" not in said
+    if sys.platform == "win32":
+        # a first that listens on every address (`--host 0.0.0.0`): Windows refuses the second, on one of them, as
+        # forbidden (10013) and not as in use. It is the port taken all the same, and not a matter of permissions
+        first = server(channel_of(), "0.0.0.0", 0)
+        port = first.server_address[1]
+        try:
+            assert main(["serve", "--config", str(clinic), "--port", str(port)]) == 1
+        finally:
+            first.server_close()
+        assert capsys.readouterr().err.strip() == (
+            f"ai-frontdesk: 127.0.0.1:{port} is taken: another `ai-frontdesk serve`, or another program, has the port on every "
+            "address, or Windows keeps it for itself (`netsh interface ipv4 show excludedportrange protocol=tcp` lists those)"
+        )
+        assert started == []
 
 
 def test_serve_rehearses_the_channel_with_a_script_and_no_model(clinic, graph, monkeypatch, capsys, tmp_path):

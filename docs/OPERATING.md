@@ -147,6 +147,8 @@ goto start
 
 What starts `run.cmd` when the machine starts is the Task Scheduler's part, and this page does not cover it.
 
+A port is taken in one more way there. Windows keeps ranges of ports for itself, and `serve` says of one of those what it says of a port another program has on every address: that it is taken, with the command that lists the ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`).
+
 Ctrl+C in the window the script runs in is the stop [Restarts and upgrades](#restarts-and-upgrades) describes, and Ctrl+Break is the other, which a program that started the desk sends as `CTRL_BREAK_EVENT`. The desk ends with 0, cmd asks `Terminate batch job (Y/N)?`, and either answer ends the script with no new start. Nothing else stops it that way:
 
 - `taskkill /PID` without `/F` is refused (`This process can only be terminated forcefully`), and the desk keeps running.

@@ -759,7 +759,8 @@ class _Server(ThreadingHTTPServer):
 
     def server_bind(self) -> None:
         if sys.platform == "win32":
-            # the port is this process's alone, whatever another one asks for
+            # the port is this process's alone on every address it listens on: without this, Windows gives a
+            # later socket one address of a port that is held on all of them (`--host 0.0.0.0`), and its calls
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
