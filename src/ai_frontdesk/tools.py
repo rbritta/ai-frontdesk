@@ -40,12 +40,14 @@ WEEKDAYS_TOO = (
 # four of those names start with a word that is also a place in a row, and before what it counts it is no
 # day: the second visit is no Monday. As the text is read here, without accents
 NTH = r"(?:segunda|quarta|quinta|sexta)"  # pt-BR
-NTH_OF = r"(?:consulta|sessao|sesion|visita|vez|parcela|dose|opiniao|via|cita)"  # pt-BR
+# "via" is what a copy is called ("segunda via da receita"), and before these it is how a visit is held  # pt-BR
+BY = r"(?:video|telefone|fone|whats|zap|zoom|teams|meet|google|skype|chamada|ligacao|internet|online|remot)"  # pt-BR
+NTH_OF = rf"(?:consulta|sessao|sesion|visita|vez|parcela|dose|opiniao|via(?!\s+{BY})|cita)"  # pt-BR
 COUNTS = re.compile(rf"{NTH}\s+(?={NTH_OF}(?!\w))")
 # where a sentence ends: not after a.m. or p.m., which end a time
 SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 # a title written short, whose stop ends no sentence: "with Dr. Quinn"
-TITLE = re.compile(r"(?<!\w)(?:dra?|sra?|mrs?|ms|prof)\.$", re.I)
+TITLE = re.compile(r"(?<!\w)(?:dra?s?|sra?s?|mrs?|ms|profa?s?)\.$", re.I)
 # an hour said with no word that places it, as a chat writes it: "terça 16h", "16hs", "4 o'clock"  # pt-BR
 SAID_HOUR = re.compile(rf"(?<![\w:.,])(\d{{1,2}})({guards.SAYS_HOUR})", re.I)
 # hours counted, and the words right before them that make them how long and no time of the day: "it takes
@@ -57,8 +59,12 @@ LASTS = re.compile(rf"(?<!\w)(?:takes|lasts|dura[mr]?|leva[mr]?|demora[mr]?|tard
 ENDS = re.compile(r"(?<!\w)(?:by|until|till|til|to|até|ate|hasta)\s+(?:(?:as|às|las)\s+)?", re.I)  # pt-BR
 # more characters than an hour is written in, with what may come after it: "half past four in the afternoon"
 AN_HOUR = 60
-# the word that makes what follows it another thing on offer: "or can you come by 5?"
-OR = re.compile(r"(?<!\w)(?:or|ou|o)(?!\w)", re.I)  # pt-BR
+# the word that makes what follows it another thing on offer: "or can you come by 5?". The Spanish one is also the
+# article of Portuguese ("com o Dr. Lund"), so it is one only before what Spanish offers with  # pt-BR
+O_ES = r"o(?=\s+(?:al?|las?|los?|el|en|es|hasta|mejor|m[aá]s|para|por|prefier\w*|pued\w*|quier\w*|si|te|le)(?!\w))"  # pt-BR
+OR = re.compile(rf"(?<!\w)(?:or|ou|{O_ES})(?!\w)", re.I)  # pt-BR
+# what may open a sentence before its first word
+OPENS = re.compile(r"[\s¿¡\"'“(-]*")
 # a day said by its place: the day of the turn, and the one after
 TODAY = ("today", "hoje", "hoy")  # pt-BR
 TOMORROW = ("tomorrow", "amanha", "manana")  # pt-BR
@@ -800,10 +806,14 @@ def _names(
 def _sentences(text: str) -> list[str]:
     """A message cut where its sentences end: at the end of a line, or at a stop before a space. Not at the
     stop of a title ("at 16:00 with Dr. Quinn, or at 17:00 with Dr. Lund?"), and not where a small letter
-    follows ("at 16:00? or 17:00?"): there the same thing is still being said, and it is read as one."""
+    or an "or" follows ("at 16:00? or 17:00?", "at 16:00? Or would 17:00 be better?"): there the same thing is
+    still being said, and it is read as one."""
     cut, start = [], 0
     for end in SENTENCE.finditer(text):
         if TITLE.search(text, start, end.start()) or text[end.end() : end.end() + 1].islower():
+            continue
+        opened = OPENS.match(text, end.end())
+        if OR.match(text, opened.end() if opened else end.end()):
             continue
         cut.append(text[start : end.start()])
         start = end.end()

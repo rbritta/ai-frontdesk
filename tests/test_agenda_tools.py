@@ -571,6 +571,7 @@ def test_each_weekday_is_read_in_portuguese_and_spanish_and_is_no_other_day(ada,
         "segunda dose",  # pt-BR
         "segunda opinião",  # pt-BR
         "segunda via",  # pt-BR
+        "segunda via da receita",  # pt-BR
         "quinta sesión",  # pt-BR
         "segunda cita",  # pt-BR
         "Segunda  Consulta",  # pt-BR
@@ -589,6 +590,8 @@ def test_the_first_word_of_a_weekday_before_what_it_counts_is_no_day(ada, config
     [
         "Terça às 16h, ou segunda cedo?",  # pt-BR
         "Terça às 16h, ou segunda viável para você?",  # pt-BR
+        "Terça às 16h, ou segunda via vídeo?",  # pt-BR
+        "Terça às 16h, ou quinta via WhatsApp?",  # pt-BR
         "Terça às 16h, ou segunda-feira consulta e limpeza juntas?",  # pt-BR
         "Terça às 16h, ou segunda, consulta e limpeza juntas?",  # pt-BR
         "Terça às 16h, ou a consulta na segunda?",  # pt-BR
@@ -697,7 +700,11 @@ def test_the_hour_a_visit_ends_at_is_its_start_and_its_length_and_no_other_time_
         ("Tuesday at 16:00, or hold it till 18:00?", False),
         ("Terça às 16h, ou prefere deixar até as 17h?", False),  # pt-BR
         ("¿El martes a las 16:00, o lo dejamos hasta las 18:00?", False),  # pt-BR
+        # the article of Portuguese is no "or"  # pt-BR
+        ("Posso marcar terça às 16h com o Dr. Theo Lund, até as 16h30?", True),  # pt-BR
+        ("Terça às 16h, e o atendimento vai até as 16h30?", True),  # pt-BR
         # and the very hour the visit ends at, offered as another time
+        ("¿El martes a las 16:00, o prefiere hasta las 16:30?", False),  # pt-BR
         ("Shall I book Tuesday at 16:00, or can you come by 16:30?", False),
         ("Tuesday at 16:00, OR CAN YOU COME BY 16:30?", False),
         ("Terça às 16h, ou prefere deixar até as 16h30?", False),  # pt-BR
@@ -723,7 +730,7 @@ def test_a_long_message_of_words_that_end_a_visit_is_read_at_once(ada, unit):
     assert time.perf_counter() - started < 2
 
 
-@pytest.mark.parametrize("title", ["Dr.", "Dra.", "Sr.", "Sra.", "Mr.", "Mrs.", "Ms.", "Prof.", "DR.", "prof."])
+@pytest.mark.parametrize("title", ["Dr.", "Dra.", "Drs.", "Dras.", "Sr.", "Sra.", "Mr.", "Mrs.", "Ms.", "Prof.", "Profa.", "DR.", "prof."])
 def test_the_stop_of_a_title_ends_no_sentence(ada, title):
     """ "Tuesday at 16:00 with Dr." was a sentence of its own, with one day and one hour in it, so two times
     offered with a title between them were an ask about the first."""
@@ -745,6 +752,14 @@ def test_the_stop_of_a_title_ends_no_sentence(ada, title):
         ("Tuesday at 16:00. otherwise 17:00.", False),
         ("Tuesday at 16:00?\nor 17:00?", False),
         ("Terça às 16h? às 17h também dá.", False),  # pt-BR
+        # and an "or" goes on with it however it begins
+        ("Tuesday at 16:00? Or would 17:00 suit you better?", False),
+        ("Tuesday at 16:00?\nOr at 17:00?", False),
+        ("Tuesday at 16:00? (Or 17:00.)", False),
+        ("Terça às 16h? Ou prefere às 17h?", False),  # pt-BR
+        ("¿El martes a las 16:00? ¿O prefiere a las 17:00?", False),  # pt-BR
+        ("Tuesday at 16:00? Orthodontics is at 17:00.", True),
+        ("Terça às 16h? O Dr. Lund também tem às 17h.", True),  # pt-BR
         ("Tuesday at 16:00? Wednesday at 9:00 is free too.", True),
         ("Tuesday at 16:00?\nWednesday at 9:00 is free too.", True),
         ("Tuesday at 16:00?\n- Wednesday at 9:00 is free too.", True),
