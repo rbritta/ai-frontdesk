@@ -212,6 +212,8 @@ def test_codex_is_given_its_own_login_and_none_of_the_desks_secrets(tmp_path, mo
     for name in ("WHATSAPP_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY", "AGENDA_TOKEN", "OPENAIKEY"):
         monkeypatch.setenv(name, "s3cret")
     theirs = {"CODEX_API_KEY": "a key", "OPENAI_BASE_URL": "http://127.0.0.1:9/v1", "HTTPS_PROXY": "http://127.0.0.1:9"}
+    # and whatever else begins as its own do, not only the key and the address: an organisation, a certificate
+    theirs |= {"OPENAI_ORG_ID": "org-1", "CODEX_CA_CERTIFICATE": "ca.pem"}
     for name, text in {**theirs, "CODEX_HOME": "someone's own folder"}.items():
         monkeypatch.setenv(name, text)
     codex = Codex(say("ok"))

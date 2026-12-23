@@ -163,6 +163,40 @@ def test_what_a_child_is_given_is_a_list_of_names_whatever_their_case(monkeypatc
     assert children.environment(("WHATSAPP", "OPENAI")) == passed, "a name is the whole name"
 
 
+# what docs/OPERATING.md says a child is given of the desk's environment, in the page's words, and the variables
+# each of them is: where the list names how a variable begins, one that begins so
+GIVEN = {
+    "the path": ("PATH", "PATHEXT", "COMSPEC", "SHELL", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"),
+    "the system's": (
+        *("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "OS", "COMPUTERNAME", "NUMBER_OF_PROCESSORS"),
+        *("PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC"),
+        *("PROGRAMFILES", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMW6432"),
+    ),
+    "the user's folders": (
+        *("HOME", "USER", "LOGNAME", "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA"),
+        "XDG_CACHE_HOME",
+    ),
+    "the temporary folder": ("TMPDIR", "TEMP", "TMP"),
+    "the language and the time zone": ("LANG", "LANGUAGE", "LC_MESSAGES", "TZ"),
+    "a proxy and its certificates": (
+        *("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"),
+        *("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS"),
+    ),
+    "Python's own variables": ("PYTHONHOME", "PYTHONIOENCODING", "VIRTUAL_ENV"),
+}
+
+
+@pytest.mark.parametrize("what", GIVEN)
+def test_a_child_is_given_every_variable_the_operating_page_says_it_is(monkeypatch, what):
+    """The tests held the secrets out and a few names in. The rest of the list could go with none of them failing:
+    a child behind a proxy with no certificates, with no time zone, or with no PATHEXT to find `npx.cmd` by."""
+    page = (CLINIC.parent.parent / "docs" / "OPERATING.md").read_text(encoding="utf-8")
+    assert what in next(line for line in page.splitlines() if "children.py" in line), "the page still says so"
+    given = dict.fromkeys(GIVEN[what], "as the desk has it")
+    monkeypatch.setattr(os, "environ", {**given, "WHATSAPP_TOKEN": "s3cret", "NODE_OPTIONS": "--require ./x.js"})
+    assert children.environment() == given
+
+
 def test_a_server_that_cannot_start_or_dies_or_is_silent(tmp_path):
     with pytest.raises(McpError, match="could not start the server"):
         McpClient.stdio(["no-such-program-anywhere"])
