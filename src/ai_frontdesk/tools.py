@@ -42,6 +42,10 @@ MONTHS = (
 )
 # where a sentence ends: not after a.m. or p.m., which end a time
 SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
+# an hour said with no word that places it, as a chat writes it: "terça 16h", "16hs", "4 o'clock"  # pt-BR
+SAID_HOUR = re.compile(rf"(?<![\w:.,])(\d{{1,2}})({guards.SAYS_HOUR})", re.I)
+# the words that place an hour as the end of what is asked about: "so you are done by 5", "until 17:00"
+ENDS = re.compile(r"(?<!\w)(?:by|until|till|til|to|até|ate|hasta)\s+(?:(?:as|às|las)\s+)?", re.I)  # pt-BR
 # a day said by its place: the day of the turn, and the one after
 TODAY = ("today", "hoje", "hoy")  # pt-BR
 TOMORROW = ("tomorrow", "amanha", "manana")  # pt-BR
@@ -767,7 +771,8 @@ def _names(text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str,
     """Whether a sentence of a message names this day (YYYY-MM-DD) and this time (HH:MM), however it writes
     them: the day as a date, by its weekday, by its month and number, or as today or tomorrow. And names these
     alone: another time, date or weekday in the same sentence ("Monday at 16:00 or Tuesday at 16:30?") makes
-    it no ask about one of them, unless it is `also`'s, the appointment a move starts from."""
+    it no ask about one of them, unless it is `also`'s, the appointment a move starts from, or the hour the
+    sentence says it ends at ("so you are done by 5")."""
     return any(_sentence_names(s, day, at, today, weekdays, also) for s in SENTENCE.split(text))
 
 
@@ -776,18 +781,20 @@ def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[t
         when = date.fromisoformat(day)
         other = date.fromisoformat(also[0]) if also else None
         hour, minute = at.split(":")
-        times = {guards.minutes(hour, minute, None)}
+        start = guards.minutes(hour, minute, None)
+        times = {start}
         if also:
             other_hour, other_minute = also[1].split(":")
             times.add(guards.minutes(other_hour, other_minute, None))
     except ValueError:
         return False
-    stated = guards.readings(text)
+    stated = _stated(text)
     dates = {guards.day_key(str(d.month), str(d.day)) for d in (when, other) if d}
+    allowed = times | _ends(text, start)
     for kind, values, _ in stated:
-        if (kind == "time" and not times & set(values)) or (kind == "date" and not dates & set(values)):
+        if (kind == "time" and not allowed & set(values)) or (kind == "date" and not dates & set(values)):
             return False
-    if not any(kind == "time" and guards.minutes(hour, minute, None) in values for kind, values, _ in stated):
+    if not any(kind == "time" and start in values for kind, values, _ in stated):
         return False
     folded = guards.fold(text)
 
@@ -805,6 +812,36 @@ def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[t
     if re.search(rf"(?<!\w)(?:(?:{months})\.?\s+{when.day}(?!\d)|{when.day}(?:st|nd|rd|th|º)?\s+(?:of\s+|de\s+)?(?:{months}))", folded):
         return True
     return (when == today and says(*TODAY)) or (when == today + timedelta(days=1) and says(*TOMORROW))
+
+
+def _stated(text: str) -> list[tuple[str, tuple[str, ...], str]]:
+    """What a sentence states, as the guard reads it (guards.readings), and the hours a chat writes with no
+    word before them: "16h" as written, and "4 o'clock" as either half of the day."""
+    read = guards.readings(text)
+    for kind, _, written in read:
+        if kind == "time":
+            # each stretch is read once: an hour after the word that places it stays as the guard read it,
+            # of either half of the day
+            text = text.replace(written, " " * len(written), 1)
+    for m in SAID_HOUR.finditer(text):
+        on_the_clock = guards.minutes(m.group(1), None, None)
+        hours = guards.hour_of(m.group(1)) if "clock" in m.group(2).lower() else (on_the_clock,) if on_the_clock else None
+        if hours:
+            read.append(("time", hours, m.group(0)))
+    return read
+
+
+def _ends(text: str, start: str | None) -> set[str]:
+    """The hours a sentence gives as the end of a visit that starts at this minute of the day: what a word
+    that says so is followed by, when it is later than the start. They are no other time offered."""
+    found: set[str] = set()
+    for word in ENDS.finditer(text):
+        # read as an hour that was placed, so that "by 5" is one as "at 5" is
+        rest = "at " + text[word.end() :]
+        for kind, values, written in guards.readings(rest)[:1]:
+            if kind == "time" and rest.startswith((written, "at " + written)):
+                found |= {v for v in values if start and int(v) > int(start)}
+    return found
 
 
 def _weekday(day: str) -> str:

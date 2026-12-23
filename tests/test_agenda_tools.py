@@ -450,6 +450,11 @@ def test_a_booking_the_person_was_never_asked_about_is_not_made(ada, agenda):
         "March 3rd at 16:00 then?",
         "Confirma terça, 03/03, às 16h00?",  # pt-BR
         "You asked about the address: 12 Quay Street. Tuesday at 4 p.m. with Dr. Quinn, then? On Wednesday we also have 9:00.",
+        "Shall I book Tuesday, 4 o'clock?",
+        "Tuesday 16h?",
+        "Shall I book Tuesday at 16:00, so you are done by 5?",
+        "Shall I book Tuesday from 16:00 to 17:00?",
+        "Shall I book Tuesday at 4 pm, until 5 pm?",
     ],
 )
 def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, asked):
@@ -465,6 +470,15 @@ def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, a
         "Confirma amanhã às 16h?",  # pt-BR
         "Posso marcar terça-feira às 16 horas?",  # pt-BR
         "Shall I book Tuesday at 4?",
+        "Posso marcar terça, 16h, com a Dra. Mara?",  # pt-BR
+        "Fica terça 16h então?",  # pt-BR
+        "Confirmo terça-feira 16h?",  # pt-BR
+        "Terça (03/03) 16h, pode ser?",  # pt-BR
+        "Posso marcar amanhã 16h?",  # pt-BR
+        "Terça 16hs?",  # pt-BR
+        "Marco terça 16 horas?",  # pt-BR
+        "Marco para terça às 4h da tarde?",  # pt-BR
+        "Posso marcar terça às 16h, e você sai até as 17h?",  # pt-BR
     ],
 )
 def test_an_ask_in_the_words_of_a_chat_is_an_ask(ada, agenda, config, asked):
@@ -491,6 +505,13 @@ def test_an_ask_in_the_words_of_a_chat_is_an_ask(ada, agenda, config, asked):
         "Shall I book Wednesday at 16:00?",
         "Shall I book it for you?",
         "Shall I book Monday at 16:00 or Tuesday at 16:30?",
+        "Shall I book Tuesday at 16:00 or 16:30?",
+        "Tuesday 16h or 17h?",
+        "Tuesday, 5 o'clock?",
+        "Shall I book Tuesday at 17:00, or can you come by 16:00?",
+        "Shall I book Tuesday at 16:00 to 16:30, or 17:00?",
+        "Shall I book Tuesday at 16:00, to see the dentist at 17:00?",
+        "Shall I book Tuesday at 16:00, to see the dentist at 5?",
     ],
 )
 def test_an_ask_that_names_another_day_or_time_or_none_is_no_ask(ada, agenda, asked):
