@@ -16,7 +16,9 @@ The prompt asks for the right behavior; these make three of the failures impossi
   somewhere in what the business or a tool wrote: "is it 150 for me too?" is how a price is fished for, so
   the person's own number is repeated only where the reply says it counts time or people ("a 12-year-old"),
   or is a day or a year ("the 24th", "in 2019"). A number is read with what is written onto it: both ends
-  of a range ("$80-120", "open 8-20"), "3k" and "3 mil" as 3000, "12x" as 12;  # pt-BR
+  of a range ("$80-120", "open 8-20"), "3k" and "3 mil" as 3000, "12x" as 12. And in words with no currency:  # pt-BR
+  a price after a word that prices ("costs sixty"), and any number from a hundred up ("three hundred",
+  "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has);  # pt-BR
 - a dose or a medicine: "400 mg", "every 8 hours", and the words the business lists (`sourced_terms`, its
   medicines and diagnoses) need a source that says them, and never come from the person;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
@@ -221,7 +223,23 @@ NUMBER_WORDS = frozenset(
 JOINS = frozenset(("and", "e", "y"))
 WORD = re.compile(r"\w+")
 BETWEEN = re.compile(r"[\s-]+")
-SPELLED_UNIT = re.compile(r"(?:dollars?|bucks|euros?|reais|real|pounds?|pesos?|percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w)")
+SPELLED_UNITS = r"(?:dollars?|bucks|euros?|reais|real|pounds?|pesos?|percent|per\s?cent|por\s?cento|por\s?ciento)"
+SPELLED_UNIT = re.compile(rf"{SPELLED_UNITS}(?!\w)")
+UNIT_LAST = re.compile(rf"{SPELLED_UNITS}$")
+# a number in words with no currency after it. After a word that prices, above ten, it is a price ("costs
+# sixty", "sai por duzentos"); anywhere else it is read from a hundred up ("it is three hundred"), where words  # pt-BR
+# no longer count minutes or people. Not when it is one word of size alone ("a thousand apologies")
+HUNDRED = 100
+SIZES = {"hundred": 100, "thousand": 1000, "mil": 1000, "million": 1_000_000}
+# "a" is the article as often as a number, and so is "one": alone, neither is read
+ARTICLES = frozenset(("a", "one", "um", "uma", "uno", "una"))  # pt-BR
+PRICE_WORD = re.compile(rf"(?<!\w)(?:{PRICES})(?!\w)")
+FILLER = re.compile(rf"\s+(?:{FILLERS})(?!\w)")
+BEFORE_NUMBER = re.compile(r"\s*(?:[:~]\s*)?")
+COUNTED = re.compile(rf"[\s-](?:{SPANS})(?!\w)")
+WITH_UNIT = re.compile(rf"[\s-](?:{UNITS})(?!\w)")
+# a word that places an hour, at the end of what comes before a number
+PLACED = re.compile(rf"(?<!\w)(?:{PLACES})\s+$")
 # how many of the prompt's own words in a row count as quoting it
 SHINGLE = 10
 
@@ -326,6 +344,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     take(PRICED, "money", lambda m: amount(m.group(1)))
+    found.extend(in_words(text, lenient))
     text = DAYS_IN_HOURS.sub(lambda m: m.group(0) if int(m.group(1)) % 24 or int(m.group(1)) > 24 * COUNTS else " " * len(m.group(0)), text)
     # in the evidence a plain number is read whatever its size: it is what "from 3" may be the floor of
     plain = (lambda m: amount(m.group(1))) if lenient else counted
@@ -445,13 +464,14 @@ SPELLED_VALUES = {
 }
 
 
-def spelled_out(folded: str) -> list[str]:
-    """The prices and percentages a folded text spells out, each as written: a run of number words, joined by
-    spaces or hyphens, and the unit after it. Found word by word in one pass over the text. As one pattern,
-    every "a" of "a a a ..." began a match that read on to the end of the run before giving up: the square
-    of the length, on text that anyone who writes to the business chooses."""
-    phrases: list[str] = []
+def runs(folded: str) -> list[tuple[int, int, int | None]]:
+    """Every run of number words in a folded text, joined by spaces or hyphens: where it starts, where its
+    last number word ends, and where the unit after it ends when it has one. Found word by word in one pass
+    over the text. As one pattern, every "a" of "a a a ..." began a match that read on to the end of the run
+    before giving up: the square of the length, on text that anyone who writes to the business chooses."""
+    found: list[tuple[int, int, int | None]] = []
     run: int | None = None  # where the run of number words being read began
+    last = 0  # and where its last number word ended
     end, before = 0, ""
     while m := WORD.search(folded, end):
         word, gap, before = m.group(0), folded[end : m.start()], folded[end - 1 : end]
@@ -459,40 +479,142 @@ def spelled_out(folded: str) -> list[str]:
         if run is not None and gap.isspace():
             unit = SPELLED_UNIT.match(folded, m.start())
             if unit:
-                phrases.append(" ".join(folded[run : unit.end()].split()))
+                found.append((run, last, unit.end()))
                 # the unit may be two words ("por cento"), and its second is no number  # pt-BR
                 run, end = None, unit.end()
                 continue
-        if run is not None and BETWEEN.fullmatch(gap) and (word in NUMBER_WORDS or word in JOINS):
+        # "a" begins a number and is never inside one: "two hundred a visit", "de duzentos a trezentos"  # pt-BR
+        if run is not None and BETWEEN.fullmatch(gap) and word != "a" and (word in NUMBER_WORDS or word in JOINS):
+            if word in NUMBER_WORDS:
+                last = end
             continue
+        if run is not None:
+            found.append((run, last, None))
         # "3 mil reais" is the digit's thousands, read with it  # pt-BR
         run = m.start() if word in NUMBER_WORDS and not (word == "mil" and before.isdigit() and gap in ("", " ")) else None
-    return phrases
+        last = end
+    if run is not None:
+        found.append((run, last, None))
+    return found
+
+
+def spelled_out(folded: str) -> list[str]:
+    """The prices and percentages a folded text spells out, each as written: a run of number words and the
+    unit after it."""
+    return [" ".join(folded[start:unit].split()) for start, _, unit in runs(folded) if unit is not None]
+
+
+def number_in(words: list[str]) -> tuple[int, tuple[int, int] | None] | None:
+    """The number a run of number words spells, by how a number is said: hundreds, then tens, then units
+    ("two hundred and fifty", "cento e vinte e cinco", "mil e duzentos"), which "nine one one" and  # pt-BR
+    "fifty-fifty" are not. Two numbers with nothing between them are the hundreds and the rest, as English
+    says a price and an hour ("one twenty", "seven thirty"): returned with the two, since it may be either."""
+    total = group = 0
+    rank = 4  # of the last word of the group: hundreds 3, tens 2, a teen or a unit 1. A number only goes down
+    pair: tuple[int, int] | None = None
+    open_pair = joined = False
+    for i, word in enumerate(words):
+        if word in JOINS:
+            joined = True
+            continue
+        if word == "a":
+            if i:
+                return None
+            continue
+        value = SPELLED_VALUES.get(word)
+        if pair is not None:
+            # after the tens of the second number, its unit: "three fifty-five"
+            if not (open_pair and value and value < 10):
+                return None
+            pair, open_pair = (pair[0], pair[1] + value), False
+        elif word in SIZES:
+            times = SIZES[word]
+            if times == HUNDRED:
+                if group >= HUNDRED:
+                    return None
+                group, rank = (group or 1) * HUNDRED, 3
+            elif total or group >= times:
+                return None
+            else:
+                total, group, rank = (group or 1) * times, 0, 4
+        elif value is None:
+            return None
+        elif (3 if value >= HUNDRED else 2 if value >= 20 else 1) < rank and not (rank == 2 and value >= 10):
+            group, rank = group + value, 3 if value >= HUNDRED else 2 if value >= 20 else 1
+        elif not joined and not total and 0 < group < 20 and 10 <= value < HUNDRED:
+            pair, open_pair = (group, value), value >= 20
+        else:
+            return None
+        joined = False
+    if pair:
+        return pair[0] * HUNDRED + pair[1], pair
+    # "a" on its own is one: "a dollar"
+    return (total + group or 1, None) if total + group or words == ["a"] else None
 
 
 def spelled(phrase: str) -> tuple[str, str] | None:
     """A price or a percentage spelled out, as (kind, amount): "two hundred dollars" is ("money", "200.00").
     None when the words do not make one number ("half")."""
-    *numbers, unit = phrase.split()
-    total = current = 0
-    for word in " ".join(numbers).replace("-", " ").split():
-        if word in ("and", "e", "y"):
-            continue
-        if word == "hundred":
-            current = (current or 1) * 100
-        elif word in ("thousand", "mil"):
-            total, current = total + (current or 1) * 1000, 0
-        elif word == "million":
-            total, current = total + (current or 1) * 1_000_000, 0
-        elif word in SPELLED_VALUES:
-            current += SPELLED_VALUES[word]
-        else:
-            return None
-    value = total + current
-    if not value:
+    unit = UNIT_LAST.search(phrase)
+    read = number_in(BETWEEN.split(phrase[: unit.start()].strip())) if unit else None
+    if read is None or unit is None:
         return None
-    kind = "percent" if unit.startswith(("percent", "per", "por")) else "money"
-    return kind, f"{value:.2f}"
+    kind = "percent" if unit.group(0).startswith(("percent", "per", "por")) else "money"
+    return kind, f"{read[0]:.2f}"
+
+
+def priced_at(folded: str) -> set[int]:
+    """Where a number would be a price: after a word that prices and each of the small words that may follow it."""
+    places: set[int] = set()
+    for m in PRICE_WORD.finditer(folded):
+        end = m.end()
+        while True:
+            places.add(BEFORE_NUMBER.match(folded, end).end())  # type: ignore[union-attr]
+            filler = FILLER.match(folded, end)
+            if not filler:
+                break
+            end = filler.end()
+    return places
+
+
+def in_words(text: str, lenient: bool) -> list[tuple[int, str, tuple[str, ...], str]]:
+    """The numbers a text spells out with no currency or percentage after them, as `readings` finds a fact:
+    (where, kind, every value it may be, as written)."""
+    folded = fold(text)
+    priced: set[int] | None = None
+    found: list[tuple[int, str, tuple[str, ...], str]] = []
+    for start, end, unit in runs(folded):
+        said = BETWEEN.split(folded[start:end])
+        read = None if unit is not None or (len(said) == 1 and said[0] in ARTICLES) else number_in(said)
+        if read is None:
+            continue
+        value, pair = read
+        counts = COUNTED.match(folded, end)
+        if pair and counts:
+            continue  # "two fifteen-minute visits": two of them, of fifteen minutes
+        # "de duzentos a trezentos": that "a" is not the number's  # pt-BR
+        lead = 1 if said[0] == "a" and len(said) > 1 and said[1] not in ("hundred", "thousand", "million") else 0
+        written = " ".join(folded[start + lead : end].split())
+        # "three fifty" is 350, or 3.50
+        amounts = (f"{value:.2f}", *((f"{pair[0] + pair[1] / 100:.2f}",) if pair else ()))
+        if priced is None:
+            priced = priced_at(folded)
+        if start in priced and not WITH_UNIT.match(folded, end):
+            if lenient or value > COUNTS:
+                found.append((start, "money", amounts, written))
+            continue
+        # or the hour 3:50, in either half of the day
+        hours = hour_of(str(pair[0])) if pair and pair[1] < 60 else None
+        times = tuple(str((int(hour) + pair[1]) % 1440) for hour in hours) if pair and hours else ()
+        kind = "count" if counts else "number"
+        if lenient:
+            found.append((start, kind, amounts, written))
+            # in the evidence it is an hour where a word before it places it: "could I come at seven thirty?"
+            if times and PLACED.search(folded, max(0, start - 24), start):
+                found.append((start, "time", times, written))
+        elif value >= HUNDRED and [word for word in said if word != "a"] not in (["thousand"], ["million"], ["mil"]):
+            found.append((start, kind, (*amounts, *times), written))
+    return found
 
 
 def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = (), terms: tuple[str, ...] = ()) -> list[str]:
@@ -514,14 +636,17 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
     numbers: set[str] = set()
     theirs: set[str] = set()
     for text, person in [*((s, False) for s in sources), *((s, True) for s in said)]:
+        read_there = readings(text, lenient=True)
         known.update(
             (kind, value)
-            for kind, values, _ in readings(text, lenient=True)
+            for kind, values, _ in read_there
             if not (person and kind in ("money", "percent", "discount", "dose"))
             for value in values
         )
         wrote = theirs if person else numbers
         wrote.update(v for v in (amount(m.group(0)) for m in WRITTEN.finditer(text)) if v)
+        # and every number it spells: "forty minutes" is where "40 minutes" comes from
+        wrote.update(value for kind, values, _ in read_there if kind in ("number", "count", "money") for value in values)
         for phrase in spelled_out(fold(text)):
             read = spelled(phrase)
             if read:
@@ -535,7 +660,8 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
         if kind == "phone":
             ok = any(writes_phone(text, values[0]) for text in (*sources, *said))
         elif kind == "number":
-            ok = values[0] in numbers
+            # "seven thirty" is 730 or the hour 7:30, whichever the evidence has
+            ok = any(value in numbers or ("time", value) in known for value in values)
         elif kind == "count":
             ok = values[0] in numbers or values[0] in theirs
         elif kind == "floor":

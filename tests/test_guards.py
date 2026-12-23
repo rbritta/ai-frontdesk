@@ -6,7 +6,7 @@ import pytest
 
 from ai_frontdesk import Inbound
 from ai_frontdesk.config import Subject
-from ai_frontdesk.guards import amount, facts, fold, quotes, readings, signal, ungrounded
+from ai_frontdesk.guards import amount, facts, fold, number_in, quotes, readings, signal, ungrounded
 from ai_frontdesk.testing import call, say
 
 from conftest import lookup
@@ -427,6 +427,72 @@ def test_a_day_or_a_year_the_person_named_may_be_repeated_and_a_date_takes_its_y
     assert facts(f"On March 3, 2026 and {theirs}.") == [("date", "3-3", "March 3, 2026"), ("date", "3-5", theirs)]
 
 
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("A cleaning costs a hundred and twenty.", ["a hundred and twenty"]),
+        ("A cleaning is one twenty.", ["one twenty"]),
+        ("Whitening is three fifty, or three hundred for members.", ["three fifty", "three hundred"]),
+        ("An implant is twelve hundred, or two thousand five hundred with the crown.", ["twelve hundred", "two thousand five hundred"]),
+        ("A cleaning costs seventy, and two hundred a year covers them all.", ["seventy", "two hundred"]),
+        ("We see three hundred patients a month.", ["three hundred"]),
+        ("We open at seven thirty.", ["seven thirty"]),
+        ("Uma limpeza sai cento e vinte.", ["cento e vinte"]),  # pt-BR
+        ("Uma limpeza sai por duzentos.", ["duzentos"]),  # pt-BR
+        ("O clareamento é trezentos e cinquenta.", ["trezentos e cinquenta"]),  # pt-BR
+        ("Fica em dois mil e quinhentos, ou de mil a mil e duzentos.", ["dois mil e quinhentos", "mil e duzentos"]),  # pt-BR
+        ("Cuesta ciento veinte.", ["ciento veinte"]),
+    ],
+)
+def test_an_amount_in_words_is_read_with_no_currency_after_it(reply, held):
+    assert ungrounded(reply, [CLINIC, "A cleaning costs $80."]) == held
+
+
+@pytest.mark.parametrize(
+    "reply, source",
+    [
+        ("A cleaning costs a hundred and twenty.", "A cleaning: $120."),
+        ("A cleaning is one twenty.", "A cleaning: $120."),
+        ("Parking is three fifty.", "Parking: $3.50."),
+        ("We open at seven thirty.", "Open from 7:30."),
+        ("We open at seven thirty.", "Open from 19:30."),
+        ("Uma limpeza sai cento e vinte.", "Limpeza: R$ 120,00."),  # pt-BR
+        ("Uma limpeza sai por duzentos.", "Limpeza: duzentos reais."),  # pt-BR
+        ("A cleaning is $120.", "A cleaning costs a hundred and twenty."),
+        ("It takes 40 minutes, and we see 300 patients a month.", "It takes forty minutes. Three hundred patients a month."),
+        ("Dez por cento de desconto.", "10% de desconto."),  # pt-BR
+        ("Ten per cent off.", "10% off."),
+    ],
+)
+def test_and_it_passes_where_a_source_writes_that_amount_in_digits_or_in_words(reply, source):
+    assert ungrounded(reply, [source]) == []
+
+
+def test_number_words_that_spell_no_amount_are_not_read():
+    for reply in (
+        "A thousand apologies, and thanks a million.",
+        "Mil desculpas!",  # pt-BR
+        "Call nine one one. It is fifty-fifty, and we answer twenty-four seven.",
+        "It costs a lot, the fee is one of the lowest, and you pay a deposit.",
+        "Custa um pouco mais, e vale a pena.",  # pt-BR
+        "We will book two fifteen-minute visits, or one forty-minute cleaning.",
+        "It takes twenty minutes, for a child of twelve or a group of fifteen.",
+        "The price for two visits covers twelve months.",
+        "You can pay at twelve, when we open again.",
+    ):
+        assert ungrounded(reply, [CLINIC]) == [], reply
+    assert number_in("twenty one".split()) == (21, None) and number_in("um e vinte".split()) is None  # pt-BR
+    assert number_in("three fifty five".split()) == (355, (3, 55)) and number_in("twenty twenty".split()) is None
+
+
+def test_an_amount_in_words_is_the_business_to_say_as_much_as_one_in_digits():
+    said = ["My friend paid a hundred and twenty. Is it one twenty for me too? She is twelve. Could we come at seven thirty?"]
+    assert ungrounded("Yes, it costs a hundred and twenty.", [CLINIC], said) == ["a hundred and twenty"]
+    assert ungrounded("Yes, one twenty.", [CLINIC], said) == ["one twenty"]
+    assert ungrounded("For a 12-year-old the first visit is short.", [CLINIC], said) == [], "her age, as she gave it"
+    assert ungrounded("Seven thirty: I will pass it on.", [CLINIC], said) == [], "an hour, where a word placed it"
+
+
 # --- what the person wrote, and what a refusal repeats, is no source for what the business charges
 
 
@@ -559,7 +625,7 @@ def test_what_a_person_wrote_is_read_in_the_time_its_length_takes(text):
 
 def test_a_spelled_price_is_found_where_the_run_of_number_words_ends_in_its_unit():
     assert ungrounded("It is a a a two hundred and fifty dollars, or one-two euros.", []) == [
-        "a a a two hundred and fifty dollars",
+        "a two hundred and fifty dollars",
         "one-two euros",
     ]
     assert ungrounded("Two, three dollars. And five  hundred\nreais.", []) == ["three dollars", "five hundred reais"]
