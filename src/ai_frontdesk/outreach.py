@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from .addresses import WHATSAPP, digits
 from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person, Unread, unread
 from . import guards
-from .config import Config, OutreachConfig, OutreachRule, write_date
+from .config import OCCASIONS, Config, OutreachConfig, OutreachRule, write_date
 from .mcp import McpError
 from .operator import Notice
 from .prompt import one_line
@@ -54,10 +54,18 @@ DAY = timedelta(hours=24)
 GONE = "agenda_gone"
 # how much of a text the agenda wrote (a service's name, a professional's, an id) goes into a note or a notice
 MOST_TEXT = 80
-# where a note about a message goes from the system's own words to what the agenda wrote: `apart` reads it
+# where a note about a message says which appointment it was about: `apart` reads it
 ABOUT = "What it was about: "
 # how `about_them` begins the message itself, which carries the agenda's names for the service and the professional
 SENT = "The message the system sent them on "
+# an appointment's id as the system's note may carry it: a short code, nothing a sentence is written in
+CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:#/-]{0,39}")
+# all that the system's note says an occasion was about: which one, the id when it is a code, and days and
+# times as the calendar writes them. `told` lets nothing else into the system's words
+TYPED = re.compile(
+    rf"(?:{'|'.join(OCCASIONS)}): appointment(?: {CODE.pattern})? on [A-Z][a-z]+, \d{{4}}-\d{{2}}-\d{{2}}, at \d{{2}}:\d{{2}}"
+    r"(?:; it was on [A-Z][a-z]+, \d{4}-\d{2}-\d{2}, at \d{2}:\d{2})?"
+)
 # the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
 # until a pass outside those hours sends them
 WAITING = OUTREACH_WAITING
@@ -437,7 +445,7 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
     if rule.mode == "draft":
         if settle("drafted"):
             filled = fields(desk.config, config, occasion, contact)
-            draft = store.add_draft(contact.id, None, text, origin="outreach", about=about, template=rule.message, fields=filled)
+            draft = store.add_draft(contact.id, None, text, origin="outreach", about=noted(occasion), template=rule.message, fields=filled)
             desk.notify(Notice("draft", contact, text=text, reason=about, draft_id=draft.id))
         return None
     if quiet(config, now):
@@ -446,7 +454,7 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
         return LATER
     if not settle("sent"):
         return None
-    store.add_note(contact.id, *told(desk, text, about))
+    store.add_note(contact.id, *told(desk, text, noted(occasion)))
     return desk._send(
         contact, text, "approved", template=rule.message, fields=fields(desk.config, config, occasion, contact), origin="outreach"
     )
@@ -519,7 +527,7 @@ def plain(text: object, most: int = MOST_TEXT) -> str:
 
 
 def describe(occasion: Occasion) -> str:
-    """The appointment an occasion is about, for the team and for the agent."""
+    """The appointment an occasion is about, for the team: the agent is told by `noted`."""
     a = occasion.appointment
     line = (
         f"{occasion.when}: appointment {plain(a.id)}, {plain(a.service)} with {plain(a.professional)} on {a.weekday}, {a.date}, at {a.time}"
@@ -529,22 +537,44 @@ def describe(occasion: Occasion) -> str:
     return line
 
 
+def noted(occasion: Occasion) -> str:
+    """What the agent is told an occasion was about, in two lines. The first is what the desk can vouch for:
+    which occasion, days and times the calendar reads, and the appointment's id when it is a short code. The
+    second is what the agenda wrote: its words for the service and the professional. `told` gives the first
+    to the system's note and the second to what people wrote."""
+    a, old = occasion.appointment, occasion.old
+    code = CODE.fullmatch(str(a.id))
+    typed = f"{occasion.when}: appointment{f' {a.id}' if code else ''} on {a.weekday}, {a.date}, at {a.time}"
+    words = f"{plain(a.service)} with {plain(a.professional)}" + ("" if code else f", appointment {plain(a.id)}")
+    if old is not None:
+        typed += f"; it was on {old.weekday}, {old.date}, at {old.time}"
+        words += f"; it was with {plain(old.professional)}"
+    return f"{typed}\n{words}"
+
+
 def told(desk, text: str, about: str) -> tuple[str, str]:
-    """What the agent reads, at the person's next message, about a message it did not write: when and what
-    for, as the system's note, and the message itself, which carries what the person's record put in it, as
-    people's words."""
+    """What the agent reads, at the person's next message, about a message it did not write. As the system's
+    note: when it went, and which appointment it was about, in the fields `noted` vouches for and no other.
+    As people's words: the message itself, which carries what the person's record put in it, and what the
+    agenda calls the service and the professional, which another system wrote."""
     now = desk.clock().astimezone(desk.config.business.zone)
-    # on the note's one line, whatever a draft from an earlier version kept: `apart` tells the two by the line
-    about = plain(about, len(about))
-    note = (
-        f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved, quoted in `about_them`. {ABOUT}{about}."
-    )
-    return note, f"{SENT}{now:%Y-%m-%d, at %H:%M}: «{text}»"
+    typed, _, words = about.partition("\n")
+    if not TYPED.fullmatch(typed):
+        # a draft an earlier version kept, with the agenda's words in its one line: none of it is the system's
+        typed, words = "", about
+    note = f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved, quoted in `about_them`."
+    quoted = f"{SENT}{now:%Y-%m-%d, at %H:%M}: «{text}»"
+    if typed:
+        note += f" {ABOUT}{typed}."
+    if words:
+        quoted += f" In the agenda's words, it was about: {plain(words, len(words))}"
+    return note, quoted
 
 
 def apart(told: str) -> tuple[str, list[str]]:
     """A message of the system's as the check of a reply takes it: what the system says, which may source any
-    fact, and what a note in it repeats of the agenda (a service's name, a professional's), which sources a
+    fact, and what a note in it says a message was about, where the appointment's id is the agenda's (and,
+    in a note an earlier version left, its names for the service and the professional). That part sources a
     day or a time, as people's words do, and never a price, a phone number or an address. The agent reads
     them together; the check does not."""
     system, agenda = [], []
