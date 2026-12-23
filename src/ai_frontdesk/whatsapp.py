@@ -81,6 +81,8 @@ REASONS = {OUT_OF_WINDOW: "more than 24 hours have passed since the person last 
 # the approved messages this channel sends as templates of its own: the keys in [messages] and [whatsapp.templates]
 TEAM_NOTICE = "team_notice"
 REPLY_WAITING = "reply_waiting"
+# where the store keeps, by the id WhatsApp gave a `reply_waiting` template, the row of the answer it told of
+TOLD_OF = "whatsapp:told_of:"
 
 
 class WhatsAppError(Exception):
@@ -561,6 +563,9 @@ class WhatsApp:
         with self._lock:
             for i in filter(None, ids):
                 self._sent[i] = sent
+                if sent.held:
+                    # in the store too: the template's failure may be reported to a process started since
+                    self.desk.store.set_meta(TOLD_OF + i, str(sent.held))
             while len(self._sent) > REMEMBERED:
                 del self._sent[next(iter(self._sent))]
 
@@ -579,7 +584,7 @@ class WhatsApp:
         if not self._first(f"failed:{failure.id}"):
             return
         with self._lock:
-            sent = self._sent.get(failure.id, Sent(failure.recipient, ""))
+            sent = self._sent.get(failure.id) or self._sent_before(failure)
         late = failure.code == OUT_OF_WINDOW
         if failure.recipient in self.config.team:
             if late and sent.what and self.config.templates.get(TEAM_NOTICE):
@@ -597,6 +602,12 @@ class WhatsApp:
         if sent.held and not self.desk.store.unhold(sent.held):
             return  # the template that failed told of an answer that went since, when they wrote: nothing to pass on
         self._lost(CHANNEL, sent.address, sent.text, why)
+
+    def _sent_before(self, failure: Failed) -> Sent:
+        """What a failure is about when this process did not send the message: nothing it can quote, unless
+        it was the template that told of an answer waiting, whose row the store kept."""
+        held = int(self.desk.store.meta(TOLD_OF + failure.id) or 0)
+        return Sent(failure.recipient, self.desk.store.held(held) or "", held=held)
 
     # --- to the team
 

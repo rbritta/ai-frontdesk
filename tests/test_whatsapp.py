@@ -706,6 +706,43 @@ def test_a_template_that_fails_after_its_answer_went_is_nothing_to_pass_on(chann
     assert graph.texts(TEAM) == told, "the answer reached them: the team is not sent to pass it on again"
 
 
+@pytest.mark.parametrize("went", [False, True])
+def test_a_template_that_fails_after_a_restart_is_still_the_template_of_its_answer(channel_of, graph, config, clock, went):
+    """What tied the template to the answer it told of was in the memory of the process that sent it: to the
+    next one the failure was of a message it knew nothing of, so the team got a note with no text in it, and
+    the answer still went out on its own whenever the person next wrote."""
+    store = Store(":memory:", clock)
+    waiting = settings(graph, templates={"reply_waiting": "answer_waiting"})
+    drafting = with_mode(config, "information", "draft")
+    first = channel_of(lookup(), [say(ANSWER)], lookup(), [say("You're welcome!")], config=drafting, whatsapp=waiting, store=store)
+    post(first, delivery(wrote("What time do you open?")))
+    clock.advance(hours=30)
+    post(first, delivery(wrote("send 1", TEAM)))
+    template = f"wamid.out{len(graph.sent)}"
+    failed = delivery(statuses=(not_delivered(template, code=131026, details="Message undeliverable"),))
+    kept = [r["key"] for r in store._run("SELECT key FROM meta WHERE key LIKE 'whatsapp:told_of:%'")]
+    assert kept == ["whatsapp:told_of:" + template], "the one message that told of an answer, of all that went out"
+    if went:
+        post(first, delivery(wrote("thanks")))
+        assert graph.texts(ADA)[-1] == ANSWER, "they wrote, and what waited went"
+    first.close()
+    told = graph.texts(TEAM)
+    again = channel_of(lookup(), [say("You're welcome!")], config=drafting, whatsapp=waiting, store=store)
+    post(again, failed)
+    note = f"#1 Ada Byron, note: a message did not go out on WhatsApp (Message undeliverable): it is the team's to pass on: {ANSWER}\n> clear #1"
+    assert graph.texts(TEAM)[len(told) :] == ([] if went else [note]), "with its words, unless they reached the person"
+    assert waiting_for(again) == []
+    again.close()
+    told = graph.texts(TEAM)
+    third = channel_of(lookup(), [say("You're welcome!")], config=drafting, whatsapp=waiting, store=store)
+    post(third, failed)
+    assert graph.texts(TEAM) == told, "reported once more, to one more process: the answer is the team's already"
+    if not went:
+        clock.advance(hours=72)
+        post(third, delivery(wrote("thanks")))
+        assert ANSWER not in graph.texts(ADA), "and it does not go out on its own as well"
+
+
 def test_a_message_kept_before_meta_was_answered_is_answered_after_a_restart(channel_of, graph, config, clock):
     store = Store(":memory:", clock)
     first = channel_of(whatsapp=settings(graph, wait_seconds=60), store=store)

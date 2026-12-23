@@ -103,6 +103,15 @@ def test_a_note_is_told_once(store):
     assert store.take_notes(ada.id) == ([], [])
 
 
+def test_a_text_that_waits_for_a_person_is_read_only_while_it_waits(store):
+    ada = store.contact("console", "+1")
+    first, second = store.hold(ada.id, "We open at 8."), store.hold(ada.id, "And close at 18.")
+    assert (store.held(first), store.held(second)) == ("We open at 8.", "And close at 18.")
+    assert store.unhold(second) and store.held(second) is None, "the team's to pass on"
+    assert store.take_held(ada.id) == ["We open at 8."] and store.held(first) is None, "it went"
+    assert store.held(99) is None
+
+
 def test_turns_are_the_record_metrics_are_computed_from(store):
     ada = store.contact("console", "+1")
     conversation = store.start_conversation(ada.id, "p")

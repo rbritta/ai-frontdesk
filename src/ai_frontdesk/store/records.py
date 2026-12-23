@@ -28,6 +28,11 @@ class Records(Base):
         """A text that waits for a person to write. Returns the row that keeps it."""
         return self._run("INSERT INTO held (contact_id, text, held_at) VALUES (?, ?, ?)", contact_id, text, self._now()).lastrowid
 
+    def held(self, held_id: int) -> str | None:
+        """The text a row keeps while it waits. None once it went, or became the team's to pass on."""
+        row = self._one("SELECT text FROM held WHERE id = ? AND sent_at IS NULL", held_id)
+        return row["text"] if row else None
+
     def unhold(self, held_id: int) -> bool:
         """A text that waited is the team's to pass on instead: it will not go out on its own. False when
         it already went."""
