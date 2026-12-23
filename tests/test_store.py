@@ -182,27 +182,31 @@ def test_a_new_file_is_made_with_the_numbers_never_reused_and_needs_no_rebuildin
         made = {table: db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0] for table in NEVER_REUSED}
     finally:
         db.close()
-    assert {"contacts", "drafts", "notices"} <= set(made), "what the team names by its number"
+    assert {"contacts", "drafts", "notices", "held"} <= set(made), "what is named by its number outside its row"
     assert all("AUTOINCREMENT" in sql for sql in made.values()), made
 
 
 def test_a_file_from_before_gets_numbers_that_are_never_reused(tmp_path, clock):
     import sqlite3
 
+    from ai_frontdesk.store.base import NEVER_REUSED
+
     path = tmp_path / "old.db"
     with Store(path, clock) as store:
         store.contact("whatsapp", "+1", "Ada")
         store.contact("whatsapp", "+2", "Bo")
     db = sqlite3.connect(path)  # as an earlier version made it: ids SQLite may reuse
-    old = db.execute("SELECT sql FROM sqlite_master WHERE name = 'contacts'").fetchone()[0].replace(" AUTOINCREMENT", "")
-    db.executescript(
-        "PRAGMA foreign_keys=OFF; BEGIN;"
-        f"{old.replace('CREATE TABLE contacts', 'CREATE TABLE contacts_old')};"
-        "INSERT INTO contacts_old SELECT * FROM contacts; DROP TABLE contacts; ALTER TABLE contacts_old RENAME TO contacts; COMMIT;"
-    )
+    for table in NEVER_REUSED:
+        old = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0].replace(" AUTOINCREMENT", "")
+        db.executescript(
+            "PRAGMA foreign_keys=OFF; BEGIN;"
+            f"{old.replace(f'CREATE TABLE {table}', f'CREATE TABLE {table}_old')};"
+            f"INSERT INTO {table}_old SELECT * FROM {table}; DROP TABLE {table}; ALTER TABLE {table}_old RENAME TO {table}; COMMIT;"
+        )
     db.close()
     with Store(path, clock) as store:
-        assert "AUTOINCREMENT" in store._one("SELECT sql FROM sqlite_master WHERE name = 'contacts'")["sql"]
+        for table in NEVER_REUSED:
+            assert "AUTOINCREMENT" in store._one("SELECT sql FROM sqlite_master WHERE name = ?", table)["sql"], table
         assert store.contact("whatsapp", "+2").name == "Bo", "the rows are kept"
         store.forget(2)
         assert store.contact("whatsapp", "+3").id == 3

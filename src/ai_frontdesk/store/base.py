@@ -206,15 +206,16 @@ CREATE TABLE IF NOT EXISTS inbox (
 );
 -- a text for someone the channel could not reach yet: it goes out when they next write
 CREATE TABLE IF NOT EXISTS held (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   contact_id INTEGER NOT NULL REFERENCES contacts(id),
   text TEXT NOT NULL,
   held_at TEXT NOT NULL,
   sent_at TEXT
 );
 """
-# tables whose ids the team uses ("#5", "send 12"): a deleted one's number is never given to another row
-NEVER_REUSED = ("contacts", "drafts", "notices")
+# tables whose ids are used outside the row: by the team ("#5", "send 12"), and by the channel, which keeps the
+# held answer a template told of. A deleted one's number is never given to another row
+NEVER_REUSED = ("contacts", "drafts", "notices", "held")
 # what waits for the quiet hours to end: the team's changes to tell people, kept between passes
 OUTREACH_WAITING = "outreach_waiting"
 # when the team was last told that a person is past what the business keeps of their files in a day: one for each
@@ -383,8 +384,8 @@ class Base:
         self._db.execute("UPDATE agenda_seen SET address = canonical(channel, address) WHERE canonical(channel, address) != address")
 
     def _never_reuse(self, table: str) -> None:
-        """Give a table from an earlier version AUTOINCREMENT ids: the team names people, drafts and notices
-        by their number, and without it SQLite gives a deleted one's number to the next row."""
+        """Give a table from an earlier version AUTOINCREMENT ids: without it SQLite gives a deleted one's
+        number to the next row."""
         sql = self._db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()["sql"]
         if "AUTOINCREMENT" in sql.upper():
             return

@@ -743,6 +743,35 @@ def test_a_template_that_fails_after_a_restart_is_still_the_template_of_its_answ
         assert ANSWER not in graph.texts(ADA), "and it does not go out on its own as well"
 
 
+@pytest.mark.parametrize("gone", ["passed on", "forgotten"])
+def test_a_late_failure_touches_no_answer_but_the_one_its_template_told_of(channel_of, graph, config, clock, gone):
+    """The number of an answer that no longer waited was given to the next one kept, someone else's: WhatsApp's
+    second word on the first one's template gave the team that answer as Ada's, and Bo never got it."""
+    store = Store(":memory:", clock)
+    waiting = settings(graph, templates={"reply_waiting": "answer_waiting"})
+    drafting, names = with_mode(config, "information", "draft"), {ADA: "Ada Byron", BO: "Bo Li"}
+    first = channel_of(lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], config=drafting, whatsapp=waiting, store=store)
+    post(first, delivery(wrote("What time do you open?"), names=names))
+    post(first, delivery(wrote("What time do you open?", BO), names=names))
+    clock.advance(hours=30)
+    post(first, delivery(wrote("send 1", TEAM)))
+    template = f"wamid.out{len(graph.sent) - [m['to'] for m in reversed(graph.sent)].index(ADA)}"
+    failed = delivery(statuses=(not_delivered(template, code=131026, details="Message undeliverable"),))
+    if gone == "passed on":
+        post(first, failed)
+    else:
+        store.forget(1)
+    bos = "Bo, your implant is on Friday."
+    post(first, delivery(wrote(f"send 2 {bos}", TEAM)))
+    assert waiting_for(first, 2) == [bos]
+    first.close()
+    told = len(graph.texts(TEAM))
+    again = channel_of(config=drafting, whatsapp=waiting, store=store)
+    post(again, failed)
+    assert waiting_for(again, 2) == [bos], "it still waits for the one it is for"
+    assert not any(bos in text for text in graph.texts(TEAM)[told:])
+
+
 def test_a_message_kept_before_meta_was_answered_is_answered_after_a_restart(channel_of, graph, config, clock):
     store = Store(":memory:", clock)
     first = channel_of(whatsapp=settings(graph, wait_seconds=60), store=store)
