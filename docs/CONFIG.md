@@ -12,7 +12,7 @@ Paths are relative to the folder of `frontdesk.toml`. Times are `HH:MM`, on the 
 | `kind` | required | What it is, in a few words ("dental clinic"). |
 | `timezone` | required | An IANA name (`America/New_York`, `America/Sao_Paulo`). Every time the agent reads or writes is on this clock. |
 | `about` | empty | What the agent may always state: the address, the phone, who works there. |
-| `sourced_terms` | none | Words a reply may use only where a source uses them, as the business's medicines and diagnoses: "ibuprofen", "cavity". A reply that uses one no document, tool or `about` uses is held, like an invented price. Read as words, without case or accents. |
+| `sourced_terms` | none | Words a reply may use only where a source uses them, as the business's medicines and diagnoses: "ibuprofen", "cavity". A reply that uses one no document, tool or `about` uses is held, like an invented price. Read as words, without case or accents. In the full name of one of the agenda's services the word is the name's, and passes ("your cavity filling is at 10:00"). |
 
 ## [subjects.&lt;name&gt;]
 
