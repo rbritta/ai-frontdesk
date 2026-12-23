@@ -104,12 +104,13 @@ def test_a_time_the_person_wrote_without_its_half_sources_either():
     assert ungrounded("14:30 on Tuesday works.", ["Could I come at 2:30?"]) == ["14:30"]
 
 
-def test_a_bare_hour_is_read_in_the_sources_and_not_demanded_of_a_reply():
-    assert kinds("open 18h") == []
-    assert kinds("open 18h", lenient=True) == [("time", "1080")]
+def test_a_bare_hour_is_read_in_the_sources_and_in_a_reply_only_where_it_is_the_clock():
+    assert kinds("back in 2h") == []
+    assert kinds("back in 2h", lenient=True) == [("time", "120")]
     assert ungrounded("We close at 18:00.", ["Open 18h."]) == []
     assert ungrounded("I can answer in 2h.", ["Open 18h."]) == []
     assert kinds("open until 18h") == [("time", "1080")], "after the word that places it, it is an hour in a reply too"
+    assert kinds("open 18h") == [("time", "1080")], "and after one that opens or closes"
 
 
 def test_a_stretch_of_text_is_read_as_one_thing():
@@ -466,6 +467,66 @@ def test_an_amount_in_words_is_read_with_no_currency_after_it(reply, held):
 )
 def test_and_it_passes_where_a_source_writes_that_amount_in_digits_or_in_words(reply, source):
     assert ungrounded(reply, [source]) == []
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("Pode vir às quinze horas.", ["às quinze horas"]),  # pt-BR
+        ("Pode vir às vinte e uma.", ["às vinte e uma"]),  # pt-BR
+        ("Abrimos às 8 e meia.", ["às 8 e meia"]),  # pt-BR
+        ("Abrimos oito e meia, e fechamos ao meio-dia e meia.", ["oito e meia", "meio-dia e meia"]),  # pt-BR
+        ("We open at half past seven.", ["half past seven"]),
+        ("We close at a quarter to eight.", ["quarter to eight"]),
+        ("Abrimos 7h todos os dias.", ["7h"]),  # pt-BR
+        ("Fechamos 20h na sexta.", ["20h"]),  # pt-BR
+        ("We close 20h on Fridays.", ["20h"]),
+        ("O horário é 7h às 20h.", ["7h", "às 20h"]),  # pt-BR
+        ("Tenho às 9h, 10h ou 11h.", ["às 9h", "10h", "11h"]),  # pt-BR
+        ("We open at 8:00 and close at 8 in the evening.", ["at 8"]),
+        ("Fechamos às 8 da noite.", ["às 8"]),  # pt-BR
+    ],
+)
+def test_an_hour_is_read_in_the_ways_a_chat_says_it(reply, held):
+    assert ungrounded(reply, [CLINIC]) == held
+
+
+@pytest.mark.parametrize(
+    "reply, source",
+    [
+        ("Pode vir às quinze horas.", "Free: 15:00."),  # pt-BR
+        ("Abrimos às 8 e meia.", "Aberto a partir de 8:30."),  # pt-BR
+        ("We open at half past seven.", "Open from 7:30."),
+        ("We close at a quarter to eight.", "Closes 19:45."),
+        ("Abrimos 7h todos os dias.", "Aberto 7h às 20h."),  # pt-BR
+        ("O horário é 7h às 20h.", "Aberto 7h às 20h."),  # pt-BR
+        ("We close at 8 in the evening.", "Open until 8 pm."),
+        ("We close at 8 in the evening.", "Closes 20:00."),
+    ],
+)
+def test_and_that_hour_passes_where_a_source_has_it(reply, source):
+    assert ungrounded(reply, [source]) == []
+
+
+def test_what_is_a_wait_a_count_or_a_half_of_something_is_no_hour():
+    for reply in (
+        "I can answer in 2h.",
+        "O efeito dura 2h a 3h.",  # pt-BR
+        "Jejum de 12h, e o resultado sai em 48h.",  # pt-BR
+        "Atendemos 24h.",  # pt-BR
+        "Leva 1 hora e meia, ou um ano e meio.",  # pt-BR
+        "Até vinte e cinco pacientes por dia, e até vinte e uma pessoas por turma.",  # pt-BR
+        "Half of 8 patients, a quarter of 12.",
+        "We open at 8 in the morning.",
+        "Abrimos às 8 da manhã e fechamos às 6 da tarde.",  # pt-BR
+    ):
+        assert ungrounded(reply, [CLINIC]) == [], reply
+
+
+def test_the_half_of_the_day_the_person_named_sources_the_hour_as_a_clock_writes_it():
+    said = ["Could I come at 8 in the evening?"]
+    assert ungrounded("8:00 in the evening: I will pass it on.", [], said) == []
+    assert ungrounded("20:00 it is.", [], said) == []
 
 
 def test_number_words_that_spell_no_amount_are_not_read():

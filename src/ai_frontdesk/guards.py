@@ -7,8 +7,10 @@ The prompt asks for the right behavior; these make three of the failures impossi
   appear in something the conversation actually holds (a search result, a tool result, the business's own
   description, what the person wrote). The model may phrase; it may not supply the number. How it is
   written is the model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own;
-  "at 7" and "at seven" are 7 in either half; "from 3" with no end of the range after it is that hour or the
-  plain number 3, whichever the evidence has; "December 24" is 24/12. A price and a
+  "at 7" and "at seven" are 7 in either half, and "at 7 in the evening" is 19:00 alone; "half past seven" and
+  "7 e meia" are 7:30; "20h" with no word before it is an hour where it can only be the clock's; "from 3"  # pt-BR
+  with no end of the range after it is that hour or the plain number 3, whichever the evidence has;
+  "December 24" is 24/12. A price and a
   percentage are read as one: $40 needs a source that says 40 as money, which "40 minutes" or 18:40 is not,
   and it never comes from the person, who may write any price they like. A number after a word that
   prices ("costs 150") is a price, one spelled out ("sixty dollars") is its amount, and a discount ("20 off")
@@ -83,12 +85,41 @@ HOUR_WORDS = {
     **dict.fromkeys(("ten", "dez", "diez"), 10),
     **dict.fromkeys(("eleven", "onze", "once"), 11),
     **dict.fromkeys(("twelve", "doze", "doce"), 12),
+    # the afternoon by the other clock, where it is said in words: "às quinze horas"  # pt-BR
+    **dict.fromkeys(("treze", "trece"), 13),
+    **dict.fromkeys(("catorze", "quatorze", "catorce"), 14),
+    **dict.fromkeys(("quinze", "quince"), 15),
+    **dict.fromkeys(("dezesseis", "dieciseis", "dieciséis"), 16),  # pt-BR
+    **dict.fromkeys(("dezessete", "diecisiete"), 17),
+    **dict.fromkeys(("dezoito", "dieciocho"), 18),
+    **dict.fromkeys(("dezenove", "diecinueve"), 19),
+    **dict.fromkeys(("vinte", "veinte"), 20),
+    **dict.fromkeys(("vinte e uma", "veintiuna"), 21),  # pt-BR
+    **dict.fromkeys(("vinte e duas", "veintidos", "veintidós"), 22),  # pt-BR
+    **dict.fromkeys(("vinte e tres", "vinte e três", "veintitres", "veintitrés"), 23),  # pt-BR
 }
+# the longest first: "vinte e uma" is not "vinte" and something else  # pt-BR
+HOUR_WORD = "|".join(sorted(HOUR_WORDS, key=len, reverse=True))
+# "vinte e cinco" is a number, and no hour  # pt-BR
+AND_UNIT = re.compile(r"\s+e\s+(?:uma?|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove)(?!\w)", re.I)  # pt-BR
 SAYS_HOUR = r"\s?(?:h|hs|hrs?|horas?|o['’]?clock)(?!\w)"  # pt-BR
-AT_HOUR = re.compile(rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{'|'.join(HOUR_WORDS)})(?:{SAYS_HOUR}{FOLLOWS}?|{FOLLOWS})", re.I)
+# half past the hour, said after it: "às 8 e meia", "a las ocho y media"  # pt-BR
+AND_A_HALF = r"\s+(?:e\s+meia|y\s+media)(?!\w)"  # pt-BR
+AT_HOUR = re.compile(
+    rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{HOUR_WORD})(?:(?:{SAYS_HOUR})?({AND_A_HALF})|{SAYS_HOUR}{FOLLOWS}?|{FOLLOWS})", re.I
+)
+# and with no word that places it, which the half does: "abrimos 8 e meia", "meio-dia e meia"  # pt-BR
+HALF_HOUR = re.compile(rf"(?<![\w:.,/$])(\d{{1,2}}|{HOUR_WORD})(?:\s?h)?{AND_A_HALF}", re.I)
+# "half past seven", "a quarter to eight"
+PAST = re.compile(rf"(?<!\w)(half|quarter)\s+(past|after|to)\s+(\d{{1,2}}|{HOUR_WORD})(?![\w:]|[.,]\d)", re.I)
+# which half of the day a reply says the hour is in: "at 8 in the evening" is not the 8:00 the business opens at
+MORNING = re.compile(r"\s+(?:(?:in\s+the|this)\s+morning|da\s+manh[ãa]|de\s+la\s+ma[ñn]ana)(?!\w)", re.I)  # pt-BR
+EVENING = re.compile(
+    r"\s+(?:(?:in\s+the|this)\s+(?:afternoon|evening)|tonight|da\s+tarde|da\s+noite|de\s+la\s+tarde|de\s+la\s+noche)(?!\w)", re.I
+)
 # "from 2 to 3 weeks": a count. A second number that nothing reads as an hour says the first is none either
 COUNT_AFTER = re.compile(
-    rf"\s*(?:to|until|till|til|and|or|a|e|ou|às|as|até|ate|y|o|hasta)\s+(?:\d{{1,2}}|{'|'.join(HOUR_WORDS)})(?!\w)"  # pt-BR
+    rf"\s*(?:to|until|till|til|and|or|a|e|ou|às|as|até|ate|y|o|hasta)\s+(?:\d{{1,2}}|{HOUR_WORD})(?!\w)"  # pt-BR
     rf"(?!{SAYS_HOUR})(?!{AFTER})",
     re.I,
 )
@@ -96,10 +127,19 @@ COUNT_AFTER = re.compile(
 # that is an age or an amount as often as an hour: read as either, when the reply does not say which
 FROM = re.compile(r"(?:from|desde)\s", re.I)
 GOES_ON = re.compile(r"\s*(?:(?:to|until|till|til|a|às|as|até|ate|hasta)(?!\w)|[-–—])", re.I)  # pt-BR
-NOON = re.compile(r"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[- ]noite|medianoche)(?!\w)", re.I)  # pt-BR
-# "18h": how many documents write an hour, and too close to "in 2h" to hold a reply for. Read in the
-# sources, never demanded of a reply.
+NOON = re.compile(
+    rf"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[- ]noite|medianoche)(?!\w)({AND_A_HALF})?",  # pt-BR
+    re.I,
+)
+# "18h": how many documents write an hour, and too close to "in 2h" to ask of every reply. Read wherever a
+# source writes it. In a reply, where it can only be the clock: from 13 to 23, which nobody waits ("fechamos
+# 20h"); after a word that opens or closes ("abrimos 7h"); and joined to an hour or to a word that places  # pt-BR
+# one ("7h às 20h", "às 9h, 10h ou 11h"). "in 2h" and "2h a 3h" stay a wait  # pt-BR
 BARE_HOUR = re.compile(r"(?<![\w:.,])(\d{1,2})\s?h(?![\w])", re.I)
+OPENS = r"open|opens|close|closes|abre|abrem|abrimos|fecha|fecham|fechamos|abren|cierra|cierran|cerramos"  # pt-BR
+JOINED = r"\s?(?:[-–—,/]|,?\s(?:às|as|a|até|ate|to|until|till|e|ou|and|or|y|o)\s)\s?"  # pt-BR
+HOURS_RUN = re.compile(rf"(?<![\w:.,])((?:(?:{PLACES}|{OPENS})\s+)?)\d{{1,2}}\s?h(?!\w)(?:{JOINED}\d{{1,2}}\s?h(?!\w))*", re.I)
+PLACES_INSIDE = re.compile(r"\s(?:às|as|até|ate|to|until|till)\s", re.I)  # pt-BR
 PHONE = re.compile(r"(?<![\w/(])(?:\(\s?)?\+?\d[\d\s().-]{5,}\d(?![\w/])")
 # what a phone number is written with between its digits
 IN_A_PHONE = r"[\s().+-]{0,3}"
@@ -336,12 +376,22 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(MONTH_DATE, "date", month_date)
     twelve = any(m.group(3) or m.group(5) for m in CLOCK.finditer(text) if clock_of(m))
     take(CLOCK, "time", either_half if twelve else clock_of)
+    take(PAST, "time", past)
+    # the hours written with an "h" that are the clock's, found before the words that place some of them are read
+    clocks = set() if lenient else clock_hours(text)
     if not lenient:
         take(AT_HOUR, "floor", floor)
-    take(AT_HOUR, "time", lambda m: None if COUNT_AFTER.match(m.string, m.end()) else hour_of(m.group(1)))
-    take(NOON, "time", lambda m: "0" if fold(m.group(1)).startswith(("midn", "meia", "medianoche")) else "720")
+    take(AT_HOUR, "time", lambda m: hour_at(m, lenient))
+    take(HALF_HOUR, "time", lambda m: later(hour_of(m.group(1)), 30))
+    take(
+        NOON,
+        "time",
+        lambda m: later(("0",) if fold(m.group(1)).startswith(("midn", "meia", "medianoche")) else ("720",), 30 if m.group(2) else 0),
+    )
     if lenient:
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
+    else:
+        take(BARE_HOUR, "time", lambda m: hour_of(m.group(1)) if m.start() in clocks else None)
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     take(PRICED, "money", lambda m: amount(m.group(1)))
     found.extend(in_words(text, lenient))
@@ -370,6 +420,42 @@ def floor(m: re.Match) -> tuple[str, ...] | None:
     hours, written = hour_of(m.group(1)), m.group(1).lower()
     number = written if written.isdigit() else HOUR_WORDS.get(written, HOUR_WORDS.get(fold(written)))
     return (f"{float(number):.2f}", *hours) if hours and number is not None else None
+
+
+def hour_at(m: re.Match, lenient: bool) -> tuple[str, ...] | None:
+    """The hour after a word that places it: "at 7", "às 8 e meia" (half past it), and in a reply "at 8 in the  # pt-BR
+    evening", which is that half of the day alone. In the evidence either half stays: "8:00 works" answers it."""
+    written = m.group(1).lower()
+    if COUNT_AFTER.match(m.string, m.end()) or (HOUR_WORDS.get(written) == 20 and AND_UNIT.match(m.string, m.end(1))):
+        return None
+    hours = later(hour_of(written), 30 if m.group(2) else 0)
+    if lenient or not hours or len(hours) < 2 or int(hours[0]) >= 720:
+        return hours
+    return hours[:1] if MORNING.match(m.string, m.end()) else hours[1:] if EVENING.match(m.string, m.end()) else hours
+
+
+def later(hours: tuple[str, ...] | None, by: int) -> tuple[str, ...] | None:
+    """Hours of the day, each some minutes later (or earlier): half past, a quarter to."""
+    return tuple(str((int(hour) + by) % 1440) for hour in hours) if hours else None
+
+
+def past(m: re.Match) -> tuple[str, ...] | None:
+    """ "half past seven" is 7:30, "a quarter to eight" 7:45: in either half of the day."""
+    after = m.group(2).lower() in ("past", "after")
+    if m.group(1).lower() == "half":
+        return later(hour_of(m.group(3)), 30) if after else None
+    return later(hour_of(m.group(3)), 15 if after else -15)
+
+
+def clock_hours(text: str) -> set[int]:
+    """Where a text writes an hour with its "h" and nothing that places it, and it can only be the clock: see
+    BARE_HOUR."""
+    found: set[int] = set()
+    for m in HOURS_RUN.finditer(text):
+        hours = [(h.start(), int(h.group(1))) for h in BARE_HOUR.finditer(text, m.end(1), m.end())]
+        if m.group(1) or PLACES_INSIDE.search(m.group(0)) or any(13 <= hour <= 23 for _, hour in hours):
+            found.update(start for start, _ in hours)
+    return found
 
 
 def hour_of(written: str) -> tuple[str, ...] | None:
