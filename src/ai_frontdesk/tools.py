@@ -161,6 +161,8 @@ class ToolBox:
         self.agenda = agenda
         # the subject in which the agenda is worked with: its tools refuse to run in any other
         self.agenda_subject = config.agenda.subject if config.agenda else "scheduling"
+        # by name, asked once: they are part of the tools' definitions, which a conversation never sees change
+        self.services = {s.name: s for s in agenda.services()} if agenda is not None else {}
         tools = [self._route(), self._search_info(), self._hand_off(), self._tell_team()]
         if config.registration:
             tools.append(self._save_registration())
@@ -168,8 +170,6 @@ class ToolBox:
             self.documents = {k.name: k for k in config.documents.kinds}
             tools += [self._request_document(), self._file_document()]
         if agenda is not None:
-            # asked once: the services are part of the tools' definitions, which a conversation never sees change
-            self.services = {s.name: s for s in agenda.services()}
             tools += [self._find_times(), self._my_appointments(), self._book(), self._move(), self._cancel(), self._confirm()]
             if config.outreach:
                 tools.append(self._message_preference())

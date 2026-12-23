@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -80,8 +81,11 @@ WROTE = {"in": "- the person: ", "out": "- you: ", "team": "- the team: "}
 # the lines of `about_them` that begin something the desk itself sent: a reply of the agent's, or a message the
 # desk started, which carries the agenda's names for the service and the professional
 OURS = (WROTE["out"], outreach.SENT)
-# in an appointment a tool shows, what the agenda holds as someone typed it there
+# in an appointment or a free time a tool shows, what the agenda holds as someone typed it there
 TYPED = ("service", "professional")
+# what JSON writes for a character it cannot write as it is, or was asked not to
+ESCAPED = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(.))")
+UNESCAPED = {"n": "\n", "r": "\r", "t": "\t", "b": " ", "f": " "}
 
 
 @dataclass(frozen=True)
@@ -810,7 +814,7 @@ class _TurnRun:
         if guards.quotes(reply, self.desk.prompt.protected):
             return "quoted the instructions"
         sources, said, repeated = self.evidence()
-        missing = guards.ungrounded(reply, sources, said, self.config.business.sourced_terms, repeated)
+        missing = guards.ungrounded(reply, sources, said, self.config.business.sourced_terms, repeated, self.desk.toolbox.services)
         return "unsourced: " + ", ".join(missing) if missing else None
 
     def evidence(self) -> tuple[list[str], list[str], list[str]]:
@@ -819,7 +823,7 @@ class _TurnRun:
         messages, `about_them`, a tool's result that repeats them, and the harness's own sentences: these
         source a time, a date or their own phone number, but never a price. And what the conversation only
         repeats: the agenda's name for a service or a professional, wherever the agent reads it (a note, a
-        message the desk started as `about_them` quotes it, an appointment a tool shows), and a tool's refusal
+        message the desk started as `about_them` quotes it, an appointment or a free time a tool shows), and a tool's refusal
         or proposal, which repeat what the agent asked for: these source a time or a date, and no phone number
         either. Never what the agent itself wrote in this conversation."""
         sources: list[str] = [self.desk.prompt.about, *self.config.messages.values()]
@@ -996,20 +1000,27 @@ def _ours_apart(block: str) -> tuple[str, str]:
 
 def _data(text: str) -> tuple[str, list[str]] | None:
     """A tool's result as the check of a reply takes it: the data a tool looked up, which is a source, and what
-    the result only repeats. That is all of a refusal and of a proposal; and, in the appointments a tool
-    shows, what the agenda wrote as text (TYPED). None for the harness's own sentences ("Not run: ...")."""
+    the result only repeats. That is all of a refusal and of a proposal; and, in the appointments and the free
+    times a tool shows, what the agenda wrote as text (TYPED). None for the harness's own sentences ("Not run: ...")."""
     try:
         body = json.loads(text)
     except ValueError:
         return None
     if not isinstance(body, dict):
-        return text, []
+        return _plain(text), []
     if body.get("status") in UNSOURCED:
-        return "", [text]
-    listed = body.get("appointments")
-    shown = [a for a in (*(listed if isinstance(listed, list) else ()), body.get("appointment")) if isinstance(a, dict)]
-    names = [a.pop(key) for a in shown for key in TYPED if isinstance(a.get(key), str)]
-    return json.dumps(body, ensure_ascii=False) if names else text, names
+        return "", [_plain(text)]
+    lists = [body[key] for key in ("appointments", "times") if isinstance(body.get(key), list)]
+    shown = [body if "times" in body else None, body.get("appointment"), *(row for rows in lists for row in rows)]
+    names = [a.pop(key) for a in shown if isinstance(a, dict) for key in TYPED if isinstance(a.get(key), str)]
+    # a dozen free times name the same professional
+    return _plain(json.dumps(body, ensure_ascii=False) if names else text), list(dict.fromkeys(names))
+
+
+def _plain(written: str) -> str:
+    """JSON with the text in it as it reads: a line that ends there ends here, and a quote is a quote. As it is
+    written, "\\n" is two characters more on the end of a link, and a letter before the price a line begins with."""
+    return ESCAPED.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else UNESCAPED.get(m.group(2), m.group(2)), written)
 
 
 def _text(content) -> str:
