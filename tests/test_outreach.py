@@ -320,6 +320,64 @@ def test_stop_reaches_the_team_too_when_a_person_has_the_conversation(desk_of, a
     assert [n.kind for n in desk.operator.take()] == ["message"]
 
 
+BOTH = "stop sending me reminders, my gum is bleeding a lot"
+
+
+def test_an_emergency_in_the_words_that_ask_to_stop_is_answered_as_both(desk_of, config, agenda):
+    """The stop is recorded and answered by code, and a person is called as for any emergency: not one or the other."""
+    desk = desk_of(lookup(), [say("We open at 8:00.")], agenda=agenda)
+    out = desk.receive(Inbound("+1", BOTH))
+    assert [(o.text, o.kind) for o in out] == [
+        (config.message("stopped"), "approved"),
+        (config.message("disclosure"), "approved"),
+        (config.message("emergency"), "approved"),
+    ]
+    assert desk.model.requests == [], "the model was not asked"
+    assert desk.store.contact("console", "+1").opted_out and desk.store.turns()[-1]["outcome"] == "signal"
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.urgent, notice.subject, notice.reason) == ("handoff", True, "emergency", 'the person wrote "bleeding"')
+    desk.release(1)
+    desk.receive(Inbound("+1", "what time do you open tomorrow?"))
+    heard = json.dumps(desk.model.requests[0]["messages"])
+    assert "asked to stop the messages the business starts" in heard and 'a sign of an emergency (\\"bleeding\\")' in heard, (
+        "and the agent is told of both when the conversation is its own again"
+    )
+
+
+def test_an_emergency_in_the_words_that_ask_to_stop_outranks_the_team_having_the_conversation(desk_of, config, agenda):
+    desk = desk_of([call("route", subject="prices")], agenda=agenda)
+    desk.receive(Inbound("+1", "how much is an implant?"))
+    desk.operator.take()
+    out = desk.receive(Inbound("+1", BOTH))
+    assert [(o.text, o.kind) for o in out] == [(config.message("stopped"), "approved"), (config.message("emergency"), "approved")]
+    assert desk.store.contact("console", "+1").opted_out and desk.store.turns()[-1]["outcome"] == "quiet"
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.urgent, notice.subject) == ("message", True, "emergency")
+    assert notice.reason == 'the person wrote "bleeding" while the team had the conversation'
+    assert desk.store.handoff(1).urgent, "and the conversation is at the top of the queue"
+
+
+@pytest.mark.parametrize("has_it", ["the team", "nobody"])
+def test_a_stop_with_a_phrase_of_a_subject_that_is_not_urgent_calls_whom_the_phrase_alone_would(desk_of, config, agenda, has_it):
+    """With the team in the conversation such a phrase is a line to it and no call, so the stop is what it
+    was; with nobody there the phrase alone calls a person, and it does so with the stop said too."""
+    billing = dataclasses.replace(config.subjects["billing"], signals=("receipt",))
+    desk = desk_of([call("route", subject="prices")], config=dataclasses.replace(config, subjects={**config.subjects, "billing": billing}))
+    if has_it == "the team":
+        desk.receive(Inbound("+1", "how much is an implant?"))
+        desk.operator.take()
+    out = desk.receive(Inbound("+1", "stop sending me reminders, and I still need my receipt"))
+    (notice,) = desk.operator.take()
+    assert desk.store.contact("console", "+1").opted_out
+    if has_it == "the team":
+        assert [o.text for o in out] == [config.message("stopped")] and desk.store.turns()[-1]["outcome"] == "stopped"
+        assert (notice.kind, notice.urgent, notice.subject, notice.reason) == ("message", False, "prices", "")
+    else:
+        assert [o.text for o in out] == [config.message("stopped"), config.message("disclosure"), config.message(billing.reply)]
+        assert (notice.kind, notice.urgent, notice.subject, notice.reason) == ("handoff", False, "billing", 'the person wrote "receipt"')
+        assert desk.store.turns()[-1]["outcome"] == "signal" and desk.model.requests == []
+
+
 def test_the_agent_records_the_preference_when_asked_in_other_words(desk_of, agenda):
     desk = desk_of(
         [call("route", subject="other"), call("message_preference", messages="off")],

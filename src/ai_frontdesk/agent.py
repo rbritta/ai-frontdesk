@@ -555,6 +555,8 @@ class _TurnRun:
 
         handoff = self.store.handoff(self.contact.id)
         reach = self.config.outreach
+        # read before anything answers: an emergency written in the words that ask to stop is still one
+        hit = guards.signal(self.text, self.config.subjects)
         if reach and outreach.stops(self.text, reach.stop):
             # "stop" is honored by code, whoever has the conversation: it is not a request to weigh
             self.store.set_opted_out(self.contact.id, True)
@@ -563,13 +565,15 @@ class _TurnRun:
                 "The person asked to stop the messages the business starts, and the system recorded that they want no more "
                 f"of them. It answered: «{self.config.message(reach.stopped)}»",
             )
-            if handoff:
+            # whether the same words call a person, as they would without the stop: then both are done
+            calls = hit and (hit[0].urgent or not handoff)
+            if handoff and not calls:
                 self.desk.notify(Notice("message", self.contact, text=self.text, subject=handoff.subject))
             self.say(self.config.message(reach.stopped), "approved")
-            self.later()
-            return self.done("stopped")
+            if not calls:
+                self.later()
+                return self.done("stopped")
         if handoff:
-            hit = guards.signal(self.text, self.config.subjects)
             if hit and hit[0].urgent:
                 # the team has the conversation, and an emergency outranks it: the approved message goes out now,
                 # and the team is told as urgently as if the desk had called them for it
@@ -588,7 +592,6 @@ class _TurnRun:
             self.say(self.config.message("disclosure"), "approved")
             self.disclosing = True
 
-        hit = guards.signal(self.text, self.config.subjects)
         told, said = self.store.take_notes(self.contact.id)
         notes = [*told, *self.file_notes]
         if self.store.pending_drafts(self.contact.id, origin="reply"):
