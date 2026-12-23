@@ -81,6 +81,11 @@ class People(Base):
     def set_opted_out(self, contact_id: int, out: bool) -> None:
         self._run("UPDATE contacts SET opted_out_at = ? WHERE id = ?", self._now() if out else None, contact_id)
 
+    def stopped(self, channel: str, address: str) -> bool:
+        """Whether someone kept under this address asked for no messages. Nobody is created by asking."""
+        found = "SELECT 1 FROM contacts WHERE channel = ? AND address = ? AND opted_out_at IS NOT NULL"
+        return self._one(found, channel, canonical(channel, address)) is not None
+
     def log(self, contact_id: int, direction: str, text: str, channel_id: str | None = None, origin: str = "") -> bool:
         """Record a message people saw. False when the channel already delivered this one (a webhook retry).
         A message from the person stays unsettled until the turn that read it ends (`settle`)."""

@@ -22,6 +22,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 
+from .addresses import WHATSAPP, digits
 from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person, Unread, unread
 from . import guards
 from .config import Config, OutreachConfig, OutreachRule, write_date
@@ -279,6 +280,15 @@ def deliver(desk, config: OutreachConfig, rule: OutreachRule, occasion: Occasion
         if settle("skipped: asked for no messages") and occasion.when in ("moved", "cancelled"):
             # a reminder can go unsaid; a change to their day cannot: the team reaches them another way
             tell("the person asked for no messages, and has not been told of this change")
+        return None
+    if contact.channel == WHATSAPP and store.stopped(WHATSAPP, digits(contact.address)):
+        # an address the desk does not read as a number is another person to the store, with no "stop" on record,
+        # and the channel sends to its digits all the same
+        if settle("skipped: the digits of someone who asked for no messages"):
+            tell(
+                f"the agenda writes this address as {plain(contact.address)!r}, which the desk does not read as a number, and its "
+                "digits are the number of someone who asked for no messages: not sent"
+            )
         return None
     if store.handoff(contact.id):
         if settle("team"):
