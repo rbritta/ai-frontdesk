@@ -163,6 +163,36 @@ def test_a_command_that_reads_the_store_does_not_make_one(tmp_path, clock, capsy
         assert main([command, "1", "--config", str(folder)]) == 1 and capsys.readouterr().err == "ai-frontdesk: the store has no #1\n"
 
 
+def test_what_is_where_the_store_goes_and_is_not_one_is_said_in_a_line(tmp_path, capsys, monkeypatch):
+    """A folder where the store goes is no store, and neither is a file SQLite did not write. Opened, the first
+    is "unable to open database file" and the second "file is not a database", and each was a traceback."""
+    folder = shutil.copytree(CLINIC, tmp_path / "clinic", ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    config = load_config(folder)
+    reads = (["report"], ["report", "--json"], ["corrections"], ["export", "1"], ["forget", "1"], ["forget", "1", "--yes"])
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
+    monkeypatch.setattr("builtins.input", lambda prompt="": "/quit")
+    config.store.mkdir(parents=True)
+    for command in reads:
+        assert main([*command, "--config", str(folder)]) == 1, command
+        said = capsys.readouterr()
+        assert said.out == "" and said.err == f"ai-frontdesk: there is no store at {config.store}: the desk has not run here\n"
+    # the desk makes its store where there is none, and makes none over a folder
+    assert main(["chat", "--config", str(folder)]) == 1
+    assert capsys.readouterr().err == f"ai-frontdesk: what is at {config.store} is not a store: it is a folder\n"
+    config.store.rmdir()
+    note = "a note someone left where the store goes\n"
+    config.store.write_text(note, encoding="utf-8")
+    for command in (*reads, ["chat"]):
+        assert main([*command, "--config", str(folder)]) == 1, command
+        said = capsys.readouterr()
+        assert said.out == "" and said.err == f"ai-frontdesk: what is at {config.store} is not a store: SQLite did not write that file\n"
+    assert config.store.read_text(encoding="utf-8") == note and not (folder / ".recall").exists(), "nothing was opened"
+    # a file with nothing in it is a store nobody has written to: SQLite reads it so, and so does the desk
+    config.store.write_bytes(b"")
+    assert main(["report", "--config", str(folder)]) == 0 and capsys.readouterr().out == "No turn on record.\n"
+    assert main(["chat", "--config", str(folder)]) == 0 and capsys.readouterr().err == ""
+
+
 # --- tracing
 
 

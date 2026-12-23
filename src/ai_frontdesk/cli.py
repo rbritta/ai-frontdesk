@@ -258,9 +258,26 @@ def unwritten(config) -> bool:
     """True, and said, when the deployment has no store: the desk has not run there. A command that only reads
     makes none: an empty one would answer that nobody ever wrote, in a folder that may just be the wrong one."""
     if config.store.is_file():
-        return False
+        return misplaced(config)
     print(f"ai-frontdesk: there is no store at {config.store}: the desk has not run here", file=sys.stderr)
     return True
+
+
+def misplaced(config) -> bool:
+    """True, and said, when what is where the store goes is not one: a folder, or a file SQLite did not write.
+    SQLite refuses to open either, and its refusal is a traceback."""
+    why = None
+    if config.store.is_dir():
+        why = "it is a folder"
+    elif config.store.is_file():
+        with open(config.store, "rb") as file:
+            start = file.read(16)
+        # every file SQLite writes starts with these; and one with nothing in it is a store nobody has written to
+        if start and start != b"SQLite format 3\x00":
+            why = "SQLite did not write that file"
+    if why:
+        print(f"ai-frontdesk: what is at {config.store} is not a store: {why}", file=sys.stderr)
+    return why is not None
 
 
 def corrections(config, since: str | None) -> int:
@@ -510,6 +527,9 @@ def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
     from .knowledge import KnowledgeError
     from .mcp import McpError
 
+    # the desk makes its store where there is none, and opens the one that is there: said before anything is opened
+    if misplaced(config):
+        return 1
     try:
         with Frontdesk.open(config, model, wait_for_agenda=wait_for_agenda) as desk:
             use(desk)
