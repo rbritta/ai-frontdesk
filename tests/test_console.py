@@ -237,11 +237,15 @@ def test_chat_with_a_script_tries_the_desk_with_no_model(tmp_path, monkeypatch, 
     assert "sets no `model`" in capsys.readouterr().err
 
 
-def test_a_rehearsal_with_a_script_keeps_nothing_in_the_deployment(tmp_path, monkeypatch, capsys):
+def test_a_rehearsal_with_a_script_keeps_nothing_in_the_deployment(tmp_path, monkeypatch, capsys, clock):
     """Tried with a script in the deployment's own folder, the desk left a person, their file and an urgent call
     in the store the team and the report read, and the next try began with the team holding the conversation."""
     clinic = tmp_path / "clinic"
     shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    # the desk on the tests' clock: what two rehearsals show is compared whole, and it says since when someone
+    # waits, to the minute. On the machine's clock the two differ whenever the minute turns between them
+    opening = Frontdesk.open.__func__
+    monkeypatch.setattr(Frontdesk, "open", classmethod(lambda cls, *args, **options: opening(cls, *args, clock=clock, **options)))
     (tmp_path / "x-ray.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 1200)
     lines = ["what time do you open on Saturday?", f"/file {tmp_path / 'x-ray.png'}", "my gum is bleeding", "/team", "/quit"]
     shown = []
@@ -254,7 +258,7 @@ def test_a_rehearsal_with_a_script_keeps_nothing_in_the_deployment(tmp_path, mon
         "ai-frontdesk: a rehearsal: the store and the files people send are temporary ones, gone when it ends",
         "ai-frontdesk: the agenda is the deployment's own: what the script books, moves or cancels there stays",
     ]
-    assert "team: #1 sent a file" in shown[0].out and "team: URGENT. #1, waiting since" in shown[0].out
+    assert "team: #1 sent a file" in shown[0].out and "team: URGENT. #1, waiting since 2026-03-02 09:00" in shown[0].out
     kept = [re.search(r"\S*ai-frontdesk-\S+1-x-ray\.png", said.out)[0] for said in shown]
     assert kept[0] != kept[1] and not Path(kept[0]).parent.parent.parent.exists(), "kept apart, and gone with the rehearsal"
     assert shown[1].out.replace(kept[1], kept[0]) == shown[0].out, "the next rehearsal starts from nothing, as the first did"
