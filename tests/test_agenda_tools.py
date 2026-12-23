@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import pytest
@@ -720,6 +722,16 @@ def test_an_hour_after_a_word_that_ends_a_visit_is_its_end_only_at_the_visits_le
     assert not tools._names(asked, "2026-03-03", "25:00", date(2026, 3, 2), weekdays, None, 30), "a start that is no hour"
 
 
+def test_only_the_hour_right_after_the_word_is_the_end_of_the_visit(ada):
+    weekdays = ada().toolbox._weekdays()
+
+    def asks(text: str) -> bool:
+        return tools._names(text, "2026-03-03", "16:00", date(2026, 3, 2), weekdays, None, 30)
+
+    assert asks("Tuesday at 16:00 to 16:30?")
+    assert not asks("Tuesday at 16:00 to see Dr. Lund, 16:30?"), "another time, whatever the word before the name"
+
+
 @pytest.mark.parametrize("unit", ["to ", "to 5 or ", "from 1 to ", "until "])
 def test_a_long_message_of_words_that_end_a_visit_is_read_at_once(ada, unit):
     """Each of those words had all the rest of the message read after it: 4,000 characters took 8 seconds."""
@@ -1068,6 +1080,67 @@ def test_only_one_call_is_tried_at_once_after_one_the_agenda_did_not_answer(agen
         never.services()
     with pytest.raises(McpError, match=r"the agenda is not answering \(refused\)"):
         never.services()  # one that could not be opened gets no second try: nothing was asked of it
+
+
+def test_each_of_two_turns_the_same_agenda_left_unanswered_has_its_own_try(agenda):
+    """Two people's changes with no answer, at the same time: the one try was theirs who failed last, and the
+    other's change was not read back."""
+    both, asked, answers = threading.Barrier(2), [], [False]
+
+    class Server(Behind):
+        def services(self):
+            asked.append(threading.current_thread().name)
+            if len(asked) <= 2:
+                both.wait(20)  # neither has its answer before both have asked
+            if not answers[0]:
+                raise McpError("no answer")
+            return agenda.services()
+
+    def tried(turn) -> bool:
+        """Whether a call of that turn was sent to the server, answered or not."""
+        before = len(asked)
+        turn.submit(outcome).result(20)
+        return len(asked) > before
+
+    def outcome():
+        with contextlib.suppress(McpError):
+            behind.services()
+
+    behind = Reopening(lambda: Server(agenda), pause=60)
+    with ThreadPoolExecutor(1) as ada, ThreadPoolExecutor(1) as bo:
+        for turn in [ada.submit(outcome), bo.submit(outcome)]:
+            turn.result(20)
+        assert len(asked) == 2
+        assert tried(ada) and tried(bo), "each reads its change back"
+        assert not tried(ada) and not tried(bo), "and then waits out the pause"
+        behind._failed = None  # the pause is over
+        answers[0] = True
+        assert tried(ada) and behind.down is None
+        answers[0] = False
+        assert tried(bo) and tried(bo) and not tried(bo) and not tried(ada)
+        behind._failed = None
+        assert tried(bo)
+        answers[0], behind._failed = True, None
+        assert tried(ada) and behind.down is None
+        answers[0] = False
+        assert tried(ada) and not tried(bo), "once it answered, no try is left over from before"
+
+
+def test_an_agenda_that_does_not_answer_is_tried_again_after_half_a_minute(agenda, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("ai_frontdesk.agenda.time.monotonic", lambda: now[0])
+    tried = []
+
+    def opening():
+        tried.append(now[0])
+        raise McpError("refused")
+
+    down = Reopening(opening)
+    for wait in (0, 29, 1):
+        now[0] += wait
+        with pytest.raises(McpError):
+            down.services()
+    assert tried == [1000.0, 1030.0]
 
 
 # --- a server that answers in another shape than the contract's
