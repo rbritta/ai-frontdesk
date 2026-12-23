@@ -9,18 +9,21 @@ that is how an agenda is read and said, and both sides know which time zone the 
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as clock_time, timedelta
 from pathlib import Path
 from typing import Callable, Protocol
 
 from .config import AgendaConfig
 from .mcp import McpClient, McpError
+
+log = logging.getLogger(__name__)
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -28,6 +31,16 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 class AgendaError(Exception):
     """The agenda said no, with a reason meant to be read: the time was taken, the appointment is someone
     else's. The agent is told the reason and can tell the person."""
+
+
+class Unreadable(McpError):
+    """The server answered, and not in the shape the contract gives that answer. To the desk it did not
+    answer: what it holds is not known from this, and after a change that is no refusal, because the change
+    may have been made. It is logged where it is read, with the tool and what in the answer is wrong."""
+
+    def __init__(self, tool: str, wrong: str):
+        super().__init__(f"the agenda server answered {tool} in another shape than the contract's: {wrong.strip()} (docs/AGENDA.md)")
+        log.warning("%s", self)
 
 
 @dataclass(frozen=True)
@@ -179,19 +192,42 @@ class McpAgenda:
         if result.is_error:
             raise AgendaError(result.text or "the agenda refused, and did not say why")
         if not isinstance(result.data, dict):
-            raise AgendaError(f"the agenda server answered {tool} with something that is not an object")
+            raise Unreadable(tool, "the answer is not an object")
         return result.data
 
+    def _items(self, tool: str, key: str, shape: dict, **arguments) -> list[dict]:
+        """The list an answer carries, every item in its shape: a list is read whole or not at all, so that
+        nobody is shown part of one as all there is."""
+        items = self._call(tool, **arguments).get(key)
+        if not isinstance(items, list):
+            raise Unreadable(tool, f"the answer has no list `{key}`")
+        for i, item in enumerate(items):
+            for wrong in _unlike(item, shape, f"{key}[{i}]"):
+                raise Unreadable(tool, wrong)
+        return items
+
+    def _changed(self, tool: str, **arguments) -> Appointment:
+        """The appointment a change answers with. An answer in another shape is an Unreadable, not a KeyError
+        nor a refusal: whoever asked for the change reads the agenda again to learn whether it was made."""
+        answer = self._call(tool, **arguments)
+        if answer.get("appointment") is None:
+            raise Unreadable(tool, "the answer has no `appointment`")
+        for wrong in _unlike(answer["appointment"], APPOINTMENT, "appointment"):
+            raise Unreadable(tool, wrong)
+        return _appointment(answer["appointment"])
+
     def services(self) -> list[Service]:
-        return [Service(s["name"], int(s["minutes"])) for s in self._call("list_services")["services"]]
+        return [Service(s["name"], int(s["minutes"])) for s in self._items("list_services", "services", SERVICE)]
 
     def slots(self, service: str, start: str, end: str, professional: str | None = None, after: str | None = None) -> list[Slot]:
-        found = self._call("find_slots", service=service, professional=professional, after=after, **{"from": start, "to": end})
-        return [Slot(s["date"], s["time"], s["professional"], int(s["minutes"])) for s in found["slots"]]
+        found = self._items(
+            "find_slots", "slots", SLOT, service=service, professional=professional, after=after, **{"from": start, "to": end}
+        )
+        return [Slot(s["date"], s["time"], s["professional"], int(s["minutes"])) for s in found]
 
     def appointments(self, person: Person, since: str | None = None) -> list[Appointment]:
-        found = self._call("list_appointments", person=_person(person), **{"from": since})
-        return [_appointment(a) for a in found["appointments"]]
+        found = self._items("list_appointments", "appointments", APPOINTMENT, person=_person(person), **{"from": since})
+        return [_appointment(a) for a in found]
 
     def between(self, start: str, end: str) -> list[Booked]:
         if not self.lists:
@@ -200,20 +236,18 @@ class McpAgenda:
         return [Booked(Person(a["person"]["channel"], a["person"]["address"], a["person"].get("name")), _appointment(a)) for a in found]
 
     def book(self, person: Person, service: str, date: str, time: str, professional: str) -> Appointment:
-        booked = self._call("book_appointment", person=_person(person), service=service, date=date, time=time, professional=professional)
-        return _appointment(booked["appointment"])
+        return self._changed("book_appointment", person=_person(person), service=service, date=date, time=time, professional=professional)
 
     def cancel(self, person: Person, appointment: str) -> Appointment:
-        return _appointment(self._call("cancel_appointment", person=_person(person), appointment=appointment)["appointment"])
+        return self._changed("cancel_appointment", person=_person(person), appointment=appointment)
 
     def move(self, person: Person, appointment: str, date: str, time: str, professional: str) -> Appointment:
-        moved = self._call(
+        return self._changed(
             "move_appointment", person=_person(person), appointment=appointment, date=date, time=time, professional=professional
         )
-        return _appointment(moved["appointment"])
 
     def confirm(self, person: Person, appointment: str) -> Appointment:
-        return _appointment(self._call("confirm_appointment", person=_person(person), appointment=appointment)["appointment"])
+        return self._changed("confirm_appointment", person=_person(person), appointment=appointment)
 
 
 class Reopening:
@@ -270,6 +304,8 @@ class Reopening:
         agenda = self.open()
         try:
             return getattr(agenda, method)(*args)
+        except Unreadable:
+            raise  # it is there, and answered: what it said is the matter, and opening it again changes nothing
         except McpError as e:
             # it went away: the next call opens it again, and this one is closed (a server process stopped)
             with self._lock:
@@ -319,13 +355,18 @@ def open_agenda(config: AgendaConfig, root: str | Path) -> McpAgenda:
     return McpAgenda(McpClient.http(config.url, headers={"Authorization": f"Bearer {token}"} if token else None, timeout=config.timeout))
 
 
-# what each item of an answer holds, as the desk reads it: a type, or the pattern a text must match
+# what each item of an answer holds, as the desk reads it: a type, or the pattern a text must match. A key
+# that ends in "?" may be left out
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 HOUR = re.compile(r"\d{2}:\d{2}")
+# an id is the server's own: text, or a number, which is read as its digits
+ID = (str, int)
 SERVICE: dict[str, object] = {"name": str, "minutes": int}
 SLOT = {"date": DAY, "time": HOUR, "professional": str, "minutes": int}
-APPOINTMENT = {"id": object, "date": DAY, "time": HOUR, "professional": str, "service": str, "minutes": int}
+APPOINTMENT = {"id": ID, "date": DAY, "time": HOUR, "professional": str, "service": str, "minutes": int, "status?": str}
 BOOKED = {**APPOINTMENT, "person": {"channel": str, "address": str}}
+# how much of a value that is not what it should be is repeated: it goes to a log and to the team
+SHOWN = 60
 
 
 def _unlike(item: object, shape: dict, where: str = "") -> list[str]:
@@ -333,19 +374,37 @@ def _unlike(item: object, shape: dict, where: str = "") -> list[str]:
     if not isinstance(item, dict):
         return [f"{where} is not an object"]
     problems = []
-    for key, kind in shape.items():
+    for name, kind in shape.items():
+        key = name.rstrip("?")
         value = item.get(key)
-        if value is None:
-            problems.append(f"{where} has no `{key}`")
+        shown = repr(value) if len(repr(value)) <= SHOWN else repr(value)[:SHOWN] + "..."
+        if value is None or (kind is ID and value == ""):
+            if key == name:
+                problems.append(f"{where} has no `{key}`")
         elif isinstance(kind, dict):
             problems += _unlike(value, kind, f"{where}.{key}")
-        elif isinstance(kind, re.Pattern) and not (isinstance(value, str) and kind.fullmatch(value)):
-            problems.append(f"{where}: `{key}` is {value!r}, not {'YYYY-MM-DD' if kind is DAY else 'HH:MM'}")
-        elif kind is int and (isinstance(value, bool) or not str(value).isdigit()):
-            problems.append(f"{where}: `{key}` is {value!r}, not a whole number")
-        elif kind is str and not isinstance(value, str):
-            problems.append(f"{where}: `{key}` is {value!r}, not text")
+        elif isinstance(kind, re.Pattern) and not (isinstance(value, str) and kind.fullmatch(value) and _real(kind, value)):
+            problems.append(f"{where}: `{key}` is {shown}, not {'YYYY-MM-DD' if kind is DAY else 'HH:MM'}")
+        elif kind is int and not _whole(value):
+            problems.append(f"{where}: `{key}` is {shown}, not a whole number")
+        elif kind in (str, ID) and (isinstance(value, bool) or not isinstance(value, kind)):
+            problems.append(f"{where}: `{key}` is {shown}, not text")
     return problems
+
+
+def _real(kind: re.Pattern, value: str) -> bool:
+    """Whether a text in the form of a day or of an hour is one: 2026-02-30 and 24:30 have the form."""
+    try:
+        date.fromisoformat(value) if kind is DAY else clock_time.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _whole(value: object) -> bool:
+    """Whether a value is a whole number as `int` reads it, in digits or as text, and of a size a length in
+    minutes could have."""
+    return not isinstance(value, bool) and isinstance(value, (int, str)) and str(value).isdecimal() and len(str(value)) < 10
 
 
 def _person(person: Person) -> dict:
@@ -353,6 +412,7 @@ def _person(person: Person) -> dict:
 
 
 def _appointment(a: dict) -> Appointment:
+    """An appointment of an answer, already found in its shape."""
     return Appointment(
         id=str(a["id"]),
         date=a["date"],
@@ -360,5 +420,5 @@ def _appointment(a: dict) -> Appointment:
         professional=a["professional"],
         service=a["service"],
         minutes=int(a["minutes"]),
-        status=a.get("status", "booked"),
+        status=a.get("status") or "booked",
     )

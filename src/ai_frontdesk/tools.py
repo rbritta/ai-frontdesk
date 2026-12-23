@@ -199,7 +199,8 @@ class ToolBox:
         except McpError:
             return result(UNREACHED, error=True)
         except Exception as e:  # a tool's bug must not strand the conversation: the model is told, and can hand off
-            # and whoever runs the desk sees why: an agenda server's answer in another shape ends here, as a KeyError
+            # and whoever runs the desk sees why. An agenda server's answer in another shape does not end here:
+            # it is an agenda that did not answer (agenda.Unreadable), logged where it is read
             log.exception("the tool %s failed", tool.name)
             return result(f"The tool failed ({type(e).__name__}). Do not retry it; hand the conversation off.", error=True)
 

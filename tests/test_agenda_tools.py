@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 
 import pytest
 
-from ai_frontdesk import Inbound
+from ai_frontdesk import Inbound, McpAgenda, agenda_server
 from ai_frontdesk.agenda import AgendaError, Person, Reopening
-from ai_frontdesk.mcp import McpError
+from ai_frontdesk.mcp import McpError, ToolResult
 from ai_frontdesk.testing import call, say
 
 from conftest import with_mode
@@ -678,6 +679,132 @@ def test_only_one_call_is_tried_at_once_after_one_the_agenda_did_not_answer(agen
         never.services()
     with pytest.raises(McpError, match=r"the agenda is not answering \(refused\)"):
         never.services()  # one that could not be opened gets no second try: nothing was asked of it
+
+
+# --- a server that answers in another shape than the contract's
+
+
+class Wire:
+    """An MCP client whose server is the reference agenda, in this process: each tool answered as the server
+    answers it, or as `instead` rewrites the answer. `asked` are the tools called, in order."""
+
+    def __init__(self, agenda, **instead):
+        self.agenda, self.instead, self.asked = agenda, instead, []
+
+    def tools(self) -> list[dict]:
+        return [{"name": name} for name in agenda_server.NAMES]
+
+    def call(self, name: str, arguments: dict | None = None) -> ToolResult:
+        self.asked.append(name)
+        try:
+            answer = agenda_server.call(self.agenda, name, arguments or {})
+        except AgendaError as e:
+            return ToolResult(None, str(e), is_error=True)
+        if name in self.instead:
+            answer = self.instead[name](answer)
+        return ToolResult(answer, json.dumps(answer))
+
+    def close(self) -> None:
+        pass
+
+
+def yes_to_tuesday(ada, **options):
+    """A first visit offered, proposed and agreed to: the desk, and what the booking that follows the yes answered."""
+    desk = ada(
+        [route(), look()],
+        [say("I have Tuesday at 16:00.")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Tuesday, 2026-03-03, at 16:00: shall I book it?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Done.")],
+        **options,
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow afternoon?"))
+    desk.receive(Inbound("+1", "16:00"))
+    desk.receive(Inbound("+1", "yes"))
+    return desk, results(desk, 5)[1]
+
+
+@pytest.mark.parametrize(
+    "instead",
+    [
+        lambda answer: {"ok": True, "id": 18},
+        lambda answer: [answer["appointment"]],
+        lambda answer: {"appointment": {**answer["appointment"], "id": None}},
+        lambda answer: {"appointment": {**answer["appointment"], "time": "4 pm"}},
+        lambda answer: {"appointment": {**answer["appointment"], "date": "03/03/2026"}},
+        lambda answer: {"appointment": {**answer["appointment"], "minutes": "forty"}},
+    ],
+)
+def test_a_booking_answered_in_another_shape_is_read_back_like_one_with_no_answer(ada, agenda, caplog, instead):
+    """The server made the booking and said so its own way: the agent is not told that a tool failed, with the
+    appointment on record and nobody knowing."""
+    wire = Wire(agenda, book_appointment=instead)
+    with caplog.at_level(logging.WARNING, logger="ai_frontdesk.agenda"):
+        desk, result = yes_to_tuesday(ada, agenda=McpAgenda(wire))
+    assert result["status"] == "booked" and result["appointment"]["id"] == "A001"
+    assert changed(desk) == [("booked", "A001", 31.0)]
+    assert wire.asked[-2:] == ["book_appointment", "list_appointments"], "read back from the agenda"
+    assert "book_appointment in another shape than the contract's" in caplog.text, "and whoever runs the desk sees which answer"
+
+
+def test_a_booking_answered_in_another_shape_that_cannot_be_read_back_goes_to_the_team(ada, agenda):
+    wire = Wire(agenda, book_appointment=lambda answer: {"ok": True})
+    # the list is in another shape too, from the booking on
+    wire.instead["list_appointments"] = lambda answer: {"rows": answer["appointments"]} if "book_appointment" in wire.asked else answer
+    desk, result = yes_to_tuesday(ada, agenda=McpAgenda(wire))
+    assert result["status"] == "not known" and "Tell the person nothing about it" in result["why"]
+    assert any("whether it was made is not known" in (n.text or "") for n in desk.operator.take())
+    assert [a.id for a in agenda.appointments(ADA)] == ["A001"], "it was made"
+
+
+def test_a_booking_answered_in_the_contracts_shape_is_read_whatever_else_the_answer_carries(ada, agenda):
+    def more(answer: dict) -> dict:
+        return {"appointment": {**answer["appointment"], "minutes": "40", "room": 3, "status": None}, "ok": True}
+
+    wire = Wire(agenda, book_appointment=more)
+    desk, result = yes_to_tuesday(ada, agenda=McpAgenda(wire))
+    assert result["status"] == "booked" and result["appointment"]["status"] == "booked"
+    assert wire.asked[-1] == "book_appointment", "nothing to read back"
+
+
+def test_a_list_or_a_confirmation_in_another_shape_ends_with_a_person_not_with_a_broken_tool(ada, agenda, caplog):
+    booked = agenda.book(ADA, **TUESDAY_4PM)
+    lists = Wire(agenda, list_appointments=lambda answer: {"appointments": [{**answer["appointments"][0], "time": "4 pm"}]})
+    desk = ada([route(), call("my_appointments")], [call("hand_off", reason="the agenda")], agenda=McpAgenda(lists))
+    with caplog.at_level(logging.WARNING):
+        desk.receive(Inbound("+1", "what do I have booked?"))
+    answer = desk.model.requests[1]["messages"][-1]["content"][1]
+    assert answer["is_error"] and answer["content"].startswith("The agenda did not answer. Do not try again now: hand the conversation off")
+    assert "appointments[0]: `time` is '4 pm', not HH:MM" in caplog.text and "the tool my_appointments failed" not in caplog.text
+
+    confirms = Wire(agenda, confirm_appointment=lambda answer: {"confirmed": True})
+    desk = ada(
+        [route(), call("confirm_appointment", appointment=booked.id)], [call("hand_off", reason="the agenda")], agenda=McpAgenda(confirms)
+    )
+    desk.receive(Inbound("+1", "I'll be there"))
+    answer = desk.model.requests[1]["messages"][-1]["content"][1]
+    assert answer["is_error"] and answer["content"].startswith("The agenda did not answer."), "not a refusal: it may be on record"
+
+
+def test_what_the_agenda_refuses_through_a_server_is_still_a_refusal(ada, agenda):
+    wire = Wire(agenda)
+    taken = agenda.book
+    desk = ada(
+        [route(), look()],
+        [say("I have Tuesday at 16:00.")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Tuesday, 2026-03-03, at 16:00: shall I book it?")],
+        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [say("Let me look again.")],
+        agenda=McpAgenda(wire),
+    )
+    desk.receive(Inbound("+1", "a first visit tomorrow afternoon?"))
+    desk.receive(Inbound("+1", "16:00"))
+    taken(Person("console", "+2", "Bo Li"), **TUESDAY_4PM)  # someone else took it meanwhile
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 5)[1] == {"status": "refused by the agenda", "why": "that time is no longer free: ask for the free times again"}
+    assert wire.asked[-1] == "book_appointment", "a refusal is an answer: nothing is read back"
 
 
 def test_what_the_agenda_refuses_in_any_tool_is_its_own_reason(ada, agenda):

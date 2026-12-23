@@ -12,9 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from ai_frontdesk import AgendaError, McpAgenda, children, open_agenda
-from ai_frontdesk.agenda import Person
+from ai_frontdesk.agenda import Appointment, Person, Service, Slot, Unreadable
 from ai_frontdesk.config import AgendaConfig
-from ai_frontdesk.mcp import HttpTransport, McpClient, McpError, StdioTransport, _events
+from ai_frontdesk.mcp import HttpTransport, McpClient, McpError, StdioTransport, ToolResult, _events
 
 from conftest import CLINIC
 
@@ -408,10 +408,109 @@ def test_an_agenda_that_answers_nonsense_is_refused(http):
     agenda.lists = False
     with pytest.raises(AgendaError, match="does not offer list_agenda, which the messages the desk starts need"):
         agenda.between("2026-01-01", "2026-01-02")
-    with pytest.raises(AgendaError, match="answered list_services with something that is not an object"):
+    with pytest.raises(Unreadable, match="answered list_services in another shape than the contract's: the answer is not an object"):
         agenda.services()
     with pytest.raises(AgendaError, match="refused, and did not say why"):
         agenda.appointments(ADA)
+
+
+# --- answers in another shape than the contract's
+
+MARA = "Dr. Mara Quinn"
+GOOD = {"id": "A1", "date": "2026-03-03", "time": "09:30", "professional": MARA, "service": "Follow-up", "minutes": 30}
+
+
+def answering(**answers) -> McpAgenda:
+    """An agenda whose server answers each tool with what the test gives it."""
+
+    class Answers:
+        def call(self, name, arguments):
+            return ToolResult(data=answers[name], text=json.dumps(answers[name]))
+
+    agenda = McpAgenda.__new__(McpAgenda)
+    agenda.client, agenda.lists = Answers(), True
+    return agenda
+
+
+@pytest.mark.parametrize(
+    "answer, wrong",
+    [
+        ({"ok": True, "id": 18}, "the answer has no `appointment`"),
+        ([GOOD], "the answer is not an object"),
+        ({"appointment": "A1"}, "appointment is not an object"),
+        ({"appointment": {**GOOD, "id": None}}, "appointment has no `id`"),
+        ({"appointment": {**GOOD, "id": ""}}, "appointment has no `id`"),
+        ({"appointment": {**GOOD, "id": {"n": 1}}}, "appointment: `id` is {'n': 1}, not text"),
+        ({"appointment": {**GOOD, "time": "9:30"}}, "appointment: `time` is '9:30', not HH:MM"),
+        ({"appointment": {**GOOD, "time": "24:30"}}, "appointment: `time` is '24:30', not HH:MM"),
+        ({"appointment": {**GOOD, "date": "2026-02-30"}}, "appointment: `date` is '2026-02-30', not YYYY-MM-DD"),
+        ({"appointment": {**GOOD, "date": 20260303}}, "appointment: `date` is 20260303, not YYYY-MM-DD"),
+        ({"appointment": {**GOOD, "minutes": "half an hour"}}, "appointment: `minutes` is 'half an hour', not a whole number"),
+        ({"appointment": {**GOOD, "minutes": True}}, "appointment: `minutes` is True, not a whole number"),
+        ({"appointment": {**GOOD, "minutes": "\u00b2"}}, "not a whole number"),
+        ({"appointment": {**GOOD, "minutes": "9" * 5000}}, "not a whole number"),
+        ({"appointment": {**GOOD, "professional": None}}, "appointment has no `professional`"),
+        ({"appointment": {**GOOD, "service": 7}}, "appointment: `service` is 7, not text"),
+        ({"appointment": {**GOOD, "status": 3}}, "appointment: `status` is 3, not text"),
+    ],
+)
+def test_a_change_answered_in_another_shape_is_no_answer_and_no_refusal(answer, wrong):
+    """Not a KeyError, which ends as a tool that failed, and not an AgendaError, which the agent would tell the
+    person as the agenda's no: the change may be on record. It is the error of an agenda that did not answer."""
+    agenda = answering(book_appointment=answer, move_appointment=answer, cancel_appointment=answer, confirm_appointment=answer)
+    changes = {
+        "book_appointment": lambda: agenda.book(ADA, "Follow-up", "2026-03-03", "09:30", MARA),
+        "move_appointment": lambda: agenda.move(ADA, "A1", "2026-03-03", "09:30", MARA),
+        "cancel_appointment": lambda: agenda.cancel(ADA, "A1"),
+        "confirm_appointment": lambda: agenda.confirm(ADA, "A1"),
+    }
+    for tool, change in changes.items():
+        with pytest.raises(Unreadable) as raised:
+            change()
+        assert not isinstance(raised.value, AgendaError) and isinstance(raised.value, McpError)
+        assert str(raised.value).startswith(f"the agenda server answered {tool} in another shape than the contract's: ")
+        assert wrong in str(raised.value) and str(raised.value).endswith(" (docs/AGENDA.md)")
+
+
+def test_an_answer_in_the_contracts_shape_is_read_whatever_else_it_carries():
+    more = {"appointment": {**GOOD, "id": 18, "minutes": "30", "room": 3, "status": None}, "ok": True}
+    agenda = answering(
+        book_appointment=more,
+        confirm_appointment={"appointment": {**GOOD, "status": "confirmed"}},
+        list_appointments={"appointments": [GOOD], "next": None},
+        list_services={"services": [{"name": "Follow-up", "minutes": "30", "price": 60}]},
+        find_slots={"slots": [{"date": "2026-03-03", "time": "00:00", "professional": MARA, "minutes": 30, "room": 3}]},
+    )
+    assert agenda.book(ADA, "Follow-up", "2026-03-03", "09:30", MARA) == Appointment("18", "2026-03-03", "09:30", MARA, "Follow-up", 30)
+    assert agenda.confirm(ADA, "A1").status == "confirmed"
+    assert agenda.appointments(ADA) == [Appointment("A1", "2026-03-03", "09:30", MARA, "Follow-up", 30, "booked")]
+    assert agenda.services() == [Service("Follow-up", 30)]
+    assert agenda.slots("Follow-up", "2026-03-03", "2026-03-03") == [Slot("2026-03-03", "00:00", MARA, 30)]
+
+
+@pytest.mark.parametrize(
+    "tool, answer, wrong",
+    [
+        ("list_services", {"services": [{"name": "Cut"}]}, "services[0] has no `minutes`"),
+        ("list_services", {"services": {"Cut": 30}}, "the answer has no list `services`"),
+        ("find_slots", {"slots": [GOOD, {**GOOD, "time": "9:00"}]}, "slots[1]: `time` is '9:00', not HH:MM"),
+        ("find_slots", {"times": []}, "the answer has no list `slots`"),
+        ("list_appointments", {"appointments": [GOOD, {**GOOD, "minutes": None}]}, "appointments[1] has no `minutes`"),
+        ("list_appointments", {"appointments": [None]}, "appointments[0] is not an object"),
+        ("list_appointments", {"appointment": GOOD}, "the answer has no list `appointments`"),
+    ],
+)
+def test_a_list_answered_in_another_shape_is_not_read_in_part(tool, answer, wrong):
+    """One item the desk cannot read, and the list is not shown short of it as if it were whole."""
+    agenda = answering(**{tool: answer})
+    reads = {
+        "list_services": agenda.services,
+        "find_slots": lambda: agenda.slots("Follow-up", "2026-03-03", "2026-03-03"),
+        "list_appointments": lambda: agenda.appointments(ADA),
+    }
+    with pytest.raises(Unreadable) as raised:
+        reads[tool]()
+    assert str(raised.value) == f"the agenda server answered {tool} in another shape than the contract's: {wrong} (docs/AGENDA.md)"
 
 
 def test_event_streams_are_read_event_by_event():

@@ -54,7 +54,9 @@ How a server learns `done` and `missed` is its own business (a check-in, the pro
 
 A result goes in `structuredContent`, and as the same JSON in a text block for clients that read only text. The front desk reads either.
 
-`ai-frontdesk check` reads a little of a server to compare its answers with these shapes: `list_services`, the first service's `find_slots` for two weeks, and `list_agenda` for those weeks. It changes nothing, and says each field that is missing or of another kind. A tool that fails in a conversation is logged with its name and the error.
+`ai-frontdesk check` reads a little of a server to compare its answers with these shapes: `list_services`, the first service's `find_slots` for two weeks, and `list_agenda` for those weeks. It changes nothing, and says each field that is missing or of another kind. It cannot try the four tools that change the agenda, so their answers are first read in a conversation.
+
+An answer in another shape is, to the desk, no answer. It is logged with the tool and what is wrong (``find_slots in another shape than the contract's: slots[1]: `time` is '9:00', not HH:MM``), and the agent is told the agenda did not answer and hands the conversation over. A list is read whole or not at all: nobody is shown part of one as all there is. After `book_appointment`, `move_appointment` or `cancel_appointment` it is not taken for a refusal either, because the change may be on record: the desk reads the person's appointments again and tells the agent what they show, as it does when the server does not answer at all. Extra fields are ignored, `minutes` may be a number or its digits as text, and an `id` may be a number.
 
 ## What the server must refuse
 
