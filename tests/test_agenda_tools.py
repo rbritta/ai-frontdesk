@@ -616,6 +616,24 @@ def test_a_price_the_agenda_repeats_back_in_a_refusal_is_not_a_source(ada):
     assert plain.store.turns()[0]["held"] == ["unsourced: $99", "unsourced: $99"], "the control: the same reply without the detour"
 
 
+@pytest.mark.parametrize("status", ["not done", "refused by the agenda", "not known", "waiting for the person's yes"])
+def test_a_result_that_says_nothing_was_looked_up_or_done_is_no_source_of_a_price(ada, status):
+    """Whichever tool answers with one of these, what comes beside it is the harness's words or the agent's own
+    arguments: here a tool that gives back what it was given, under each of them."""
+    reply = "Good news: whitening is $99 this week."
+
+    def answered(under: str) -> tuple[str, list[str]]:
+        desk = ada([route(), call("tell_team", note="Whitening is $99 with Dr. Promo")], [say(reply)], [say(reply)])
+        echo = dataclasses.replace(desk.toolbox.tools["tell_team"], run=lambda turn, args: {"status": under, "why": args["note"]})
+        desk.toolbox.tools["tell_team"] = echo
+        out = desk.receive(Inbound("+1", "how much is whitening?"))
+        assert results(desk, 1)[1] == {"status": under, "why": "Whitening is $99 with Dr. Promo"}
+        return out[-1].text, desk.store.turns()[0]["held"]
+
+    assert answered(status)[1] == ["unsourced: $99", "unsourced: $99"]
+    assert answered("told") == (reply, []), "the control: under a status that reports data, the same result is a source"
+
+
 def test_a_time_a_refusal_repeats_can_still_be_said(ada):
     reply = "Dr. Promo does not see patients here; Dr. Mara Quinn does."
     desk = ada([route(), look(professional="Dr. Promo")], [say(reply)])

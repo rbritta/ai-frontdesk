@@ -27,6 +27,28 @@ def test_a_brazilian_mobile_is_kept_with_its_ninth_digit_and_nothing_else_change
     assert digits(written) == kept
 
 
+@pytest.mark.parametrize(
+    "written, kept",
+    [
+        # each first digit a mobile had before the ninth
+        ("554161234567", "5541961234567"),
+        ("554171234567", "5541971234567"),
+        ("554181234567", "5541981234567"),
+        ("554191234567", "5541991234567"),
+        # and the ones a landline has, on either side of them
+        ("554121234567", "554121234567"),
+        ("554151234567", "554151234567"),
+        # twelve digits of another country with a 6 to 9 in the same place: the rule is Brazil's alone
+        ("441287654321", "441287654321"),
+        ("861387654321", "861387654321"),
+        # Brazil's code on a number too short to be one without its ninth digit
+        ("55418765432", "55418765432"),
+    ],
+)
+def test_the_ninth_digit_goes_into_a_brazilian_mobile_of_any_range_and_into_no_other_number(written, kept):
+    assert digits(written) == kept
+
+
 def test_only_a_whatsapp_address_of_digits_is_changed():
     assert canonical("whatsapp", "554187654321") == "5541987654321"
     assert canonical("whatsapp", "+1") == "+1" and canonical("console", "554187654321") == "554187654321"

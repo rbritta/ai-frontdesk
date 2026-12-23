@@ -578,6 +578,13 @@ def test_the_system_prompt_holds_nothing_that_changes_between_turns(desk_of, clo
     assert "2026" not in desk.model.requests[0]["system"]
 
 
+def test_the_instructions_ask_for_a_date_as_people_say_it(desk_of):
+    """The system gives a date in figures (2026-03-03), and nobody writes that to a patient: the instructions
+    say how a date is written to a person."""
+    asked = 'a date the way people say it in that language ("Tuesday, March 3"), not in the figures the system gives it in'
+    assert asked in desk_of().prompt.system
+
+
 # --- conversations
 
 
@@ -913,6 +920,24 @@ def test_an_emergency_while_the_team_has_the_conversation_is_urgent_and_answered
     assert desk.receive(Inbound("+1", "also, do you take Visa?")) == []
     (notice,) = desk.operator.take()
     assert notice.kind == "message"
+
+
+def test_a_signal_that_is_not_urgent_changes_nothing_while_the_team_has_the_conversation(desk_of, config):
+    """A team may list phrases for a subject of its own that is no emergency. With the conversation already
+    theirs, such a phrase is one more message for them: no fixed message again, and nothing made urgent."""
+    billing = dataclasses.replace(config.subjects["billing"], signals=("refund",))
+    listed = dataclasses.replace(config, subjects={**config.subjects, "billing": billing})
+    desk = desk_of([call("route", subject="prices")], config=listed)
+    desk.receive(Inbound("+1", "How much is an implant?"))
+    desk.operator.take()
+    assert desk.receive(Inbound("+1", "and I want a refund for the last one")) == []
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.urgent, notice.text) == ("message", False, "and I want a refund for the last one")
+    assert not desk.store.handoff(1).urgent and not desk.queue()[0].urgent
+    # the control: with nobody on the conversation, the same phrase is what calls a person, for that subject
+    out = desk.receive(Inbound("+2", "I want a refund"))
+    assert texts(out)[-1] == desk.config.message("handoff") and desk.store.turns()[-1]["outcome"] == "signal"
+    assert [(n.kind, n.subject, n.urgent) for n in desk.operator.take()] == [("handoff", "billing", False)]
 
 
 def test_a_clinical_answer_under_a_subject_the_agent_answers_goes_to_a_person(desk_of):

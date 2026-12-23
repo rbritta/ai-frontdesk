@@ -138,6 +138,19 @@ def test_closing_a_server_whose_child_holds_its_pipe_does_not_wait_for_the_child
         assert ticks.stat().st_size == before, "the server's child is stopped with it"
 
 
+def test_closing_asks_again_for_the_stop_when_the_servers_pipe_is_still_held(tmp_path, monkeypatch):
+    """The server leaves when its stdin closes; what it started may still hold its stdout, and is stopped then
+    through the server's group. Where that reaches nothing (Windows, see `children.stop`), it was still asked."""
+    from ai_frontdesk import children
+
+    asked = []
+    stop = children.stop
+    monkeypatch.setattr(children, "stop", lambda process, *wait: asked.append(process.poll()) or stop(process, *wait))
+    client = McpClient.stdio([PYTHON, "-c", LAUNCHED, str(tmp_path / "ticks")])
+    client.close()
+    assert [left is not None for left in asked][-1:] == [True], "asked once the server itself had left"
+
+
 def test_a_server_gone_after_starting(tmp_path):
     client = McpClient.stdio(served(tmp_path))
     client.transport._process.kill()

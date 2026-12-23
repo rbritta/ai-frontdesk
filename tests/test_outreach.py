@@ -254,6 +254,19 @@ def test_the_quiet_hours_wait(desk_of, agenda, config, clock):
     assert not quiet(dataclasses.replace(config.outreach, quiet=None), clock().replace(hour=1, tzinfo=None))
 
 
+def test_a_reminder_that_waited_for_the_morning_is_asked_of_the_clock_again(desk_of, agenda, clock):
+    """Only what the team changed is kept through the quiet hours, because the agenda no longer shows it as a
+    change. A reminder is what the clock makes due: in the morning the clock and the agenda are asked again."""
+    booked = agenda.book(ADA, CLEANING, "2026-03-04", "16:00", THEO)
+    desk = desk_of(agenda=agenda)
+    desk.tick()
+    clock.advance(hours=36)  # Tuesday 21:00
+    assert desk.tick() == [], "due, and it waits"
+    agenda.confirm(ADA, booked.id)
+    clock.advance(hours=11)  # Wednesday 08:00
+    assert desk.tick() == [] and desk.store.outreach() == [], "confirmed overnight: there is nothing left to ask"
+
+
 def test_stop_is_honored_by_code(desk, agenda, wednesday, clock):
     desk.tick()
     out = desk.receive(Inbound("+1", "  STOP! "))
@@ -584,3 +597,15 @@ def test_a_message_the_team_sends_as_written_goes_as_its_template(desk, agenda, 
     assert (sent.kind, sent.template) == ("approved", "cancelled")
     assert sent.fields["date"] == "March 4" and sent.fields["first_name"] == "Ada" and sent.text == notice.text
     assert desk.store.draft(notice.draft_id).template == "cancelled"
+
+
+def test_a_message_the_team_rewrites_goes_as_its_own_words_and_not_as_the_template(desk, agenda, wednesday):
+    """The other half: sent with the template's name, a rewritten message would reach someone who has not
+    written in a day as the template's text, and not as what the team wrote."""
+    desk.tick()
+    agenda.cancel(ADA, wednesday.id)
+    desk.tick()
+    (notice,) = desk.operator.take()
+    sent = desk.approve(notice.draft_id, "Ada, we had to cancel Wednesday. Call us?")
+    assert (sent.kind, sent.template, sent.fields) == ("team", "", {})
+    assert sent.text == "Ada, we had to cancel Wednesday. Call us?"
