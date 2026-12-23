@@ -754,6 +754,9 @@ def bo_at(**written) -> Booked:
         ({"date": "2026-02-30"}, "appointment B7: `date` is '2026-02-30', not YYYY-MM-DD"),
         ({"minutes": None}, "appointment B7 has no `minutes`"),
         ({"minutes": "half an hour"}, "appointment B7: `minutes` is 'half an hour', not a whole number"),
+        # what a server may write, the desk makes a number of; an agenda that is code hands over what the desk then counts with
+        ({"minutes": "30"}, "appointment B7: `minutes` is '30', not a whole number"),
+        ({"minutes": 30.0}, "appointment B7: `minutes` is 30.0, not a whole number"),
         ({"status": 2}, "appointment B7: `status` is 2, not text"),
     ],
 )

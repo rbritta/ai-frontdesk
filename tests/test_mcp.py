@@ -476,6 +476,8 @@ def answering(**answers) -> McpAgenda:
         ({"appointment": {**GOOD, "id": None}}, "appointment has no `id`"),
         ({"appointment": {**GOOD, "id": ""}}, "appointment has no `id`"),
         ({"appointment": {**GOOD, "id": {"n": 1}}}, "appointment: `id` is {'n': 1}, not text"),
+        ({"appointment": {**GOOD, "id": True}}, "appointment: `id` is True, not text"),
+        ({"appointment": {**GOOD, "id": False}}, "appointment: `id` is False, not text"),
         ({"appointment": {**GOOD, "time": "9:30"}}, "appointment: `time` is '9:30', not HH:MM"),
         ({"appointment": {**GOOD, "time": "24:30"}}, "appointment: `time` is '24:30', not HH:MM"),
         ({"appointment": {**GOOD, "date": "2026-02-30"}}, "appointment: `date` is '2026-02-30', not YYYY-MM-DD"),

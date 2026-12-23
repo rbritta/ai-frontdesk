@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import threading
 from datetime import date, timedelta
 
 import pytest
@@ -1000,6 +1001,41 @@ def test_only_one_call_is_tried_at_once_after_one_the_agenda_did_not_answer(agen
     assert back.services() and back.down is None, "the call tried at once found it: nothing is held off"
     Server.answers = False
     assert not refused(back) and not refused(back) and refused(back), "and the next time it fails, one call more is tried again"
+
+    Server.answers = True
+    found = Reopening(lambda: Server(agenda), pause=60)
+    assert found.services()
+    Server.answers = False
+    assert not refused(found)
+    assert found.open() and found.down is None, "a pass opens it again meanwhile"
+    assert not refused(found), "open, it is asked"
+    assert not refused(found), "and once more at once: the call before was to an open agenda, and no second try"
+    assert refused(found)
+
+    Server.answers = True
+    shared = Reopening(lambda: Server(agenda), pause=60)
+    assert shared.services()
+    Server.answers = False
+    assert not refused(shared), "one person's call got no answer"
+    others: list[bool] = []
+    other = threading.Thread(target=lambda: others.append(refused(shared)))
+    other.start()
+    other.join()
+    assert others == [True], "another person's call, in their own turn, waits out the pause"
+    Server.answers = True
+    assert shared.services() and shared.down is None, "and the one try is still theirs who got no answer: their change is read back"
+
+    Server.answers = True
+    opens = [True]
+    lost = Reopening(lambda: Server(agenda) if opens[0] else (_ for _ in ()).throw(McpError("refused")), pause=60)
+    assert lost.services()
+    Server.answers = False
+    assert not refused(lost)
+    opens[0] = False
+    with pytest.raises(McpError, match="^refused$"):
+        lost.services()  # the one try, and the server cannot even be opened
+    with pytest.raises(McpError, match=r"the agenda is not answering \(refused\)"):
+        lost.services()  # it was the one try all the same
 
     never = Reopening(lambda: (_ for _ in ()).throw(McpError("refused")), pause=60)
     with pytest.raises(McpError, match="refused"):
