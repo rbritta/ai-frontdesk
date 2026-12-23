@@ -121,7 +121,15 @@ def test_a_replay_can_be_told_what_the_recorded_path_charges(tmp_path):
 # --- the eval bridge
 
 
+def written(folder: Path) -> list:
+    """What a desk run from a deployment's folder writes into it, the search index and the store: each file,
+    its size and when it last changed. Whoever tried the example before running the tests left both there."""
+    files = [path for part in (".recall", ".frontdesk") for path in (folder / part).rglob("*") if path.is_file()]
+    return sorted((str(path), path.stat().st_size, path.stat().st_mtime_ns) for path in files)
+
+
 def test_a_case_through_the_bridge(bridge):
+    before = written(CLINIC)
     model = ScriptedModel(
         [call("route", subject="information"), call("search_info", query="opening hours")],
         [say("We open at 7:30.")],
@@ -143,7 +151,7 @@ def test_a_case_through_the_bridge(bridge):
     ]
     assert "Now: Monday, 2026-03-02, 09:00" in model.requests[0]["messages"][1]["content"]
     assert "Now: Monday, 2026-03-02, 09:01" in model.requests[3]["messages"][-1]["content"]
-    assert not (CLINIC / ".recall").exists(), "the index was written to a copy, not into the repository"
+    assert written(CLINIC) == before, "the index was written to a copy, not into the repository"
 
 
 def test_a_turn_stopped_at_a_limit_is_one_the_agent_did_not_answer(bridge, tmp_path):
