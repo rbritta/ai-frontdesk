@@ -112,6 +112,15 @@ class Booked:
     appointment: Appointment
 
 
+@dataclass(frozen=True)
+class Unread:
+    """An appointment the agenda holds and the desk could not read: its id, when that much could be read, and
+    what is wrong with it. The desk starts no message about it, and does not take it for one that is gone."""
+
+    id: str | None
+    wrong: str
+
+
 class Agenda(Protocol):
     def services(self) -> list[Service]: ...
 
@@ -151,6 +160,9 @@ class McpAgenda:
             raise AgendaError(f"the agenda server does not offer {', '.join(missing)}: see docs/AGENDA.md for the contract")
         # the one tool a server may leave out: without it the desk answers, and starts no message of its own
         self.lists = "list_agenda" in offered
+
+    # what the last `between` left out of its list
+    unread: tuple[Unread, ...] = ()
 
     def close(self) -> None:
         self.client.close()
@@ -232,8 +244,21 @@ class McpAgenda:
     def between(self, start: str, end: str) -> list[Booked]:
         if not self.lists:
             raise AgendaError("the agenda server does not offer list_agenda, which the messages the desk starts need: see docs/AGENDA.md")
-        found = self._call("list_agenda", **{"from": start, "to": end})["appointments"]
-        return [Booked(Person(a["person"]["channel"], a["person"]["address"], a["person"].get("name")), _appointment(a)) for a in found]
+        found = self._call("list_agenda", **{"from": start, "to": end}).get("appointments")
+        if not isinstance(found, list):
+            raise Unreadable("list_agenda", "the answer has no list `appointments`")
+        # read one by one, unlike a person's own list: an appointment in another shape is left out and kept in
+        # `unread`, and is not every other person's reminder
+        held, unread = [], []
+        for i, a in enumerate(found):
+            known = str(a["id"]) if isinstance(a, dict) and isinstance(a.get("id"), ID) and a["id"] not in ("", True, False) else None
+            wrong = _unlike(a, BOOKED, f"appointment {known}" if known else f"appointments[{i}]")
+            if wrong:
+                unread.append(Unread(known, wrong[0]))
+            else:
+                held.append(Booked(Person(a["person"]["channel"], a["person"]["address"], a["person"].get("name")), _appointment(a)))
+        self.unread = tuple(unread)
+        return held
 
     def book(self, person: Person, service: str, date: str, time: str, professional: str) -> Appointment:
         return self._changed("book_appointment", person=_person(person), service=service, date=date, time=time, professional=professional)
@@ -270,6 +295,11 @@ class Reopening:
     def lists(self) -> bool:
         """Whether the server offers list_agenda: taken to, until it has answered."""
         return getattr(self._agenda, "lists", True)
+
+    @property
+    def unread(self) -> tuple[Unread, ...]:
+        """What the server's last list of the whole agenda held that the desk could not read."""
+        return getattr(self._agenda, "unread", ())
 
     @property
     def down(self) -> str | None:
@@ -405,6 +435,20 @@ def _whole(value: object) -> bool:
     """Whether a value is a whole number as `int` reads it, in digits or as text, and of a size a length in
     minutes could have."""
     return not isinstance(value, bool) and isinstance(value, (int, str)) and str(value).isdecimal() and len(str(value)) < 10
+
+
+def unread(booked: Booked) -> Unread | None:
+    """What keeps the desk from reading an appointment an agenda handed it as an object, or None. A server's
+    answers are compared with the contract as they arrive; this is the same reading for an agenda that is code
+    in this process, whose day or time nothing compared with anything."""
+    a, who = booked.appointment, booked.person
+    known = a.id if isinstance(a.id, str) and a.id else None
+    wrong = _unlike(
+        {**asdict(a), "person": {"channel": who.channel, "address": who.address}}, BOOKED, f"appointment {known or ''}".rstrip()
+    )
+    if not wrong and not isinstance(a.minutes, int):
+        wrong = [f"appointment {known}: `minutes` is {a.minutes!r}, not a whole number"]
+    return Unread(known, wrong[0]) if wrong else None
 
 
 def _person(person: Person) -> dict:

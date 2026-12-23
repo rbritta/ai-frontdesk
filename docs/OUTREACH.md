@@ -20,4 +20,12 @@ reminder = "Hi {first_name}! You have a {service} with {professional} on {weekda
 
 `desk.tick()` is one pass over the agenda, and whoever runs the desk calls it every few minutes (`/tick` in the console). The first pass only looks. After that, what differs from the last pass and was not the desk's own doing is the team's: the person is told. Each occasion is handled once, and what was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to be a yes to.
 
+## What a pass does with an agenda it cannot trust
+
+The agenda is someone else's system, and a pass takes it as it comes:
+
+- **An appointment the desk cannot read** (a time written `9:00`, a date that is no date, no `minutes`) is left out of the pass. Nothing is started about it, it is not taken for one that was cancelled, and everyone else's messages go as they would. The team is told which appointment and what is wrong with it, once, and again when that changes.
+- **A list that cannot be read at all, or a server that does not answer**: no message is started, and the team is told once.
+- **Whatever the pass met**, the waits past the team's limits are still counted and told ([TEAM.md](TEAM.md)): they do not depend on the agenda.
+
 Every key of `[outreach]` is in [CONFIG.md](CONFIG.md#outreach), and how each message goes on WhatsApp (as text or as a template) in [WHATSAPP.md](WHATSAPP.md#templates).

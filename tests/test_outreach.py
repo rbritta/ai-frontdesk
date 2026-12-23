@@ -8,12 +8,12 @@ import sqlite3
 
 import pytest
 
-from ai_frontdesk import Inbound, Store
-from ai_frontdesk.agenda import AgendaError, Person
+from ai_frontdesk import Frontdesk, Inbound, Recorder, Store
+from ai_frontdesk.agenda import AgendaError, Appointment, Booked, Person, Reopening
 from ai_frontdesk.config import OutreachRule
 from ai_frontdesk.mcp import McpError
 from ai_frontdesk.outreach import fill, quiet, stops
-from ai_frontdesk.testing import call, say
+from ai_frontdesk.testing import ScriptedModel, call, say
 
 MARA, THEO = "Dr. Mara Quinn", "Dr. Theo Lund"
 CLEANING = "Check-up and cleaning"
@@ -393,6 +393,135 @@ def test_an_agenda_out_of_reach_is_said_once(desk, agenda, wednesday, clock, mon
     monkeypatch.setattr(agenda, "between", refused)
     desk.tick()
     assert len(desk.operator.take()) == 1, "down again is news again"
+
+
+# --- an appointment the desk cannot read
+
+
+@pytest.fixture
+def also(agenda, monkeypatch):
+    """Put more in what the agenda lists, as it is given: `also.append(Booked(...))`."""
+    more: list[Booked] = []
+    between = agenda.between
+    monkeypatch.setattr(agenda, "between", lambda *args: [*between(*args), *more])
+    return more
+
+
+def bo_at(**written) -> Booked:
+    """Bo's follow-up of Friday the 20th, as an agenda writes it."""
+    return Booked(
+        BO,
+        Appointment(
+            **{"id": "B7", "date": "2026-03-20", "time": "09:00", "professional": MARA, "service": "Follow-up", "minutes": 30, **written}
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "written, wrong",
+    [
+        ({"time": "9:00"}, "appointment B7: `time` is '9:00', not HH:MM"),
+        ({"time": "24:30"}, "appointment B7: `time` is '24:30', not HH:MM"),
+        ({"date": "20/03/2026"}, "appointment B7: `date` is '20/03/2026', not YYYY-MM-DD"),
+        ({"date": "2026-02-30"}, "appointment B7: `date` is '2026-02-30', not YYYY-MM-DD"),
+        ({"minutes": None}, "appointment B7 has no `minutes`"),
+        ({"minutes": "half an hour"}, "appointment B7: `minutes` is 'half an hour', not a whole number"),
+        ({"status": 2}, "appointment B7: `status` is 2, not text"),
+    ],
+)
+def test_one_appointment_the_desk_cannot_read_stops_nothing_and_the_team_is_told_once(desk, wednesday, also, clock, written, wrong):
+    """One record in fifty with its time as 9:00: every pass used to end there, with no reminder to anyone."""
+    also.append(bo_at(**written))
+    assert desk.tick() == []
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and notice.contact is None
+    assert notice.reason == f"the agenda holds 1 appointment the desk cannot read, and starts no message about it: {wrong}"
+    clock.advance(hours=25)
+    (sent,) = desk.tick()
+    assert sent.text == REMINDER, "Ada's reminder goes all the same"
+    assert desk.operator.take() == [], "and the team is not told again at every pass"
+    assert "B7" not in desk.store.seen(), "what was not read is not remembered as it was written"
+
+
+def test_an_appointment_the_desk_can_read_is_not_told_as_one_it_cannot(desk, wednesday, also):
+    also.append(bo_at(time="00:00", minutes=5, status="arrived"))
+    assert desk.tick() == [] and desk.operator.take() == []
+    assert desk.store.seen()["B7"]["time"] == "00:00"
+
+
+def test_what_the_desk_cannot_read_is_said_again_when_it_changes(desk, wednesday, also):
+    also.append(bo_at(time="9:00"))
+    desk.tick()
+    also.append(bo_at(id="B8", time="9h"))
+    desk.tick()
+    told = [n.reason for n in desk.operator.take()]
+    assert len(told) == 2 and told[1].startswith("the agenda holds 2 appointments the desk cannot read, and starts no message about them: ")
+    assert told[1].endswith("appointment B7: `time` is '9:00', not HH:MM; appointment B8: `time` is '9h', not HH:MM")
+    also.clear()
+    assert desk.tick() == [] and desk.operator.take() == [], "put right: nothing to say"
+    also.append(bo_at(time="9:00"))
+    desk.tick()
+    assert len(desk.operator.take()) == 1, "wrong again is news again"
+
+
+def test_many_the_desk_cannot_read_are_told_in_a_few(desk, wednesday, also):
+    also.extend(bo_at(id=f"B{i}", time="9:00") for i in range(40))
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.reason.startswith("the agenda holds 40 appointments the desk cannot read") and notice.reason.endswith("; and 35 more")
+    assert notice.reason.count("appointment B") == 5
+
+
+def test_an_appointment_that_stops_being_readable_is_not_taken_for_cancelled(desk, agenda, wednesday, clock, monkeypatch):
+    desk.tick()
+    between = agenda.between
+    garbled = lambda *args: [Booked(b.person, dataclasses.replace(b.appointment, time="10h")) for b in between(*args)]  # noqa: E731
+    monkeypatch.setattr(agenda, "between", garbled)
+    clock.advance(minutes=5)
+    assert desk.tick() == []
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and "appointment A001: `time` is '10h', not HH:MM" in notice.reason, "no draft of a cancellation"
+    assert desk.store.seen()["A001"]["status"] == "booked" and desk.store.outreach() == []
+    monkeypatch.setattr(agenda, "between", between)
+    agenda.move(ADA, wednesday.id, "2026-03-05", "11:00", THEO)
+    clock.advance(minutes=5)
+    (sent,) = desk.tick()
+    assert "it is now on Thursday, March 5, at 11:00" in sent.text and "(it was Wednesday at 10:00)" in sent.text, "readable again"
+
+
+def test_what_a_server_lists_that_cannot_be_read_reaches_the_team_too(desk_of, config, clock):
+    from test_mcp import GOOD, answering
+
+    ada = {"channel": "console", "address": "+1", "name": "Ada Byron"}
+    listed = [
+        {**GOOD, "id": "A1", "date": "2026-03-04", "time": "10:00", "service": CLEANING, "professional": THEO, "person": ada},
+        {**GOOD, "id": "A2", "time": "9:30", "person": ada},
+    ]
+    agenda = answering(list_agenda={"appointments": listed}, list_services={"services": []})
+    desk = desk_of(agenda=agenda)
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.reason.endswith("starts no message about it: appointment A2: `time` is '9:30', not HH:MM")
+    clock.advance(hours=25)
+    assert [o.text for o in desk.tick()] == [REMINDER]
+
+
+def test_an_agenda_that_comes_back_answering_in_another_shape_is_not_taken_up_and_the_pass_goes_on(config, clock):
+    """Its services are asked when the agent is given its tools: a list the desk cannot read left every pass
+    in an exception, from the moment the server answered again."""
+    from test_mcp import answering
+
+    back = answering(list_services={"services": [{"name": "Cut"}]})
+    back.close = lambda: None
+    with Store(":memory:", clock) as store:
+        desk = Frontdesk(
+            config, ScriptedModel(), store=store, operator=Recorder(), clock=clock, agenda_later=Reopening(lambda: back, pause=0)
+        )
+        desk.receive(Inbound("+1", "My face is swollen and it hurts a lot"))
+        desk.operator.take()
+        clock.advance(minutes=10)
+        assert desk.tick() == [] and desk.toolbox.agenda is None and desk.agenda_later is not None, "still without it, and tried again"
+        assert [n.kind for n in desk.operator.take()] == ["late"], "the pass went on to what waits on the team"
 
 
 def test_without_rules_or_without_an_agenda_a_pass_does_nothing(desk_of, agenda, config, wednesday):

@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from ai_frontdesk import AgendaError, McpAgenda, children, open_agenda
-from ai_frontdesk.agenda import Appointment, Person, Service, Slot, Unreadable
+from ai_frontdesk.agenda import Appointment, Booked, Person, Reopening, Service, Slot, Unreadable
 from ai_frontdesk.config import AgendaConfig
 from ai_frontdesk.mcp import HttpTransport, McpClient, McpError, StdioTransport, ToolResult, _events
 
@@ -511,6 +511,36 @@ def test_a_list_answered_in_another_shape_is_not_read_in_part(tool, answer, wron
     with pytest.raises(Unreadable) as raised:
         reads[tool]()
     assert str(raised.value) == f"the agenda server answered {tool} in another shape than the contract's: {wrong} (docs/AGENDA.md)"
+
+
+def test_what_cannot_be_read_in_the_whole_agenda_is_left_out_of_the_list_and_kept_apart():
+    """The list the desk's own messages come from is read item by item: one of them in another shape is not
+    every other person's reminder."""
+    ada = {"channel": "whatsapp", "address": "12075550100", "name": "Ada"}
+    listed = [
+        {**GOOD, "person": ada},
+        {**GOOD, "id": "A2", "time": "9:30", "person": ada},
+        "A3",
+        {**GOOD, "id": 4, "person": {"channel": "whatsapp"}},
+        {**GOOD, "id": None, "person": ada},
+    ]
+    agenda = answering(list_agenda={"appointments": listed})
+    (read,) = agenda.between("2026-03-01", "2026-03-31")
+    assert read == Booked(Person("whatsapp", "12075550100", "Ada"), Appointment("A1", "2026-03-03", "09:30", MARA, "Follow-up", 30))
+    assert [(u.id, u.wrong) for u in agenda.unread] == [
+        ("A2", "appointment A2: `time` is '9:30', not HH:MM"),
+        (None, "appointments[2] is not an object"),
+        ("4", "appointment 4.person has no `address`"),
+        (None, "appointments[4] has no `id`"),
+    ]
+    behind = Reopening(lambda: agenda)
+    assert behind.unread == (), "nothing was read yet"
+    behind.between("2026-03-01", "2026-03-31")
+    assert [u.id for u in behind.unread] == ["A2", None, "4", None]
+    whole = answering(list_agenda={"appointments": [{**GOOD, "person": ada}]})
+    assert len(whole.between("2026-03-01", "2026-03-31")) == 1 and whole.unread == ()
+    with pytest.raises(Unreadable, match="list_agenda in another shape than the contract's: the answer has no list `appointments`"):
+        answering(list_agenda={"rows": listed}).between("2026-03-01", "2026-03-31")
 
 
 def test_event_streams_are_read_event_by_event():

@@ -230,10 +230,13 @@ class Frontdesk:
         on the team for longer than it allows itself (see waits.py). Returns what to send. Whoever runs the
         desk calls this every few minutes."""
         with self.tracer.start_as_current_span("frontdesk.tick") as span:
-            self._agenda_again()
-            out = outreach.tick(self)
-            span.set_attribute("frontdesk.messages_started", len(out))
-            span.set_attribute("frontdesk.waits_late", waits.check(self))
+            try:
+                self._agenda_again()
+                out = outreach.tick(self)
+                span.set_attribute("frontdesk.messages_started", len(out))
+            finally:
+                # whatever the pass over the agenda met: who waits on the team does not wait on someone else's system
+                span.set_attribute("frontdesk.waits_late", waits.check(self))
             return out
 
     def _agenda_again(self) -> None:
@@ -243,12 +246,13 @@ class Frontdesk:
             return
         try:
             agenda.open()
+            # its services are asked here: a list the desk cannot read is an agenda that did not answer yet
+            self._equip(agenda)
         except McpError:
             return
         except AgendaError as e:
             log.warning("the agenda answers, and is not usable: %s", e)
             return
-        self._equip(agenda)
         self.agenda_later = None
         log.info("the agenda answers: the agent has it from each person's next conversation")
         self.notify(Notice("alert", None, reason="the agenda answers again: the agent has it from each person's next conversation"))

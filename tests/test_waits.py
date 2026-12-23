@@ -6,6 +6,8 @@ import dataclasses
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from ai_frontdesk import Inbound, waits
 from ai_frontdesk.config import TeamConfig
 from ai_frontdesk.metrics import render, report
@@ -184,6 +186,24 @@ def test_an_urgent_call_has_its_own_limit(desk_of, clock):
     late = desk.operator.take()[-1]
     assert (late.kind, late.urgent, late.subject) == ("late", True, "emergency")
     assert announce(late).startswith("URGENT. LATE. #1: 10 minutes waiting for a person; the limit is 10")
+
+
+def test_a_wait_is_told_late_whatever_the_pass_over_the_agenda_met(desk_of, agenda, clock, monkeypatch):
+    """The messages the desk starts come from someone else's system, and what waits on the team does not: a pass
+    that breaks on the first still counts the second."""
+    desk = desk_of(agenda=agenda)
+    desk.receive(Inbound("+1", "My face is swollen and it hurts a lot"))
+    desk.operator.take()
+    clock.advance(minutes=10)
+
+    def broken(*args):
+        raise RuntimeError("something in the agenda nobody foresaw")
+
+    monkeypatch.setattr(agenda, "between", broken)
+    with pytest.raises(RuntimeError, match="nobody foresaw"):
+        desk.tick()
+    (late,) = desk.operator.take()
+    assert (late.kind, late.urgent, late.subject) == ("late", True, "emergency")
 
 
 def test_the_night_is_not_counted(desk_of, clock):

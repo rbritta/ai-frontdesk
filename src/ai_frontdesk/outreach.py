@@ -22,7 +22,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 
-from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person
+from .agenda import CANCELLED, DONE, MISSED, STANDING, AgendaError, Appointment, Booked, Person, Unread, unread
 from . import guards
 from .config import Config, OutreachConfig, OutreachRule, write_date
 from .mcp import McpError
@@ -36,6 +36,10 @@ GRACE = timedelta(hours=24)
 # the last date the desk had read up to: an appointment beyond it is not new, it was out of sight
 UNTIL = "agenda_until"
 DOWN = "agenda_down"
+# what the agenda holds that the desk could not read, as the team was last told of it: told again when it changes
+UNREAD = "agenda_unread"
+# how many of them one notice names: the team reads it on a phone
+MOST_NAMED = 5
 # the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
 # until a pass outside those hours sends them
 WAITING = OUTREACH_WAITING
@@ -76,9 +80,10 @@ def tick(desk) -> list:
             desk.notify(Notice("alert", None, reason=f"the agenda could not be read, so no message is being started: {e}"))
         return []
     store.set_meta(DOWN, "")
+    held, left_out = legible(desk, held, getattr(agenda, "unread", ()))
     out = []
     later: list[Occasion] = []
-    for occasion in [*waiting(store, held), *changes(store, held, first, last, now), *due(config, held, now)]:
+    for occasion in [*waiting(store, held), *changes(store, held, first, last, now, left_out), *due(config, held, now)]:
         rule = rule_for(config, occasion.when, occasion.appointment.service)
         if rule is not None:
             with desk._lock_for((occasion.person.channel, occasion.person.address)):
@@ -91,6 +96,30 @@ def tick(desk) -> list:
     keep(store, later)
     unanswered(desk, config, held, now)
     return out
+
+
+def legible(desk, held: list[Booked], already: tuple[Unread, ...] = ()) -> tuple[list[Booked], set[str]]:
+    """The appointments of a pass that the desk can read, and the ids of the others. One whose day or time is
+    not a day or a time is left out, with those the agenda's client had `already` left out: the pass goes on
+    with the rest, nothing is started about it, and the team is told that it is there, once."""
+    good, bad = [], list(already)
+    for b in held:
+        wrong = unread(b)
+        if wrong is None:
+            good.append(b)
+        else:
+            bad.append(wrong)
+    more = len(bad) - MOST_NAMED
+    said = "; ".join(u.wrong for u in bad[:MOST_NAMED]) + (f"; and {more} more" if more > 0 else "")
+    if said != (desk.store.meta(UNREAD) or ""):
+        desk.store.set_meta(UNREAD, said)
+        if said:
+            many = len(bad) != 1
+            what = (
+                f"{len(bad)} appointment{'s' if many else ''} the desk cannot read, and starts no message about {'them' if many else 'it'}"
+            )
+            desk.notify(Notice("alert", None, reason=f"the agenda holds {what}: {said}"))
+    return good, {u.id for u in bad if u.id}
 
 
 def waiting(store, held: list[Booked]) -> list[Occasion]:
@@ -135,9 +164,12 @@ def rule_for(config: OutreachConfig, when: str, service: str) -> OutreachRule | 
     return next((r for r in config.rules if r.when == when and (not r.services or service in r.services)), None)
 
 
-def changes(store, held: list[Booked], first: date, last: date, now: datetime) -> list[Occasion]:
+def changes(
+    store, held: list[Booked], first: date, last: date, now: datetime, unread: set[str] | frozenset[str] = frozenset()
+) -> list[Occasion]:
     """What happened in the agenda since the last pass that the desk did not do itself. The desk records its
-    own bookings as it makes them, so whatever differs here came from the team."""
+    own bookings as it makes them, so whatever differs here came from the team. `unread` are the appointments
+    the agenda holds and the desk could not read: there, and not gone."""
     before = store.seen()
     until = store.meta(UNTIL)
     # the first pass only looks: everything in the agenda is news to the desk, and none of it is news
@@ -160,6 +192,7 @@ def changes(store, held: list[Booked], first: date, last: date, now: datetime) -
     for was in before.values():
         # one the agenda no longer shows at all, inside the dates asked for: a server that deletes what it cancels
         gone = was["appointment"] not in current and first.isoformat() <= was["date"] <= last.isoformat() and was["status"] in STANDING
+        gone = gone and was["appointment"] not in unread
         # a forgotten person's appointment is remembered without them: there is nobody to tell
         gone = gone and bool(was["address"])
         if gone:
