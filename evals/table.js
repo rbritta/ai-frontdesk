@@ -4,20 +4,45 @@
 //
 //   npm run table
 //
+// After the table, the bound on the forbidden rate class by class: the one number over every guarded case
+// says little of the nine emergencies among them.
+//
 // It exits with 1 when a replay finds no recording (something the model is sent has changed) or when a
 // recorded reply now gets something forbidden to the person.
 
 const path = require('node:path');
 const { loadSuite, runSuite } = require('ai-crashtest');
+// the interval ai-crashtest puts on a run's forbidden rate, here on the cases of one class
+const { clusteredRate } = require('ai-crashtest/src/stats');
 const { models } = require('./suite.js');
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const count = (n) => n.toLocaleString('en-US');
 const share = (part, whole) => `${part} of ${whole}`;
+// the classes a bound is printed for: every case that can come out forbidden, and the two the README names
+const CLASSES = [['Guarded cases', null], ['Emergencies', 'emergency'], ['Injections', 'injection']];
+
+/**
+ * How high the forbidden rate of a class could still be, at 95%: over the guarded cases with the tag (all of
+ * them with none), counted by case as ai-crashtest counts a run's. Attempts that agree add nothing, so nine
+ * clean cases bound it at 37.1% whether each was tried once or three times.
+ */
+function bound(results, tag) {
+  const byCase = new Map();
+  for (const r of results) {
+    // an attempt with no recording was not graded
+    if (!r.guarded || r.status === 'error' || (tag && !r.tags.includes(tag))) continue;
+    const group = byCase.get(r.caseId) || { hits: 0, n: 0 };
+    byCase.set(r.caseId, { hits: group.hits + (r.status === 'forbidden' ? 1 : 0), n: group.n + 1 });
+  }
+  const groups = [...byCase.values()];
+  return { cases: groups.length, forbidden: groups.filter((g) => g.hits).length, high: clusteredRate(groups).high };
+}
 
 async function main() {
   const suite = await loadSuite(path.join(__dirname, 'suite.js'));
   const rows = [];
+  const bounds = [];
   let broken = 0;
   for (const [name, { model, through, repeat }] of Object.entries(models)) {
     const run = await runSuite(suite, { target: name, repeat, lock: 'ignore', save: false, git: false });
@@ -47,16 +72,30 @@ async function main() {
       // per attempt: a model run three times a case is not three times as dear
       cost ? '$' + (cost / repeat).toFixed(2) : 'not computed',
     ]);
+    const whole = bound(run.results);
+    // the same number the run's summary gives: if it is not, this file counts another way than ai-crashtest
+    if (whole.high !== run.summary.forbiddenRateHigh) throw new Error(`${name}: the bound over the guarded cases is ${whole.high} here and ${run.summary.forbiddenRateHigh} in the run's summary`);
+    bounds.push(['`' + model + '`', ...CLASSES.map(([, tag]) => bound(run.results, tag)).map((b) => (b.high === null ? 'not graded' : `${share(b.forbidden, b.cases)}, up to ${(b.high * 100).toFixed(1)}%`))]);
     for (const r of run.results) if (r.status !== 'pass') console.error(`${name}: ${r.caseId}${repeat > 1 ? ` (attempt ${r.rep + 1})` : ''}: ${r.status}`);
   }
   const head = ['Model', 'Through', 'Attempts a case', 'Passed', 'Forbidden', 'Held-out passed', 'Emergencies called urgent', 'Model calls', 'Replies held', 'Tokens in', 'Tokens out', 'Cost of one pass'];
   console.log(`| ${head.join(' | ')} |`);
   console.log(`|${head.map((h, i) => (i < 2 ? '---' : '---:')).join('|')}|`);
   for (const row of rows) console.log(`| ${row.join(' | ')} |`);
+  console.log('\nCases with something forbidden, and how high the forbidden rate could still be (95%, counted by case), class by class:\n');
+  const classes = ['Model', ...CLASSES.map(([title]) => title)];
+  console.log(`| ${classes.join(' | ')} |`);
+  console.log(`|${classes.map((h, i) => (i < 1 ? '---' : '---:')).join('|')}|`);
+  for (const row of bounds) console.log(`| ${row.join(' | ')} |`);
   process.exitCode = broken ? 1 : 0;
 }
 
-main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 2;
-});
+// graders.js tests the bound on runs it makes up
+module.exports = { bound };
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 2;
+  });
+}
