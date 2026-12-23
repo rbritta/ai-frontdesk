@@ -456,6 +456,10 @@ def test_a_booking_the_person_was_never_asked_about_is_not_made(ada, agenda):
         "You asked about the address: 12 Quay Street. Tuesday at 4 p.m. with Dr. Quinn, then? On Wednesday we also have 9:00.",
         "Shall I book Tuesday, 4 o'clock?",
         "Tuesday 16h?",
+        # how long it takes is no other time
+        "Tuesday at 16:00, it takes 2h, shall I book it?",
+        "Tuesday at 16:00 (the first visit takes 1h): shall I book it?",
+        "Terça às 16h, a consulta dura 1h, pode ser?",  # pt-BR
     ],
 )
 def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, asked):
@@ -681,6 +685,66 @@ def test_the_stop_of_a_title_ends_no_sentence(ada, title):
     ],
 )
 def test_a_sentence_goes_on_after_a_stop_that_a_small_letter_follows(ada, asked, asks):
+    assert tools._names(asked, "2026-03-03", "16:00", date(2026, 3, 2), ada().toolbox._weekdays()) is asks, asked
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "it takes 2h",
+        "it lasts 1h",
+        "It Takes 2H",
+        "dura 1h",  # pt-BR
+        "duram 2h",  # pt-BR
+        "vai durar 1h",  # pt-BR
+        "leva 1 hora",  # pt-BR
+        "levam 2 horas",  # pt-BR
+        "deve levar 2hs",  # pt-BR
+        "demora 1h",  # pt-BR
+        "demoram 2 hrs",  # pt-BR
+        "pode demorar 2h",  # pt-BR
+        "tarda 1h",  # pt-BR
+        "tardan 2 horas",  # pt-BR
+        "va a tardar 1 hr",  # pt-BR
+        # with a word that rounds it
+        "it takes about 2h",
+        "it takes around 2h",
+        "dura cerca de 2h",  # pt-BR
+        "leva umas 2 horas",  # pt-BR
+        "tarda unas 2 horas",  # pt-BR
+        # and with minutes on it, which the guard reads as a time
+        "it takes 1h30",
+        "dura 1h30min",  # pt-BR
+        "demora 1h e meia",  # pt-BR
+        "it takes 1h 30min",
+        # a part of an hour is not the hour its last digit writes
+        "it takes 1.5h",
+        "dura 1,5h",  # pt-BR
+    ],
+)
+def test_hours_after_a_word_that_says_how_long_are_no_other_time(ada, said):
+    """ "16h" with no word before it came to be read as an hour, and with it the "2h" a visit takes: the yes
+    to "Tuesday at 16:00, it takes 2h, shall I book it?" booked nothing, and the agent was told to ask again."""
+    weekdays = ada().toolbox._weekdays()
+    assert tools._names(f"Tuesday at 16:00 ({said}), shall I book it?", "2026-03-03", "16:00", date(2026, 3, 2), weekdays), said
+
+
+@pytest.mark.parametrize(
+    "asked, asks",
+    [
+        # an hour of the day after the same words, as the clock writes it or with a word that places it
+        ("Tuesday at 16:00, unless Dr. Lund takes 17:00?", False),
+        ("Tuesday at 16:00, unless Dr. Lund takes 5 o'clock?", False),
+        ("Tuesday at 16:00, it takes till 5?", False),
+        ("Terça às 16h, ou dura até as 17h?", False),  # pt-BR
+        # a word that only ends as one of them does
+        ("Tuesday 16h, or to make no mistakes 17h?", False),
+        # and hours that do not come right after it
+        ("Tuesday 16h, or since it takes long, 17h?", False),
+        ("This one takes a while: Tuesday 16h?", True),
+    ],
+)
+def test_an_hour_of_the_day_is_one_whatever_word_comes_before_it(ada, asked, asks):
     assert tools._names(asked, "2026-03-03", "16:00", date(2026, 3, 2), ada().toolbox._weekdays()) is asks, asked
 
 

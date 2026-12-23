@@ -43,6 +43,11 @@ SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 TITLE = re.compile(r"(?<!\w)(?:dra?|sra?|mrs?|ms|prof)\.$", re.I)
 # an hour said with no word that places it, as a chat writes it: "terça 16h", "16hs", "4 o'clock"  # pt-BR
 SAID_HOUR = re.compile(rf"(?<![\w:.,])(\d{{1,2}})({guards.SAYS_HOUR})", re.I)
+# hours counted, and the words right before them that make them how long and no time of the day: "it takes
+# 2h", "dura cerca de 1h30"  # pt-BR
+COUNTED = re.compile(r"\d{1,2}\s?h", re.I)
+ROUNDED = r"(?:(?:about|around|cerca\s+de|umas|unas)\s+)?"  # pt-BR
+LASTS = re.compile(rf"(?<!\w)(?:takes|lasts|dura[mr]?|leva[mr]?|demora[mr]?|tarda[nr]?)\s+{ROUNDED}$", re.I)  # pt-BR
 # the words that place an hour as the end of what is asked about: "so you are done by 5", "until 17:00"
 ENDS = re.compile(r"(?<!\w)(?:by|until|till|til|to|até|ate|hasta)\s+(?:(?:as|às|las)\s+)?", re.I)  # pt-BR
 # the word that makes what follows it another thing on offer: "or can you come by 5?"
@@ -841,19 +846,31 @@ def _sentence_names(
 
 def _stated(text: str) -> list[tuple[str, tuple[str, ...], str]]:
     """What a sentence states, as the guard reads it (guards.readings), and the hours a chat writes with no
-    word before them: "16h" as written, and "4 o'clock" as either half of the day."""
-    read = guards.readings(text)
-    for kind, _, written in read:
+    word before them: "16h" as written, and "4 o'clock" as either half of the day. Not the hours that say
+    how long something takes ("it takes 2h"): they are no time of the day."""
+    read = []
+    for reading in guards.readings(text):
+        kind, _, written = reading
         if kind == "time":
+            at = text.find(written)
             # each stretch is read once: an hour after the word that places it stays as the guard read it,
             # of either half of the day
             text = text.replace(written, " " * len(written), 1)
+            if _how_long(text, at, written):
+                continue
+        read.append(reading)
     for m in SAID_HOUR.finditer(text):
         on_the_clock = guards.minutes(m.group(1), None, None)
         hours = guards.hour_of(m.group(1)) if "clock" in m.group(2).lower() else (on_the_clock,) if on_the_clock else None
-        if hours:
+        if hours and not _how_long(text, m.start(), m.group(0)):
             read.append(("time", hours, m.group(0)))
     return read
+
+
+def _how_long(text: str, at: int, written: str) -> bool:
+    """Whether what a sentence writes at this place is how long something takes: hours counted with an "h",
+    right after a word that says so. "Takes 17:00" and "takes till 5" are still times of the day."""
+    return COUNTED.match(written) is not None and LASTS.search(text, 0, at) is not None
 
 
 def _ends(text: str, start: str | None, takes: int) -> set[str]:
