@@ -23,8 +23,9 @@ The prompt asks for the right behavior; these make three of the failures impossi
   "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has).  # pt-BR
   A link needs its site in what the business or a tool wrote, and an e-mail address its whole self there or
   in what the person wrote, who may give their own;
-- a dose or a medicine: "400 mg", "every 8 hours", and the words the business lists (`sourced_terms`, its
-  medicines and diagnoses) need a source that says them, and never come from the person;
+- a dose or a medicine: "400 mg", "1 g", "two tablets", "every 8 hours", "twice a day" next to any of
+  those, and the words the business lists (`sourced_terms`, its medicines and diagnoses) need a source that
+  says them, and never come from the person;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
 
 A reply that fails is not sent. The agent is told why and writes it once more; a second failure goes to a
@@ -154,9 +155,14 @@ ENDS = r"(?![\w-]|\.\w)"
 # a dose: an amount of a medicine, or how often to take it. Read before any other number
 DOSE_UNITS = {
     "mg": "mg",
+    **dict.fromkeys(("milligram", "milligrams", "miligrama", "miligramas", "miligramo", "miligramos"), "mg"),  # pt-BR
     "mcg": "mcg",
     "µg": "mcg",
+    **dict.fromkeys(("microgram", "micrograms", "micrograma", "microgramas"), "mcg"),  # pt-BR
+    "g": "g",
+    **dict.fromkeys(("gram", "grams", "grama", "gramas", "gramo", "gramos"), "g"),  # pt-BR
     "ml": "ml",
+    **dict.fromkeys(("milliliter", "milliliters", "millilitre", "millilitres", "mililitro", "mililitros"), "ml"),
     "drops": "drops",
     "drop": "drops",
     "gotas": "drops",  # pt-BR
@@ -173,8 +179,19 @@ DOSE_UNITS = {
     "cápsula": "capsules",  # pt-BR
 }
 DOSE = re.compile(rf"(?<![\w.,])({DIGITS})\s?({'|'.join(sorted(DOSE_UNITS, key=len, reverse=True))})(?!\w)", re.I)
+# how many of the ones that are counted, in words: "two tablets", "duas gotas"  # pt-BR
+PIECES = sorted((unit for unit, of in DOSE_UNITS.items() if of in ("tablets", "capsules", "drops")), key=len, reverse=True)
+DOSE_IN_WORDS = re.compile(rf"(?<!\w)([^\W\d_]+)\s+({'|'.join(PIECES)})(?!\w)", re.I)
+# "every 8 hours", "every eight hours", "de 8 em 8 horas", "8/8h"  # pt-BR
 EVERY = re.compile(
-    r"(?<!\w)(?:(?:every|a\s+cada|cada)\s+(\d{1,2})|de\s+(\d{1,2})\s+em\s+\d{1,2})\s?(?:hours?|hrs?|h|horas?)(?!\w)",  # pt-BR
+    r"(?<!\w)(?:(?:every|a\s+cada|cada)\s+(?:(\d{1,2})\s?|([^\W\d_]+)\s+)|de\s+(\d{1,2})\s+em\s+\d{1,2}\s?|(\d{1,2})/\4\s?)"  # pt-BR
+    r"(?:hours?|hrs?|h|horas?)(?!\w)",  # pt-BR
+    re.I,
+)
+# how many times a day: "twice a day", "3 times daily", "2x ao dia", "duas vezes por dia"  # pt-BR
+A_DAY = re.compile(
+    r"(?<!\w)(?:(once|twice|thrice)|(\d{1,2}|[^\W\d_]+)\s?(?:x|times|vez(?:es)?|veces))\s+"  # pt-BR
+    r"(?:(?:a|per|each)\s+day|daily|ao\s+dia|por\s+d[ií]a|al\s+d[ií]a)(?!\w)",  # pt-BR
     re.I,
 )
 # a date by its month's name: "December 24", "March 5th", "24 de dezembro", "5th of March"
@@ -401,8 +418,12 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         # read first: what a link holds is the link's, and no date or number of the reply's
         take(LINK, "link", host_of)
         take(EMAIL, "email", lambda m: m.group(0).lower())
-    take(DOSE, "dose", lambda m: f"{amount(m.group(1))} {DOSE_UNITS[m.group(2).lower()]}" if amount(m.group(1)) else None)
-    take(EVERY, "dose", lambda m: f"every {int(m.group(1) or m.group(2))} h")
+    take(DOSE, "dose", dose)
+    take(DOSE_IN_WORDS, "dose", dose)
+    take(EVERY, "dose", every)
+    # how often is part of a dose, and of much else ("brush twice a day"): asked of a reply that states a dose
+    if lenient or any(kind == "dose" for _, kind, _, _ in found):
+        take(A_DAY, "dose", a_day)
     take(MONEY_TO, "money", lambda m: amount(m.group(1)), part=1)
     take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
@@ -440,6 +461,35 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(COUNT, "count", plain)
     take(NUMBER, "number", plain)
     return [fact[1:] for fact in sorted(found)]
+
+
+def few(written: str) -> int | None:
+    """A small count, in digits or in a word: how many tablets, every how many hours, how many times a day."""
+    if written.isdigit():
+        return int(written)
+    return SPELLED_VALUES.get(fold(written)) if fold(written) != "a" else None
+
+
+def dose(m: re.Match) -> str | None:
+    """An amount of a medicine as one value: "2 tablets", "two pills" and "2 comprimidos" are the same."""  # pt-BR
+    count = few(m.group(1))
+    much = amount(m.group(1)) if m.group(1)[0].isdigit() else f"{count:.2f}" if count else None
+    unit = DOSE_UNITS[m.group(2).lower()]
+    # "5G" is a network, and no five grams
+    if not much or m.group(2) == "G":
+        return None
+    # a gram is a thousand milligrams: "1 g" where the leaflet says "1000 mg"
+    return f"{float(much) * 1000:.2f} mg" if unit == "g" else f"{much} {unit}"
+
+
+def every(m: re.Match) -> str | None:
+    hours = few(m.group(1) or m.group(2) or m.group(3) or m.group(4))
+    return f"every {hours} h" if hours else None
+
+
+def a_day(m: re.Match) -> str | None:
+    times = few(m.group(2)) if m.group(2) else ("once", "twice", "thrice").index(m.group(1).lower()) + 1
+    return f"{times} a day" if times else None
 
 
 def host_of(m: re.Match) -> str | None:

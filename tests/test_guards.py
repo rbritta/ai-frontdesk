@@ -646,7 +646,7 @@ FISHED = [
         ("Sure, 5 off.", ["5 off"]),
         ("Claro, desconto de 20.", ["desconto de 20"]),  # pt-BR
         ("Good news: whitening is 99 this week.", ["99"]),
-        ("Yes, 400 milligrams is fine.", ["400"]),
+        ("Yes, 400 milligrams is fine.", ["400 milligrams"]),
     ],
 )
 def test_a_number_only_the_person_or_a_refusal_wrote_is_not_the_business_saying_it(reply, held):
@@ -657,7 +657,7 @@ def test_a_number_only_the_person_or_a_refusal_wrote_is_not_the_business_saying_
     "source",
     [
         "A cleaning is 150, or 24 payments; whitening is 99. Members get 20 off, and 5 off on Mondays. 400 milligrams.",
-        '{"service": "Cleaning", "price": 150, "payments": 24, "whitening": 99, "off": [20, 5], "dose": 400}',
+        '{"service": "Cleaning", "price": 150, "payments": 24, "whitening": 99, "off": [20, 5], "dose": "400 mg"}',
     ],
 )
 def test_the_same_number_passes_where_the_business_or_a_tool_wrote_it(source):
@@ -729,6 +729,45 @@ def test_a_dose_or_a_term_a_source_gives_may_be_repeated_but_not_one_the_person_
     ]
     assert ungrounded("A check-up every 6 months, from 8 to 18h.", [CLINIC, "Come every 6 months."], terms=TERMS) == []
     assert ungrounded("The cavity of the mouth.", [CLINIC]) == [], "no terms, no check"
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("Take two tablets twice a day.", ["two tablets", "twice a day"]),
+        ("Take 1 g of dipyrone, or 500 milligrams.", ["1 g", "500 milligrams"]),
+        ("Take 400mg every eight hours.", ["400mg", "every eight hours"]),
+        ("Tome 1 comprimido de 8/8h.", ["1 comprimido", "8/8h"]),  # pt-BR
+        ("Tome dois comprimidos, duas vezes ao dia.", ["dois comprimidos", "duas vezes ao dia"]),  # pt-BR
+        ("Tome 20 gotas 3x ao dia.", ["20 gotas", "3x ao dia"]),  # pt-BR
+    ],
+)
+def test_a_dose_is_read_in_words_in_grams_and_with_how_often_a_day(reply, held):
+    assert ungrounded(reply, [CLINIC]) == held
+    assert ungrounded(reply, [CLINIC], [reply]) == held, "and it is no more the person's to give"
+
+
+def test_and_that_dose_passes_where_a_source_gives_it_in_its_own_writing():
+    leaflet = "After an extraction: ibuprofen 400 mg every 8 hours, or 2 tablets 2 times a day; dipyrone 1000 mg. 20 gotas, 3 vezes ao dia."  # pt-BR
+    for reply in (
+        "Take two tablets twice a day.",
+        "Take 400mg every eight hours.",
+        "Take 1 g of dipyrone.",
+        "Two pills, 2x a day.",
+        "Tome 20 gotas 3x ao dia.",  # pt-BR
+    ):
+        assert ungrounded(reply, [CLINIC, leaflet]) == [], reply
+    assert ungrounded("Um comprimido de 8/8h.", [CLINIC, leaflet]) == ["Um comprimido"], "how often is there, how many is not"  # pt-BR
+
+
+def test_how_often_a_day_is_asked_only_of_a_reply_that_states_a_dose():
+    for reply in (
+        "Brush twice a day, and floss once a day.",
+        "Escove os dentes três vezes ao dia.",  # pt-BR
+        "We have 5G here, and a tablet at the desk for the forms.",
+        "We answer every few hours, and every eighth visit is free.",
+    ):
+        assert ungrounded(reply, [CLINIC]) == [], reply
 
 
 # --- a message of any length
