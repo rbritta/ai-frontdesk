@@ -43,6 +43,8 @@ SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 SAID_HOUR = re.compile(rf"(?<![\w:.,])(\d{{1,2}})({guards.SAYS_HOUR})", re.I)
 # the words that place an hour as the end of what is asked about: "so you are done by 5", "until 17:00"
 ENDS = re.compile(r"(?<!\w)(?:by|until|till|til|to|até|ate|hasta)\s+(?:(?:as|às|las)\s+)?", re.I)  # pt-BR
+# the word that makes what follows it another thing on offer: "or can you come by 5?"
+OR = re.compile(r"(?<!\w)(?:or|ou|o)(?!\w)", re.I)  # pt-BR
 # a day said by its place: the day of the turn, and the one after
 TODAY = ("today", "hoje", "hoy")  # pt-BR
 TOMORROW = ("tomorrow", "amanha", "manana")  # pt-BR
@@ -468,14 +470,15 @@ class ToolBox:
         done: str,
         was: Appointment | None = None,
         when: tuple[str, str] = ("", ""),
+        takes: int = 0,
     ) -> dict:
         """Change the agenda only on the second ask: the first records what is proposed, and the same call in
         a later turn carries it out, if a message sent to the person after the proposal named its day and its
-        time (`when`) and the person has written since. Whether what they wrote was a yes is the model's to
-        read; that they were asked, and asked about this, is not."""
+        time (`when`; `takes` is how many minutes the visit is) and the person has written since. Whether what
+        they wrote was a yes is the model's to read; that they were asked, and asked about this, is not."""
         waiting = self.store.proposal(turn.contact.id, turn.conversation)
         if waiting and (waiting["action"], waiting["args"]) == (action, args) and waiting["message_id"] <= turn.before:
-            if not self._asked(turn, waiting["message_id"], *when, was):
+            if not self._asked(turn, waiting["message_id"], *when, was, takes):
                 self.store.propose(turn.contact.id, turn.conversation, action, args)
                 return {
                     "status": "waiting for the person's yes",
@@ -532,7 +535,7 @@ class ToolBox:
             "why": UNKNOWN.format(action={"book": "was booked", "move": "was moved", "cancel": "was cancelled"}[action]),
         }
 
-    def _asked(self, turn: Turn, after: int, day: str, at: str, was: Appointment | None = None) -> bool:
+    def _asked(self, turn: Turn, after: int, day: str, at: str, was: Appointment | None = None, takes: int = 0) -> bool:
         """Whether a message sent to the person after message `after`, and before their latest, asked about
         this day and this time (see `_names`). Only the agent's and the team's: a reminder names the day and
         the time too, and a yes to it is a yes to coming, not to what the agent proposed."""
@@ -542,7 +545,7 @@ class ToolBox:
             if m["id"] <= turn.before and m["direction"] in ("out", "team") and m["origin"] != "outreach"
         ]
         also = (was.date, was.time) if was else None
-        return any(_names(text, day, at, turn.today, self._weekdays(), also) for text in sent)
+        return any(_names(text, day, at, turn.today, self._weekdays(), also, takes) for text in sent)
 
     def _weekdays(self) -> tuple[tuple[str, ...], ...]:
         """Each weekday's names, from Monday: in English, Portuguese and Spanish, whatever the configuration
@@ -639,6 +642,7 @@ class ToolBox:
                 lambda: self._agenda.book(self._person(turn, booking=True), service, day, at, who),
                 "booked",
                 when=(day, at),
+                takes=self.services[service].minutes,
             )
 
         return Tool(
@@ -687,6 +691,7 @@ class ToolBox:
                 "moved",
                 current,
                 when=(day, at),
+                takes=current.minutes,
             )
 
         return Tool(
@@ -729,6 +734,7 @@ class ToolBox:
                 "cancelled",
                 current,
                 when=(current.date, current.time),
+                takes=current.minutes,
             )
 
         return Tool(
@@ -766,16 +772,20 @@ class ToolBox:
         )
 
 
-def _names(text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None = None) -> bool:
+def _names(
+    text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None = None, takes: int = 0
+) -> bool:
     """Whether a sentence of a message names this day (YYYY-MM-DD) and this time (HH:MM), however it writes
     them: the day as a date, by its weekday, by its month and number, or as today or tomorrow. And names these
     alone: another time, date or weekday in the same sentence ("Monday at 16:00 or Tuesday at 16:30?") makes
     it no ask about one of them, unless it is `also`'s, the appointment a move starts from, or the hour the
-    sentence says it ends at ("so you are done by 5")."""
-    return any(_sentence_names(s, day, at, today, weekdays, also) for s in SENTENCE.split(text))
+    sentence says a visit of `takes` minutes ends at ("so you are done by 5")."""
+    return any(_sentence_names(s, day, at, today, weekdays, also, takes) for s in SENTENCE.split(text))
 
 
-def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None) -> bool:
+def _sentence_names(
+    text: str, day: str, at: str, today: date, weekdays: tuple[tuple[str, ...], ...], also: tuple[str, str] | None, takes: int
+) -> bool:
     try:
         when = date.fromisoformat(day)
         other = date.fromisoformat(also[0]) if also else None
@@ -789,7 +799,7 @@ def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[t
         return False
     stated = _stated(text)
     dates = {guards.day_key(str(d.month), str(d.day)) for d in (when, other) if d}
-    allowed = times | _ends(text, start)
+    allowed = times | _ends(text, start, takes)
     for kind, values, _ in stated:
         if (kind == "time" and not allowed & set(values)) or (kind == "date" and not dates & set(values)):
             return False
@@ -831,17 +841,27 @@ def _stated(text: str) -> list[tuple[str, tuple[str, ...], str]]:
     return read
 
 
-def _ends(text: str, start: str | None) -> set[str]:
-    """The hours a sentence gives as the end of a visit that starts at this minute of the day: what a word
-    that says so is followed by, when it is later than the start. They are no other time offered."""
+def _ends(text: str, start: str | None, takes: int) -> set[str]:
+    """The hours a sentence gives as the end of a visit that starts at this minute of the day and takes this
+    many: what a word that says so is followed by, when it is the start and the visit's length. Any other
+    hour after such a word is another time ("or can you wait until 5?"), and so is that very hour when an
+    "or" since the last hour written offers it ("at 4, or can you come by 4:30?")."""
     found: set[str] = set()
     for word in ENDS.finditer(text):
         # read as an hour that was placed, so that "by 5" is one as "at 5" is
         rest = "at " + text[word.end() :]
         for kind, values, written in guards.readings(rest)[:1]:
-            if kind == "time" and rest.startswith((written, "at " + written)):
-                found |= {v for v in values if start and int(v) > int(start)}
+            if start and kind == "time" and rest.startswith((written, "at " + written)) and not _offers(text[: word.start()]):
+                # an hour with no half of the day on it, after one of the afternoon, is the afternoon's: "at 4 pm, done by 4:30"
+                found |= {v for v in values if int(v) - int(start) in (takes, takes - 720)}
     return found
+
+
+def _offers(before: str) -> bool:
+    """Whether what a sentence says before a word that ends a visit makes the hour after it another time on
+    offer: an "or" since the last hour written."""
+    hours = [written for kind, _, written in _stated(before) if kind == "time"]
+    return OR.search(before, before.rfind(hours[-1]) + len(hours[-1]) if hours else 0) is not None
 
 
 def _weekday(day: str) -> str:

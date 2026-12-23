@@ -9,7 +9,7 @@ from datetime import date
 
 import pytest
 
-from ai_frontdesk import Inbound, McpAgenda, agenda_server
+from ai_frontdesk import Inbound, McpAgenda, agenda_server, tools
 from ai_frontdesk.agenda import AgendaError, Person, Reopening, Unreadable
 from ai_frontdesk.mcp import McpError, ToolResult
 from ai_frontdesk.testing import call, say
@@ -20,6 +20,9 @@ MARA, THEO = "Dr. Mara Quinn", "Dr. Theo Lund"
 RECORD = {"full_name": "Ada Byron", "birth_date": "1990-05-17", "reason": "a check-up"}
 ADA = Person("console", "+1", "Ada Byron")
 TUESDAY_4PM = dict(service="First visit", date="2026-03-03", time="16:00", professional=MARA)
+# half an hour, where a first visit takes forty minutes: it ends at one of the times on offer
+CLEANING_4PM = {**TUESDAY_4PM, "service": "Check-up and cleaning"}
+WAITING = "waiting for the person's yes"
 ROUTE = call("route", subject="scheduling")
 
 
@@ -419,14 +422,14 @@ def test_someone_who_missed_too_many_is_booked_by_the_team(ada, agenda, clock, m
 # --- the yes has to answer a question that named what would be done
 
 
-def proposed_then(ada, asked: str, then: str = "ok, and is there parking?"):
+def proposed_then(ada, asked: str, then: str = "ok, and is there parking?", slot: dict = TUESDAY_4PM):
     """A booking proposed, the reply sent in that turn, and the same call after the person writes `then`."""
     desk = ada(
-        [route(), look()],
+        [route(), look(service=slot["service"])],
         [say("I have Tuesday at 16:00 or 16:30 with Dr. Mara Quinn.")],
-        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [route(), call("book_appointment", **slot)],
         [say(asked)],
-        [route(), call("book_appointment", **TUESDAY_4PM)],
+        [route(), call("book_appointment", **slot)],
         [say("All set.")],
     )
     desk.receive(Inbound("+1", "something tomorrow late afternoon for a first visit?"))
@@ -453,9 +456,6 @@ def test_a_booking_the_person_was_never_asked_about_is_not_made(ada, agenda):
         "You asked about the address: 12 Quay Street. Tuesday at 4 p.m. with Dr. Quinn, then? On Wednesday we also have 9:00.",
         "Shall I book Tuesday, 4 o'clock?",
         "Tuesday 16h?",
-        "Shall I book Tuesday at 16:00, so you are done by 5?",
-        "Shall I book Tuesday from 16:00 to 17:00?",
-        "Shall I book Tuesday at 4 pm, until 5 pm?",
     ],
 )
 def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, asked):
@@ -479,7 +479,6 @@ def test_an_ask_names_the_day_and_the_time_however_it_writes_them(ada, agenda, a
         "Terça 16hs?",  # pt-BR
         "Marco terça 16 horas?",  # pt-BR
         "Marco para terça às 4h da tarde?",  # pt-BR
-        "Posso marcar terça às 16h, e você sai até as 17h?",  # pt-BR
     ],
 )
 def test_an_ask_in_the_words_of_a_chat_is_an_ask(ada, agenda, config, asked):
@@ -566,12 +565,107 @@ def test_the_names_a_business_gives_its_weekdays_are_read_beside_the_ones_the_de
         "Shall I book Tuesday at 16:00 to 16:30, or 17:00?",
         "Shall I book Tuesday at 16:00, to see the dentist at 17:00?",
         "Shall I book Tuesday at 16:00, to see the dentist at 5?",
+        # a first visit takes forty minutes: the hour after is another of the times on offer, and no end of it
+        "Shall I book Tuesday at 16:00, so you are done by 5?",
+        "Shall I book Tuesday from 16:00 to 17:00?",
+        "Shall I book Tuesday at 4 pm, until 5 pm?",
+        "Shall I book Tuesday at 16:00, or can you come by 17:00?",
+        "Tuesday at 16:00, or shall I move you to 17:00?",
     ],
 )
 def test_an_ask_that_names_another_day_or_time_or_none_is_no_ask(ada, agenda, asked):
     _, result = proposed_then(ada, asked, "yes")
     assert result["status"] == "waiting for the person's yes", asked
     assert agenda.appointments(ADA) == []
+
+
+@pytest.mark.parametrize(
+    "asked, status",
+    [
+        ("Shall I book Tuesday at 16:00, so you are done by 16:30?", "booked"),
+        ("Shall I book Tuesday from 16:00 to 16:30?", "booked"),
+        ("Shall I book Tuesday at 4 pm, until 4:30 pm?", "booked"),
+        ("Shall I book Tuesday at 4 pm, so you are done by 4:30?", "booked"),
+        # half an hour is not an hour
+        ("Shall I book Tuesday at 16:00, so you are done by 5?", WAITING),
+        ("Shall I book Tuesday from 16:00 to 17:00?", WAITING),
+        # and a time offered instead is no end, whenever it is
+        ("Shall I book Tuesday at 16:00, or can you come by 17:00?", WAITING),
+        ("Tuesday at 16:00, or shall I move you to 17:00?", WAITING),
+        ("Shall I book Tuesday at 16:00, or can you come by 16:30?", WAITING),
+        ("Tuesday at 16:00, or shall I move you to 16:30?", WAITING),
+    ],
+)
+def test_the_hour_a_visit_ends_at_is_its_start_and_its_length_and_no_other_time_offered(ada, agenda, asked, status):
+    """Any later hour after "by", "to" or "until" passed for the end of the visit, so the yes to "or can you
+    come by 17:00?" booked 16:00."""
+    _, result = proposed_then(ada, asked, "yes", CLEANING_4PM)
+    assert result["status"] == status, asked
+    assert [(a.date, a.time) for a in agenda.appointments(ADA)] == ([("2026-03-03", "16:00")] if status == "booked" else [])
+
+
+@pytest.mark.parametrize(
+    "asked, asks",
+    [
+        # each word that says where a visit ends, before the start and the half hour it takes
+        ("Tuesday at 16:00, done by 16:30?", True),
+        ("Tuesday at 16:00 until 16:30?", True),
+        ("Tuesday at 16:00 till 16:30?", True),
+        ("Tuesday at 16:00 til 16:30?", True),
+        ("Tuesday from 16:00 to 16:30?", True),
+        ("Terça às 16h até 16h30?", True),  # pt-BR
+        ("Terca as 16h ate as 16h30?", True),  # pt-BR
+        ("Terça às 16h, e você sai até às 16h30?", True),  # pt-BR
+        ("El martes a las 16:00, hasta las 16:30?", True),  # pt-BR
+        ("Tuesday at 4 pm, done by 4:30?", True),
+        ("Shall I, or rather may I, book Tuesday at 16:00, done by 16:30?", True),
+        ("Posso marcar o retorno para terça às 16h, até as 16h30?", True),  # pt-BR
+        ("Tuesday at 16:00, on the dot, out by 16:30?", True),
+        # another hour after the same words: later, earlier, and the review's seven
+        ("Tuesday at 16:00, done by 17:00?", False),
+        ("Shall I book Tuesday at 16:00, or can you come by 15:00?", False),
+        ("Shall I book Tuesday at 16:00, or can you come by 17:00?", False),
+        ("Tuesday at 16:00, or shall I move you to 17:00?", False),
+        ("Tuesday at 16:00 works, or would you rather wait until 17:30?", False),
+        ("Tuesday at 4 pm, or is it better to switch to 5 pm?", False),
+        ("Tuesday at 16:00, or hold it till 18:00?", False),
+        ("Terça às 16h, ou prefere deixar até as 17h?", False),  # pt-BR
+        ("¿El martes a las 16:00, o lo dejamos hasta las 18:00?", False),  # pt-BR
+        # and the very hour the visit ends at, offered as another time
+        ("Shall I book Tuesday at 16:00, or can you come by 16:30?", False),
+        ("Tuesday at 16:00, OR CAN YOU COME BY 16:30?", False),
+        ("Terça às 16h, ou prefere deixar até as 16h30?", False),  # pt-BR
+        ("¿El martes a las 16:00, o lo dejamos hasta las 16:30?", False),  # pt-BR
+    ],
+)
+def test_an_hour_after_a_word_that_ends_a_visit_is_its_end_only_at_the_visits_length(ada, asked, asks):
+    weekdays = ada().toolbox._weekdays()
+    assert tools._names(asked, "2026-03-03", "16:00", date(2026, 3, 2), weekdays, None, 30) is asks, asked
+    assert not tools._names(asked.replace("30", "40"), "2026-03-03", "16:00", date(2026, 3, 2), weekdays, None, 30), (
+        "ten minutes past the end"
+    )
+    assert not tools._names(asked, "2026-03-03", "25:00", date(2026, 3, 2), weekdays, None, 30), "a start that is no hour"
+
+
+def test_a_move_and_a_cancellation_are_asked_with_the_end_of_the_appointment_they_are_about(ada, agenda):
+    mine = agenda.book(ADA, **CLEANING_4PM)
+    to = dict(appointment=mine.id, date="2026-03-04", time="16:30", professional=THEO)
+    desk = ada(
+        [route(), look(service="Check-up and cleaning", from_date="2026-03-04"), call("move_appointment", **to)],
+        [say("Shall I move it to Wednesday, 2026-03-04, from 16:30 to 17:00 with Dr. Theo Lund?")],
+        [route(), call("move_appointment", **to)],
+        [say("Moved. Shall I cancel it instead?")],
+        [route(), call("cancel_appointment", appointment=mine.id)],
+        [say("Cancel the cleaning on Wednesday from 16:30 to 17:00?")],
+        [route(), call("cancel_appointment", appointment=mine.id)],
+        [say("Cancelled.")],
+    )
+    desk.receive(Inbound("+1", "can I move my cleaning to Wednesday 16:30?"))
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 3)[1]["status"] == "moved"
+    desk.receive(Inbound("+1", "no, cancel it"))
+    desk.receive(Inbound("+1", "yes"))
+    assert results(desk, 7)[1]["status"] == "cancelled"
 
 
 def test_the_agenda_gets_the_name_and_the_fields_the_business_asked_for(ada, agenda, config):
