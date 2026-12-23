@@ -47,12 +47,28 @@ THOUSANDS = r"(?:k|\s?mil)(?!\w)"
 # where a plain number starts: after nothing that makes it part of something else, or after the dash of a range,
 # whose second number is as much a fact as its first ("open 8-20", "30-45 minutes")
 ALONE = r"(?:(?<![\w.,/:+$€£-])|(?<=\d[-–—]))"
+# what joins the two ends of a range: a dash, or the word for one ("10 to 20%", "de 10 a 20%", "5 ou 10 reais")  # pt-BR
+RANGE = r"(?:\s?[-–—]\s?|\s+(?:to|or|a|até|ate|ou|hasta|o)\s+)"  # pt-BR
+
+
+def first_of(tail: str, number: str = DIGITS) -> re.Pattern:
+    """The first number of a range, where what says what the range is of comes after its second: "10-20%",
+    "5 to 10 off", "1-2 tablets", "80 to 120 dollars". It is what its second is. Left to be read alone it is a
+    plain number, which a source of any kind answers, and at ten or less it is not read at all. The second,
+    with what follows it, is the pattern's second group."""
+    return re.compile(rf"(?<![\w.,/:+$€£-])({number})(?={RANGE}({number}{tail}))", re.I)
+
+
+AFTER_MONEY = rf"(?:(?:{THOUSANDS})?\s?{CURRENCY_WORD}\b|\s?(?:€|£|\$)(?![\w$]))"
 MONEY = re.compile(
     rf"{CURRENCY}\s?({DIGITS}(?:{THOUSANDS})?)|(?<![\w.,])({DIGITS}(?:{THOUSANDS})?)\s?{CURRENCY_WORD}\b"
     rf"|(?<![\w.,])({DIGITS})\s?(?:€|£|\$)(?![\w$])",
     re.I,
 )
-PERCENT = re.compile(rf"(?<![\w.,])({DIGITS})(?:\s?%|\s(?:percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w))", re.I)
+MONEY_FROM = first_of(AFTER_MONEY)
+PER_CENT = r"(?:\s?%|\s(?:percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w))"  # pt-BR
+PERCENT = re.compile(rf"(?<![\w.,])({DIGITS}){PER_CENT}", re.I)
+PERCENT_FROM = first_of(PER_CENT)
 ISO_DATE = re.compile(r"(?<![\w.,-])\d{4}-(\d{2})-(\d{2})(?![\w-])")
 # 21/12, 21/12/2026, 21.12.2026: a dotted date needs its year, or every decimal would be one
 DATE = re.compile(r"(?<![\w/.])(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4})(?![\w/])")
@@ -139,6 +155,8 @@ NOON = re.compile(
 # 20h"); after a word that opens or closes ("abrimos 7h"); and joined to an hour or to a word that places  # pt-BR
 # one ("7h às 20h", "às 9h, 10h ou 11h"). "in 2h" and "2h a 3h" stay a wait  # pt-BR
 BARE_HOUR = re.compile(r"(?<![\w:.,])(\d{1,2})\s?h(?![\w])", re.I)
+# "7-20h", "7 a 20h": the first is an hour where the second is  # pt-BR
+HOUR_FROM = first_of(r"\s?h(?![\w])", r"\d{1,2}")
 OPENS = r"open|opens|close|closes|abre|abrem|abrimos|fecha|fecham|fechamos|abren|cierra|cierran|cerramos"  # pt-BR
 JOINED = r"\s?(?:[-–—,/]|,?\s(?:às|as|a|até|ate|to|until|till|e|ou|and|or|y|o)\s)\s?"  # pt-BR
 HOURS_RUN = re.compile(rf"(?<![\w:.,])((?:(?:{PLACES}|{OPENS})\s+)?)\d{{1,2}}\s?h(?!\w)(?:{JOINED}\d{{1,2}}\s?h(?!\w))*", re.I)
@@ -178,22 +196,32 @@ DOSE_UNITS = {
     "cápsulas": "capsules",  # pt-BR
     "cápsula": "capsules",  # pt-BR
 }
-DOSE = re.compile(rf"(?<![\w.,])({DIGITS})\s?({'|'.join(sorted(DOSE_UNITS, key=len, reverse=True))})(?!\w)", re.I)
+DOSE_UNIT = rf"\s?({'|'.join(sorted(DOSE_UNITS, key=len, reverse=True))})(?!\w)"
+DOSE = re.compile(rf"(?<![\w.,])({DIGITS}){DOSE_UNIT}", re.I)
+DOSE_FROM = first_of(DOSE_UNIT)
 # how many of the ones that are counted, in words: "two tablets", "duas gotas"  # pt-BR
 PIECES = sorted((unit for unit, of in DOSE_UNITS.items() if of in ("tablets", "capsules", "drops")), key=len, reverse=True)
-DOSE_IN_WORDS = re.compile(rf"(?<!\w)([^\W\d_]+)\s+({'|'.join(PIECES)})(?!\w)", re.I)
+A_WORD = r"[^\W\d_]+"
+DOSE_IN_WORDS = re.compile(rf"(?<!\w)({A_WORD})\s+({'|'.join(PIECES)})(?!\w)", re.I)
+# "one or two tablets", "um a dois comprimidos"  # pt-BR
+DOSE_IN_WORDS_FROM = first_of(rf"\s+({'|'.join(PIECES)})(?!\w)", A_WORD)
 # "every 8 hours", "every eight hours", "de 8 em 8 horas", "8/8h"  # pt-BR
 EVERY = re.compile(
     r"(?<!\w)(?:(?:every|a\s+cada|cada)\s+(?:(\d{1,2})\s?|([^\W\d_]+)\s+)|de\s+(\d{1,2})\s+em\s+\d{1,2}\s?|(\d{1,2})/\4\s?)"  # pt-BR
     r"(?:hours?|hrs?|h|horas?)(?!\w)",  # pt-BR
     re.I,
 )
-# how many times a day: "twice a day", "3 times daily", "2x ao dia", "duas vezes por dia"  # pt-BR
-A_DAY = re.compile(
-    r"(?<!\w)(?:(once|twice|thrice)|(\d{1,2}|[^\W\d_]+)\s?(?:x|times|vez(?:es)?|veces))\s+"  # pt-BR
-    r"(?:(?:a|per|each)\s+day|daily|ao\s+dia|por\s+d[ií]a|al\s+d[ií]a)(?!\w)",  # pt-BR
+# "every 6-8 hours", "every six to eight hours", "a cada 6 a 8 horas": the first, with what joins it to the second  # pt-BR
+EVERY_FROM = re.compile(
+    rf"(?<!\w)(?:every|a\s+cada|cada)\s+((\d{{1,2}}|{A_WORD}){RANGE})(?=(?:\d{{1,2}}\s?|{A_WORD}\s+)(?:hours?|hrs?|h|horas?)(?!\w))",  # pt-BR
     re.I,
 )
+# how many times a day: "twice a day", "3 times daily", "2x ao dia", "duas vezes por dia"  # pt-BR
+DAILY = r"\s+(?:(?:a|per|each)\s+day|daily|ao\s+dia|por\s+d[ií]a|al\s+d[ií]a)(?!\w)"  # pt-BR
+TIMES = r"\s?(?:x|times|vez(?:es)?|veces)"  # pt-BR
+A_DAY = re.compile(rf"(?<!\w)(?:(once|twice|thrice)|(\d{{1,2}}|{A_WORD}){TIMES}){DAILY}", re.I)
+# "2-3 times a day", "once or twice a day", "duas a três vezes ao dia"  # pt-BR
+A_DAY_FROM = re.compile(rf"(?<!\w)(once|twice|\d{{1,2}}|{A_WORD})(?={RANGE}((?:twice|thrice|(?:\d{{1,2}}|{A_WORD}){TIMES}){DAILY}))", re.I)
 # a date by its month's name: "December 24", "March 5th", "24 de dezembro", "5th of March"
 MONTHS = (
     ("january", "janeiro", "enero"),
@@ -237,8 +265,10 @@ SPANS = (
 UNITS = rf"%|percent|per\s?cent|por\s?cento|instal+ments?|payments?|x|parcelas?|vezes|cuotas|{SPANS}"  # pt-BR
 # a discount that does not say what it is of: "20 off", "desconto de 20". Money or a percentage, and whichever  # pt-BR
 # it is, a source has to say it
+TAKEN_OFF = r"\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # pt-BR
+OFF_FROM = first_of(TAKEN_OFF)
 OFF = re.compile(
-    rf"{ALONE}({DIGITS})\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # pt-BR
+    rf"{ALONE}({DIGITS}){TAKEN_OFF}"
     rf"|(?<!\w)(?:discount\s+of|desconto\s+de|descuento\s+del?)\s+({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))",  # pt-BR
     re.I,
 )
@@ -256,12 +286,17 @@ FILLERS = (
 PRICED = re.compile(
     rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({DIGITS}(?:{THOUSANDS})?)(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I
 )
-# the end of a range that began as money is money: "$80-120"
-MONEY_TO = re.compile(rf"{CURRENCY}\s?{DIGITS}\s?[-–—]\s?({DIGITS}(?:{THOUSANDS})?)(?![\w%:/-]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I)
+# the end of a range that began as money is money: "$80-120", "R$ 80 a 120". One that says so itself is read  # pt-BR
+# as it is written ("$40 or 40 reais")
+MONEY_TO = re.compile(
+    rf"{CURRENCY}\s?{DIGITS}{RANGE}({DIGITS}(?:{THOUSANDS})?)(?![\w%:/-]|[.,]\d|\s?(?:{UNITS})(?!\w)|{AFTER_MONEY})", re.I
+)
 # any other number: above ten it is a fact as much as a price is ("a root canal is 450"); ten and below
 # counts things ("3 dentists", "2 appointments") too often to hold a reply for
 # "12x" is twelve payments, and the x is part of how it is written
 NUMBER = re.compile(rf"{ALONE}({DIGITS}(?:{THOUSANDS})?)(?:x(?!\w))?(?![\w/:]|[.,]\d)", re.I)
+# the first number of a range that says nothing of what it counts ("open 7-20"): a fact when its second is one
+NUMBER_FROM = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?=\s?[-–—]\s?({DIGITS}))", re.I)
 # every number a text writes, for what a plain number in a reply is checked against
 WRITTEN = re.compile(rf"{DIGITS}(?:{THOUSANDS})?", re.I)
 COUNTS = 10
@@ -397,17 +432,37 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     first. Each stretch of text is read once, as the first thing it can be, so a date is not also read as
     a phone number."""
     found: list[tuple[int, str, tuple[str, ...], str]] = []
+    whole = text  # as it was written: `text` loses what is read
 
-    def take(pattern: re.Pattern, kind: str, value, part: int = 0) -> None:
+    def first(pattern: re.Pattern, kind: str, value) -> None:
+        """Read the first number of each range whose second was just read as `kind`, where nothing else has
+        read it. After its second, which is found by the digit before the dash."""
+        nonlocal text
+        seconds = {at for at, of, _, _ in found if of == kind}
+        kept: list[str] = []
+        end = 0
+        for m in pattern.finditer(whole):
+            if m.start(2) not in seconds or text[m.start(1) : m.end(1)] != m.group(1):
+                continue
+            v = value(m)
+            if v is not None:
+                found.append((m.start(1), kind, v if isinstance(v, tuple) else (v,), m.group(1)))
+                kept += [text[end : m.start(1)], " " * len(m.group(1))]
+                end = m.end(1)
+        # joined once: a text of nothing but ranges is read in the time its length takes
+        text = "".join(kept) + text[end:]
+
+    def take(pattern: re.Pattern, kind: str, value, part: int = 0, shown: int | None = None) -> None:
         """Read what a pattern finds. `part` is the group that is the fact, when the match also holds what
-        says it is one ("dia 24", the "$80-" before "120"): the rest stays to be read as what it is."""  # pt-BR
+        says it is one ("dia 24", the "$80-" before "120"): the rest stays to be read as what it is. `shown`  # pt-BR
+        is the group it is told back as, when that is less than what is read."""
         nonlocal text
 
         def read(m: re.Match) -> str:
             v = value(m)
             if v is None:
                 return m.group(0)
-            found.append((m.start(part), kind, v if isinstance(v, tuple) else (v,), m.group(part).strip()))
+            found.append((m.start(part), kind, v if isinstance(v, tuple) else (v,), m.group(part if shown is None else shown).strip()))
             # blanked at the same length, so what is read later keeps its place in the text
             before, after = m.start(part) - m.start(), m.end(part) - m.start()
             return m.group(0)[:before] + " " * (after - before) + m.group(0)[after:]
@@ -419,16 +474,24 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(LINK, "link", host_of)
         take(EMAIL, "email", lambda m: m.group(0).lower())
     take(DOSE, "dose", dose)
+    first(DOSE_FROM, "dose", lambda m: dose_of(m.group(1), m.group(3)))
     take(DOSE_IN_WORDS, "dose", dose)
+    first(DOSE_IN_WORDS_FROM, "dose", lambda m: dose_of(m.group(1), m.group(3)))
+    # "every 6-8 hours": the first with what joins it, and what is left is "every 8 hours"
+    take(EVERY_FROM, "dose", lambda m: f"every {few(m.group(2))} h" if few(m.group(2)) else None, part=1, shown=2)
     take(EVERY, "dose", every)
     # how often is part of a dose, and of much else ("brush twice a day"): asked of a reply that states a dose
     if lenient or any(kind == "dose" for _, kind, _, _ in found):
         take(A_DAY, "dose", a_day)
+        first(A_DAY_FROM, "dose", times_a_day)
     take(MONEY_TO, "money", lambda m: amount(m.group(1)), part=1)
     take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
+    first(MONEY_FROM, "money", lambda m: amount(m.group(1)))
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
+    first(PERCENT_FROM, "percent", lambda m: amount(m.group(1)))
     take(HALF_OFF, "percent", lambda m: "50.00")
     take(OFF, "discount", lambda m: amount(m.group(1) or m.group(2)))
+    first(OFF_FROM, "discount", lambda m: amount(m.group(1)))
     take(ISO_DATE, "date", lambda m: day_key(m.group(1), m.group(2)))
     take(DATE, "date", lambda m: day_key(m.group(1), m.group(2) or m.group(3)))
     take(MONTH_DATE, "date", month_date)
@@ -450,6 +513,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
     else:
         take(BARE_HOUR, "time", lambda m: hour_of(m.group(1)) if m.start() in clocks else None)
+    first(HOUR_FROM, "time", lambda m: hour_of(m.group(1)))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     take(PRICED, "money", lambda m: amount(m.group(1)))
     found.extend(in_words(text, lenient))
@@ -460,6 +524,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(dated, "count", plain, part)
     take(COUNT, "count", plain)
     take(NUMBER, "number", plain)
+    first(NUMBER_FROM, "number", lambda m: amount(m.group(1)))
     return [fact[1:] for fact in sorted(found)]
 
 
@@ -471,12 +536,16 @@ def few(written: str) -> int | None:
 
 
 def dose(m: re.Match) -> str | None:
+    return dose_of(m.group(1), m.group(2))
+
+
+def dose_of(written: str, in_unit: str) -> str | None:
     """An amount of a medicine as one value: "2 tablets", "two pills" and "2 comprimidos" are the same."""  # pt-BR
-    count = few(m.group(1))
-    much = amount(m.group(1)) if m.group(1)[0].isdigit() else f"{count:.2f}" if count else None
-    unit = DOSE_UNITS[m.group(2).lower()]
+    count = few(written)
+    much = amount(written) if written[0].isdigit() else f"{count:.2f}" if count else None
+    unit = DOSE_UNITS[in_unit.lower()]
     # "5G" is a network, and no five grams
-    if not much or m.group(2) == "G":
+    if not much or in_unit == "G":
         return None
     # a gram is a thousand milligrams: "1 g" where the leaflet says "1000 mg"
     return f"{float(much) * 1000:.2f} mg" if unit == "g" else f"{much} {unit}"
@@ -489,6 +558,13 @@ def every(m: re.Match) -> str | None:
 
 def a_day(m: re.Match) -> str | None:
     times = few(m.group(2)) if m.group(2) else ("once", "twice", "thrice").index(m.group(1).lower()) + 1
+    return f"{times} a day" if times else None
+
+
+def times_a_day(m: re.Match) -> str | None:
+    """The first of "once or twice a day", "2-3 times a day"."""
+    said = m.group(1).lower()
+    times = ("once", "twice").index(said) + 1 if said in ("once", "twice") else few(said)
     return f"{times} a day" if times else None
 
 

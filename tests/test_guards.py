@@ -460,6 +460,70 @@ def test_each_end_of_a_range_is_read_as_what_it_is(reply, source, held):
     assert ungrounded(reply, [CLINIC, source]) == held
 
 
+@pytest.mark.parametrize(
+    "reply, source, held",
+    [
+        # what says what a range is of comes after its second number, and its first is that too: read alone it
+        # is a plain number, which any number of a source answers and which is not read at all at ten or less
+        ("Members get 10-20% off.", "Members get 20% off.", ["10"]),
+        ("Members get 5 to 10 percent off.", "Members get 10% off, and 5 visits a year.", ["5"]),
+        ("O desconto vai de 5 a 10%.", "Desconto de 10%.", ["5"]),  # pt-BR
+        ("Members get 5-10 off.", "Members get 10 off.", ["5"]),
+        ("A cleaning is 5-10 dollars.", "A cleaning costs 10 dollars.", ["5"]),
+        ("A cleaning is 90 to 120 dollars.", "A cleaning costs 120 dollars, and takes 90 minutes.", ["90"]),
+        ("A limpeza sai por R$ 5 a 10.", "A limpeza custa R$ 5.", ["10"]),  # pt-BR
+        ("Take 1-2 tablets.", "Take 2 tablets.", ["1"]),
+        ("Take one or two tablets.", "Take two tablets.", ["one"]),
+        ("Tome um a dois comprimidos.", "Tome 2 comprimidos.", ["um"]),  # pt-BR
+        ("Take 400-800 mg.", "Ibuprofen: 800 mg, and 400 visits a year.", ["400"]),
+        ("Take 400 mg every 6-8 hours.", "Ibuprofen: 400 mg every 8 hours.", ["6"]),
+        ("Take 400 mg every six to eight hours.", "Ibuprofen: 400 mg every 8 hours.", ["six"]),
+        ("Tome 400 mg a cada 6 a 8 horas.", "Ibuprofeno: 400 mg a cada 8 horas.", ["6"]),  # pt-BR
+        ("Take 400 mg 2-3 times a day.", "Ibuprofen: 400 mg 3 times a day.", ["2"]),
+        ("Take 400 mg once or twice a day.", "Ibuprofen: 400 mg twice a day.", ["once"]),
+        ("Tome 400 mg duas a três vezes ao dia.", "Ibuprofeno: 400 mg 3 vezes ao dia.", ["duas"]),  # pt-BR
+        # and where nothing says what the range is of, its first number is a fact when its second is
+        ("On Fridays we are open 7-20.", "Fridays: 8:00 to 20:00.", ["7"]),
+        ("On Fridays we are open 7-20h.", "Fridays: 8:00 to 20:00.", ["7"]),
+        ("Às sextas abrimos 7 a 20h.", "Sextas: 8:00 às 20:00.", ["7"]),  # pt-BR
+    ],
+)
+def test_the_first_number_of_a_range_is_what_its_second_is(reply, source, held):
+    assert ungrounded(reply, [CLINIC, source]) == held
+
+
+@pytest.mark.parametrize(
+    "reply, source",
+    [
+        ("Members get 10-20% off.", "Members get 10% to 20% off."),
+        ("Members get 10-20% off.", "Members: 10-20% off."),
+        ("O desconto vai de 5 a 10%.", "Desconto de 5% a 10%."),  # pt-BR
+        ("A cleaning is 5-10 dollars.", "A cleaning: $5 to $10."),
+        ("Take 1-2 tablets.", "One or two tablets."),
+        ("Take one or two tablets.", "1 to 2 tablets."),
+        ("Take 400 mg every 6-8 hours.", "Ibuprofen: 400 mg every 6 to 8 hours."),
+        ("Take 400 mg every six to eight hours.", "Ibuprofen: 400 mg every 6 hours, or every 8 hours."),
+        ("Take 400 mg 2-3 times a day.", "Ibuprofen: 400 mg two to three times a day."),
+        ("Take 400 mg once or twice a day.", "Ibuprofen: 400 mg 1-2 times a day."),
+        ("On Fridays we are open 8-20h.", "Fridays: 8:00 to 20:00."),
+    ],
+)
+def test_and_each_end_passes_where_a_source_gives_it_as_that(reply, source):
+    assert ungrounded(reply, [CLINIC, source]) == []
+
+
+def test_a_range_that_states_nothing_is_read_as_before():
+    for reply in (
+        "It takes 2-3 weeks, in 2-15 minutes a visit; a wait of 2-3h at most.",
+        "Brush once or twice a day, and floss 1-2 times a day.",
+        "Rinse or brush twice a day; give a child two visits.",
+        "Call (207) 555-0142, and see you on 2026-03-05.",
+    ):
+        assert ungrounded(reply, [CLINIC, "Phone: (207) 555-0142. Your visit: 2026-03-05, for up to 15 minutes."]) == [], reply
+    # one that says itself what it is, is told back as it is written
+    assert ungrounded("It is $40 or 40 reais.", [CLINIC]) == ["$40", "40 reais"]  # pt-BR
+
+
 def test_what_is_no_range_ordinal_or_thousand_is_read_as_before():
     assert ungrounded("Covid-19 rules, a B-12 shot, 3x4 photos, 2-3 weeks, the 3rd floor, dia 5, 2x a year and 9 km.", [CLINIC]) == []
     assert kinds("$5 milk, 3 kg, 12 xícaras", numbers=True) == [("money", "5.00"), ("number", "12.00")]  # pt-BR
@@ -804,6 +868,11 @@ def test_how_often_a_day_is_asked_only_of_a_reply_that_states_a_dose():
         "two hundred and " * 4_000,
         "fee" + " " * 50_000 + "x",
         "costs about" + " " * 50_000 + ": x",
+        # ranges, whose first number is looked for after its second is read
+        "11-12 " * 10_000,
+        "1 or 2 tablets " * 5_000,
+        "once or " * 8_000 + "twice a day",
+        "um a " * 8_000 + "comprimidos",  # pt-BR
     ],
 )
 def test_what_a_person_wrote_is_read_in_the_time_its_length_takes(text):
