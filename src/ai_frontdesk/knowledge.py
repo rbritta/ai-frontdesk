@@ -29,15 +29,46 @@ class Knowledge(Protocol):
     def search(self, query: str, k: int = 4) -> list[Passage]: ...
 
 
+class KnowledgeError(Exception):
+    """The documents' configuration (`[knowledge] config`) is missing, or ai-recall does not take it: the
+    message says what to fix."""
+
+
+def survey(config: str | Path, index: bool = True) -> tuple[list[str], list[str]]:
+    """The documents as `ai-frontdesk check` says them, and what is wrong with them. With `index` they are
+    indexed as the desk does when it opens, by words only: no embedder is asked. Without it nothing is
+    opened, and only the folders the configuration names are looked for."""
+    from ai_recall import ConfigError, Recall, load_config
+
+    try:
+        settings = load_config(config)
+        names = ", ".join(s["name"] for s in settings.sources)
+        if not index:
+            folders = [(s["name"], Path(settings.root) / s["path"]) for s in settings.sources if s.get("kind") == "folder"]
+            gone = [f"source {name!r}: {folder} is not a folder" for name, folder in folders if not folder.is_dir()]
+            return [f"the documents: {Path(config).name} names {names or 'no source'} (not opened)"], gone
+        with Recall(settings, log=log.info) as recall:
+            report = recall.sync(embed=False)
+    except ConfigError as e:
+        raise KnowledgeError(str(e)) from e
+    documents, passages = (sum(t[what] for t in report.totals.values()) for what in ("docs", "passages"))
+    if not documents and not report.errors:
+        return ["warning: [knowledge] has no document: the agent has only what [business] about says"], []
+    return [f"the documents are indexed: {documents} documents in {passages} passages, from {names}"], list(report.errors)
+
+
 class RecallKnowledge:
     """The documents, indexed when the desk opens and again when a search finds their folders changed: a
     document edited while the desk runs is searched as it is now, at most `look_every` seconds later."""
 
     def __init__(self, config: str | Path, look_every: float = LOOK_EVERY):
-        from ai_recall import Recall, load_config
+        from ai_recall import ConfigError, Recall, load_config
 
-        settings = load_config(config)
-        self._recall = Recall(settings, log=log.info)
+        try:
+            settings = load_config(config)
+            self._recall = Recall(settings, log=log.info)
+        except ConfigError as e:  # said by whoever opens the desk in one line, as the deployment's own are
+            raise KnowledgeError(str(e)) from e
         # the folders whose files are watched: a source of another kind is indexed when the desk opens
         root = Path(settings.root)
         self._folders = [root / s["path"] for s in settings.sources if s.get("kind") == "folder" and s.get("path")]

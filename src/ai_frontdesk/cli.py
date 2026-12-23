@@ -150,12 +150,30 @@ def show(config, offline: bool = False) -> int:
             if waiting
             else "  an answer the team sends after the person's last 24 hours is tried as text, and the team is told when WhatsApp refuses it"
         )
+    known = True
+    if config.knowledge:
+        lines, known = knowledge_check(config, offline)
+        for line in lines:
+            print(line)
     if config.agenda and not offline:
         lines, fine = agenda_check(config)
         for line in lines:
             print(line)
-        return 0 if fine else 1
-    return 0
+        return 0 if fine and known else 1
+    return 0 if known else 1
+
+
+def knowledge_check(config, offline: bool) -> tuple[list[str], bool]:
+    """Read the documents' configuration as the desk would and, unless `offline`, index them and say how many
+    there are. False when ai-recall does not take the configuration, or a source of documents was not read:
+    either would show only when the desk opened, the first as a traceback."""
+    from .knowledge import KnowledgeError, survey
+
+    try:
+        lines, problems = survey(config.knowledge, index=not offline)
+    except KnowledgeError as e:
+        return [f"error: [knowledge]: {e}"], False
+    return [*lines, *(f"error: the documents: {problem}" for problem in problems)], not problems
 
 
 def agenda_check(config) -> tuple[list[str], bool]:
@@ -404,6 +422,7 @@ def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
     """Open the deployment (its knowledge, its agenda, the model), hand its front desk to `use`, and close it."""
     from .agenda import AgendaError
     from .agent import Frontdesk
+    from .knowledge import KnowledgeError
     from .mcp import McpError
 
     try:
@@ -415,6 +434,10 @@ def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
     except _Unheard as e:
         print(f"ai-frontdesk: {e}", file=sys.stderr)
         return 1
+
+    except KnowledgeError as e:
+        print(f"ai-frontdesk: [knowledge]: {e}", file=sys.stderr)
+        return 2
     return 0
 
 

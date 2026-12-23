@@ -87,6 +87,8 @@ What a new person is asked, one table per field, in order. The agent collects it
 | `[knowledge] config` | none | The [ai-recall](https://github.com/rbritta/ai-recall) configuration of the business's documents. Without it the agent has only `[business] about`. |
 | `[knowledge] passages` | `4` | Passages a search returns. |
 
+`ai-frontdesk check` reads that configuration as the desk does, indexes the documents by words (it asks no embedder) and says how many it found; with `--offline` it only reads the file and looks for the folders it names. A file ai-recall does not take, or a source it could not read, is an error there. `chat` and `serve` do not start on the first, and say it in one line.
+
 A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too.
 
 ## [agenda]

@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -514,6 +515,51 @@ def test_check_says_why_the_agenda_did_not_open_and_which_token_is_missing(copy,
         "warning: [agenda] sends the token in AGENDA_TOKEN, which is not set: a server that wants one will refuse the desk",
         "error: the agenda did not open: the server answered 401 Unauthorized",
     ]
+
+
+# --- check reads the documents
+
+
+def test_check_counts_the_documents_and_offline_only_names_their_sources(copy, tmp_path, capsys):
+    assert main(["check", "--offline", "--config", str(copy)]) == 0
+    assert "the documents: recall.toml names clinic (not opened)" in capsys.readouterr().out.splitlines()
+    assert not (copy / ".recall").exists(), "offline opens nothing"
+    empty = shutil.copytree(copy, tmp_path / "empty")
+    assert main(["check", "--config", str(copy)]) == 0
+    said = [line for line in capsys.readouterr().out.splitlines() if line.startswith("the documents")]
+    assert len(said) == 1 and re.fullmatch(r"the documents are indexed: 4 documents in \d+ passages, from clinic", said[0])
+    for document in (empty / "knowledge").iterdir():
+        document.unlink()
+    assert main(["check", "--config", str(empty)]) == 0
+    assert "warning: [knowledge] has no document: the agent has only what [business] about says" in capsys.readouterr().out.splitlines()
+    (empty / "recall.toml").write_text('index = ".recall/index.db"\n', encoding="utf-8")
+    assert main(["check", "--offline", "--config", str(empty)]) == 0
+    assert "the documents: recall.toml names no source (not opened)" in capsys.readouterr().out.splitlines()
+
+
+def test_check_says_what_is_wrong_with_the_documents_and_the_desk_does_not_open_in_a_traceback(copy, capsys):
+    """A [knowledge] whose file was missing passed the check, and showed as ai-recall's traceback when the desk opened."""
+    settings = (copy / "recall.toml").read_text(encoding="utf-8")
+    (copy / "recall.toml").unlink()
+    missing = f"[knowledge]: no config file at {copy / 'recall.toml'}"
+    for offline in ([], ["--offline"]):
+        assert main(["check", *offline, "--config", str(copy)]) == 1
+        assert f"error: {missing}" in capsys.readouterr().out.splitlines()
+    assert main(["chat", "--config", str(copy), "--scripted", str(copy / "scripted.py")]) == 2
+    assert capsys.readouterr().err == f"ai-frontdesk: {missing}\n"
+    # a key ai-recall does not take is said as ai-recall says it
+    (copy / "recall.toml").write_text(settings.replace('path = "knowledge"', 'path = "knowledge"\nexlude = ["x"]'), encoding="utf-8")
+    assert main(["check", "--offline", "--config", str(copy)]) == 1
+    assert "error: [knowledge]: source 'clinic': unknown key 'exlude'; did you mean 'exclude'?" in capsys.readouterr().out.splitlines()
+    # the configuration is right and the folder it names is not there: without its documents the desk would open, and answer nothing
+    (copy / "recall.toml").write_text(settings, encoding="utf-8")
+    shutil.rmtree(copy / "knowledge")
+    gone = f"source 'clinic': {copy / 'knowledge'} is not a folder"
+    assert main(["check", "--offline", "--config", str(copy)]) == 1
+    assert f"error: the documents: {gone}" in capsys.readouterr().out.splitlines()
+    assert main(["check", "--config", str(copy)]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert f"error: the documents: clinic: {gone}" in out and out[-1].startswith("the agenda answers, with: "), "the agenda is still read"
 
 
 def test_open_starts_what_the_configuration_names_and_close_stops_it(copy, caplog):
