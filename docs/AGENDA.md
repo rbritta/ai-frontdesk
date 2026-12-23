@@ -93,7 +93,7 @@ The model never sees the seven tools. It gets six of its own (`find_times`, `my_
 ai-frontdesk agenda-server --config examples/clinic/agenda.toml
 ```
 
-It reads [`agenda.toml`](../examples/clinic/agenda.toml): the time zone, the opening hours, the services with their length, who does which service on which weekdays, how far ahead it books, and the SQLite file. It is the example's agenda and a reading of the contract in about 450 lines, not scheduling software: no holidays, no breaks per professional, no rooms, and one process.
+It reads [`agenda.toml`](../examples/clinic/agenda.toml): the time zone, the opening hours, the services with their length, who does which service on which weekdays, how far ahead it books, and the SQLite file. A file that is not there, is not TOML or lacks one of them ends the command with one line that names the file and what is wrong in it, and status 2. It is the example's agenda and a reading of the contract in about 450 lines, not scheduling software: no holidays, no breaks per professional, no rooms, and one process.
 
 `ai_frontdesk.agenda_server.ReferenceAgenda` is the same agenda as a Python object, for tests: with `":memory:"` and a clock of your own, a test books and reads without a server. Its `mark()` records that an appointment happened or was missed, which no tool of the contract does.
 

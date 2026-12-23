@@ -143,6 +143,51 @@ def test_settings_that_name_what_they_do_not_define_are_refused(tmp_path):
     assert load_settings(CLINIC / "agenda.toml").database == CLINIC / ".frontdesk" / "agenda.db"
 
 
+EXAMPLE = (CLINIC / "agenda.toml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "written, said",
+    [
+        (None, "the settings file cannot be read (No such file or directory)"),
+        ("timezone = ", "not a TOML file (Invalid value"),
+        ('timezone = "America/New_York"\n', "the settings have no `hours`, `services`, `professionals`"),
+        (EXAMPLE.replace("minutes = 40\n", ""), "in [[services]], `minutes` is missing"),
+        (EXAMPLE.replace('name = "Dr. Theo Lund"\n', ""), "in [[professionals]], `name` is missing"),
+        (EXAMPLE.replace("America/New_York", "Mars/Olympus"), "`timezone` is 'Mars/Olympus', which is no time zone"),
+        (EXAMPLE.replace('"America/New_York"', "5"), "`timezone` is not written as the agenda reads it"),
+        (EXAMPLE.replace("minutes = 40", 'minutes = "forty"'), "[[services]] is not written as the agenda reads it (invalid literal"),
+        (
+            EXAMPLE.replace('sat = [["09:00", "13:00"]]', 'sat = ["9h", "13h"]'),
+            "[hours] is not written as the agenda reads it (Invalid isoformat",
+        ),
+        (EXAMPLE.replace("days_ahead = 60", 'days_ahead = "two months"'), "`step_minutes`, `days_ahead` or `database` is not written as"),
+        (EXAMPLE.replace("[hours]", "[opening]"), "the settings have no `hours`"),
+        (
+            EXAMPLE.replace('days = ["mon", "tue", "wed", "thu", "sat"]', 'days = ["mon", "sab"]'),
+            "lists a service or a day the file does not define",
+        ),
+        (EXAMPLE.replace("sat = [", "sab = ["), "[hours] takes the days mon, tue"),
+    ],
+)
+def test_settings_that_are_missing_or_incomplete_end_the_server_with_a_sentence(tmp_path, capsys, written, said):
+    """It is the first command of whoever tries the reference agenda, and the desk starts it by itself: each
+    of these ended in a traceback, with the reason at its last line."""
+    from ai_frontdesk import cli
+
+    path = tmp_path / "agenda.toml"
+    if written is not None:
+        path.write_text(written, encoding="utf-8")
+    for run in (lambda: main([str(path)]), lambda: cli.main(["agenda-server", "--config", str(path)])):
+        assert run() == 2
+        err = capsys.readouterr().err
+        assert err.startswith(f"ai-frontdesk: {path}: ") and said in err, err
+        assert err.count("\n") == 1 and "Traceback" not in err, err
+    assert not (tmp_path / "agenda.db").exists() and not (tmp_path / ".frontdesk").exists(), (
+        "no agenda is created for settings it cannot use"
+    )
+
+
 # --- the contract over MCP
 
 

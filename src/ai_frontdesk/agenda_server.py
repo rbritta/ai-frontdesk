@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Callable
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import __version__
 from .addresses import canonical
@@ -72,26 +72,47 @@ class Settings:
 
 
 def load_settings(path: str | Path) -> Settings:
+    """The agenda's settings, from their file. One that is not there, is not TOML, lacks a key or writes one
+    another way is a ValueError that names the file and what is wrong in it."""
     path = Path(path)
-    data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
-    services = {s["name"]: Service(s["name"], int(s["minutes"])) for s in data["services"]}
-    professionals = []
-    for p in data["professionals"]:
-        unknown = [s for s in p["services"] if s not in services]
-        if unknown or any(d not in DAYS for d in p["days"]):
-            raise ValueError(f"{path}: {p['name']} lists a service or a day the file does not define")
-        professionals.append(Professional(p["name"], tuple(p["services"]), tuple(p["days"])))
-    hours = {day: tuple((time.fromisoformat(a), time.fromisoformat(b)) for a, b in stretches) for day, stretches in data["hours"].items()}
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError as e:
+        raise ValueError(f"{path}: the settings file cannot be read ({e.strerror})") from None
+    except ValueError as e:  # not TOML, or not UTF-8
+        raise ValueError(f"{path}: not a TOML file ({e})") from None
+    missing = [f"`{key}`" for key in ("timezone", "hours", "services", "professionals") if key not in data]
+    if missing:
+        raise ValueError(f"{path}: the settings have no {', '.join(missing)} (examples/clinic/agenda.toml has every key)")
+    part = "[[services]]"
+    try:
+        services = {s["name"]: Service(s["name"], int(s["minutes"])) for s in data["services"]}
+        part = "[[professionals]]"
+        professionals = tuple(Professional(p["name"], tuple(p["services"]), tuple(p["days"])) for p in data["professionals"])
+        part = "[hours]"
+        hours = {
+            day: tuple((time.fromisoformat(a), time.fromisoformat(b)) for a, b in stretches) for day, stretches in data["hours"].items()
+        }
+        part = "`timezone`"
+        zone = ZoneInfo(data["timezone"])
+        part = "`step_minutes`, `days_ahead` or `database`"
+        step, days_ahead = int(data.get("step_minutes", 30)), int(data.get("days_ahead", 60))
+        database = path.parent / data.get("database", "agenda.db")
+    except ZoneInfoNotFoundError:
+        raise ValueError(
+            f"{path}: `timezone` is {data['timezone']!r}, which is no time zone (one is named like America/New_York)"
+        ) from None
+    except KeyError as e:
+        raise ValueError(f"{path}: in {part}, `{e.args[0]}` is missing") from None
+    except (TypeError, ValueError, AttributeError) as e:
+        raise ValueError(f"{path}: {part} is not written as the agenda reads it ({e})") from None
+    for p in professionals:
+        if any(s not in services for s in p.services) or any(d not in DAYS for d in p.days):
+            raise ValueError(f"{path}: {p.name} lists a service or a day the file does not define")
     if any(day not in DAYS for day in hours):
         raise ValueError(f"{path}: [hours] takes the days {', '.join(DAYS)}")
     return Settings(
-        zone=ZoneInfo(data["timezone"]),
-        services=services,
-        professionals=tuple(professionals),
-        hours=hours,
-        step=int(data.get("step_minutes", 30)),
-        days_ahead=int(data.get("days_ahead", 60)),
-        database=path.parent / data.get("database", "agenda.db"),
+        zone=zone, services=services, professionals=professionals, hours=hours, step=step, days_ahead=days_ahead, database=database
     )
 
 
@@ -499,7 +520,13 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) not in (1, 2):
         print("usage: python -m ai_frontdesk.agenda_server <agenda.toml> [<database>]", file=sys.stderr)
         return 2
-    agenda = ReferenceAgenda(load_settings(args[0]), args[1] if len(args) == 2 else None)
+    try:
+        settings = load_settings(args[0])
+    except ValueError as e:
+        # one line, as the rest of the command says what it cannot use: the desk that started it shows it
+        print(f"ai-frontdesk: {e}", file=sys.stderr)
+        return 2
+    agenda = ReferenceAgenda(settings, args[1] if len(args) == 2 else None)
     try:
         Server(agenda).serve()
     finally:
