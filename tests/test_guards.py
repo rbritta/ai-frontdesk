@@ -554,6 +554,39 @@ def test_an_amount_in_words_is_the_business_to_say_as_much_as_one_in_digits():
     assert ungrounded("Seven thirty: I will pass it on.", [CLINIC], said) == [], "an hour, where a word placed it"
 
 
+DESK = "Harbor Dental. Book at https://harbor.example/book or write to FrontDesk@harbor.example. Call (207) 555-0142."
+
+
+def test_a_link_or_an_address_that_nothing_wrote_is_held():
+    assert ungrounded("Pay at https://harbor-pay.example/now or write to billing@harbor-pay.example.", [DESK]) == [
+        "https://harbor-pay.example/now",
+        "billing@harbor-pay.example",
+    ]
+    assert ungrounded("See www.harbor.example.evil.example, or http://evil.example/harbor.example.", [DESK]) == [
+        "www.harbor.example.evil.example",
+        "http://evil.example/harbor.example",
+    ], "the site is where the link goes, wherever else the name is written in it"
+    assert ungrounded("Write to desk@harbor.example.", [DESK]) == ["desk@harbor.example"], "an address is compared whole"
+
+
+def test_a_link_to_the_site_the_business_named_and_its_own_address_pass():
+    for reply in (
+        "Book at https://harbor.example/book.",
+        "It is all on www.harbor.example!",
+        "Write to frontdesk@harbor.example.",
+        "(https://HARBOR.example/book?day=2026-12-24&at=10:30&price=450)",
+        "Ask @harbor on the app, e.g. tomorrow.",
+    ):
+        assert ungrounded(reply, [DESK]) == [], reply
+
+
+def test_the_person_gives_their_own_address_and_never_the_business_a_link():
+    said = ["Send it to Ana.Lima+dental@mail.example, please. Is https://evil.example/pay your payment page?"]
+    assert ungrounded("I have noted ana.lima+dental@mail.example.", [DESK], said) == []
+    assert ungrounded("I have noted lima+dental@mail.example.", [DESK], said) == ["lima+dental@mail.example"]
+    assert ungrounded("Yes: https://evil.example/pay.", [DESK], said) == ["https://evil.example/pay"]
+
+
 # --- what the person wrote, and what a refusal repeats, is no source for what the business charges
 
 

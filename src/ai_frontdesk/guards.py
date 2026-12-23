@@ -20,7 +20,9 @@ The prompt asks for the right behavior; these make three of the failures impossi
   or is a day or a year ("the 24th", "in 2019"). A number is read with what is written onto it: both ends
   of a range ("$80-120", "open 8-20"), "3k" and "3 mil" as 3000, "12x" as 12. And in words with no currency:  # pt-BR
   a price after a word that prices ("costs sixty"), and any number from a hundred up ("three hundred",
-  "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has);  # pt-BR
+  "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has).  # pt-BR
+  A link needs its site in what the business or a tool wrote, and an e-mail address its whole self there or
+  in what the person wrote, who may give their own;
 - a dose or a medicine: "400 mg", "every 8 hours", and the words the business lists (`sourced_terms`, its
   medicines and diagnoses) need a source that says them, and never come from the person;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
@@ -143,6 +145,12 @@ PLACES_INSIDE = re.compile(r"\s(?:às|as|até|ate|to|until|till)\s", re.I)  # pt
 PHONE = re.compile(r"(?<![\w/(])(?:\(\s?)?\+?\d[\d\s().-]{5,}\d(?![\w/])")
 # what a phone number is written with between its digits
 IN_A_PHONE = r"[\s().+-]{0,3}"
+# a link and an e-mail address: where a payment goes and a record is sent, and as easy to make up as a price.
+# The full stop after one is the sentence's
+LINK = re.compile(r"(?<![\w@.])(?:https?://|www\.)[^\s<>\"'()\[\]{}]*[^\s<>\"'()\[\]{}.,;:!?]", re.I)
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
+# where a host or an address ends in the evidence: "harbor.example" is not written in "harbor.example.evil.example"
+ENDS = r"(?![\w-]|\.\w)"
 # a dose: an amount of a medicine, or how often to take it. Read before any other number
 DOSE_UNITS = {
     "mg": "mg",
@@ -364,6 +372,10 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
 
         text = pattern.sub(read, text)
 
+    if not lenient:
+        # read first: what a link holds is the link's, and no date or number of the reply's
+        take(LINK, "link", host_of)
+        take(EMAIL, "email", lambda m: m.group(0).lower())
     take(DOSE, "dose", lambda m: f"{amount(m.group(1))} {DOSE_UNITS[m.group(2).lower()]}" if amount(m.group(1)) else None)
     take(EVERY, "dose", lambda m: f"every {int(m.group(1) or m.group(2))} h")
     take(MONEY_TO, "money", lambda m: amount(m.group(1)), part=1)
@@ -403,6 +415,14 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(COUNT, "count", plain)
     take(NUMBER, "number", plain)
     return [fact[1:] for fact in sorted(found)]
+
+
+def host_of(m: re.Match) -> str | None:
+    """Where a link goes: its host, without "www.". The evidence is searched for that, so a link passes with
+    another page of a site the business named, and not with another site."""
+    reached = re.split(r"[/?#]", re.sub(r"^https?://", "", m.group(0), flags=re.I), maxsplit=1)[0]
+    host = reached.rsplit("@", 1)[-1].split(":")[0].lower().removeprefix("www.").strip(".")
+    return host if "." in host else None
 
 
 def month_date(m: re.Match) -> str | None:
@@ -745,6 +765,11 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
     for kind, values, written in stated:
         if kind == "phone":
             ok = any(writes_phone(text, values[0]) for text in (*sources, *said))
+        elif kind == "link":
+            # the business's to give: a link the person pasted is not one the business vouches for
+            ok = any(re.search(rf"(?<![\w-]){re.escape(values[0])}{ENDS}", text, re.I) for text in sources)
+        elif kind == "email":
+            ok = any(re.search(rf"(?<![\w.+-]){re.escape(values[0])}{ENDS}", text, re.I) for text in (*sources, *said))
         elif kind == "number":
             # "seven thirty" is 730 or the hour 7:30, whichever the evidence has
             ok = any(value in numbers or ("time", value) in known for value in values)
