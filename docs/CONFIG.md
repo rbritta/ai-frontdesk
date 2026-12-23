@@ -98,6 +98,7 @@ The business's agenda, over MCP: [AGENDA.md](AGENDA.md) is the contract.
 | `command` | | The program that serves it, and its arguments; `{python}` is the Python running the desk. Or: |
 | `url` | | The address of a server over HTTP. One of the two. |
 | `token_env` | none | The environment variable that holds the bearer token for `url`. |
+| `env` | none | The environment variables `command` is given, by name (`["CLINIC_AGENDA_KEY"]`), besides what any program needs to start. It gets nothing else of the desk's environment ([OPERATING.md](OPERATING.md#the-process)). |
 | `subject` | `scheduling` | The subject the agent works with the agenda in. Its mode decides how far: `draft`, the agent looks up times and the team books. |
 | `timeout` | `30` | Seconds to wait for an answer. |
 | `history_days` | `180` | How far back a person's appointments are read, for the team and for the rule below. |

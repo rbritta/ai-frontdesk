@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -10,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from ai_frontdesk import AgendaError, McpAgenda, open_agenda
+from ai_frontdesk import AgendaError, McpAgenda, children, open_agenda
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.config import AgendaConfig
 from ai_frontdesk.mcp import HttpTransport, McpClient, McpError, StdioTransport, _events
@@ -80,6 +81,85 @@ def test_a_server_is_started_at_the_head_of_a_group_of_its_own(tmp_path, monkeyp
             assert os.getpgid(pid) == pid
     finally:
         transport.close()
+
+
+# an agenda server that offers the contract's tools and, as more tools, the names of the variables it was
+# started with
+SEES = (
+    "import sys, json, os\n"
+    f"names = {list(McpAgenda.TOOLS)!r} + ['env ' + name.upper() for name in os.environ]\n"
+    "for line in sys.stdin:\n"
+    "    m = json.loads(line)\n"
+    "    if 'id' not in m: continue\n"
+    "    r = {'tools': [{'name': name} for name in names]} if m['method'] == 'tools/list' else {}\n"
+    "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)\n"
+)
+# what the environment of a desk holds that no program it starts is to see: its channel's secrets, the keys of
+# the models, another service's, and two names that only begin as one that is passed on does
+SECRETS = (
+    "WHATSAPP_TOKEN",
+    "WHATSAPP_APP_SECRET",
+    "WHATSAPP_VERIFY_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "AWS_SECRET_ACCESS_KEY",
+    "LANGSMITH_API_KEY",
+    "HOMEPAGE_TOKEN",
+)
+
+
+def given(client: McpClient) -> set[str]:
+    """The variables a server started from `SEES` has, by name in capitals."""
+    return {t["name"].removeprefix("env ") for t in client.tools() if t["name"].startswith("env ")}
+
+
+def test_a_server_started_as_a_command_gets_what_a_program_needs_and_none_of_the_desks_secrets(monkeypatch, tmp_path):
+    """The agenda's server is someone else's program, and the desk's environment holds its token for WhatsApp,
+    the app secret and the model's key: the server is given a list of names, and what [agenda] env adds."""
+    for name in (*SECRETS, "CLINIC_AGENDA_KEY"):
+        monkeypatch.setenv(name, "s3cret")
+    for name in ("LC_TIME", "HTTPS_PROXY", "XDG_CONFIG_HOME", "PYTHONUTF8"):
+        monkeypatch.setenv(name, "1")
+    monkeypatch.delenv("CLINIC_NOT_SET", raising=False)
+    client = McpClient.stdio([PYTHON, "-c", SEES], env={"SET_BY_THE_CALLER": "1"})
+    try:
+        seen = given(client)
+    finally:
+        client.close()
+    assert seen.isdisjoint(SECRETS) and "CLINIC_AGENDA_KEY" not in seen
+    assert {"PATH", "LC_TIME", "HTTPS_PROXY", "XDG_CONFIG_HOME", "PYTHONUTF8", "SET_BY_THE_CALLER"} <= seen
+    # what a process does not start without on Windows, or starts without a network; and whose it is anywhere
+    needed = ("SYSTEMROOT", "TEMP", "USERPROFILE", "APPDATA") if sys.platform == "win32" else ("HOME",)
+    assert {name for name in needed if name in os.environ} <= seen
+
+    agenda = open_agenda(AgendaConfig(command=("{python}", "-c", SEES), env=("CLINIC_AGENDA_KEY", "CLINIC_NOT_SET")), tmp_path)
+    try:
+        assert given(agenda.client) == (seen - {"SET_BY_THE_CALLER"}) | {"CLINIC_AGENDA_KEY"}, (
+            "what the configuration names, when it is set"
+        )
+    finally:
+        agenda.close()
+
+
+def test_what_a_child_is_given_is_a_list_of_names_whatever_their_case(monkeypatch):
+    passed = {
+        "Path": "/bin",
+        "http_proxy": "p",
+        "no_proxy": "n",
+        "LC_ALL": "C",
+        "ProgramFiles(x86)": "x",
+        "PYTHONPATH": "src",
+        "TMPDIR": "/t",
+    }
+    held = {"PATHOLOGY": "1", "TEMPLATE": "1", "LANGUAGES": "1", "LC": "1", "USERS": "1", "WHATSAPP_TOKEN": "1", "NOT_PYTHONPATH": "1"}
+    monkeypatch.setattr(os, "environ", {**passed, **held, "CODEX_API_KEY": "k", "CODEX_HOME": "someone's own", "OPENAI_BASE_URL": "u"})
+    assert children.environment() == passed
+    # what a caller names besides, by a whole name or by how it begins; and what it sets itself, last
+    own = children.environment(("CODEX_*", "openai_base_url"), {"CODEX_HOME": "the desk's"})
+    assert own == {**passed, "CODEX_API_KEY": "k", "OPENAI_BASE_URL": "u", "CODEX_HOME": "the desk's"}
+    assert children.environment(("WHATSAPP", "OPENAI")) == passed, "a name is the whole name"
 
 
 def test_a_server_that_cannot_start_or_dies_or_is_silent(tmp_path):

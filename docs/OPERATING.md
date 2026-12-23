@@ -37,6 +37,8 @@ WantedBy=multi-user.target
 
 `clinic.env` holds the secrets the configuration names (`WHATSAPP_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, an agenda token, and the model's credentials) and nothing else, readable by that user only.
 
+The programs the desk starts are not given that environment. The agenda's `command` and the Codex CLI get a list of it ([`children.py`](../src/ai_frontdesk/children.py)): what a program needs to start (the path, the system's and the user's folders, the temporary folder), the language and the time zone, a proxy and its certificates, and Python's own variables. Besides those, the agenda's command gets the variables `[agenda] env` names, and Codex the ones that begin with `CODEX_` or `OPENAI_`. Neither gets the WhatsApp token, the app secret or another model's key; a variable one of them needs and the list does not have is one to name in `[agenda] env`. Claude Code, when the model is served through the Agent SDK, is the exception: the SDK starts it, with the whole environment of the process.
+
 `GET /health` answers 200 with what is in flight, and 503 once the process is closing: point the monitor at it.
 
 The agenda is another system, and it is not needed to start. `serve` starts without an agenda that does not answer, and the team is told: people are still answered, and what needs the agenda goes to the team. Each pass over the agenda tries it again; from when it answers, the agent has it from each person's next conversation, and the team is told that too. An agenda that goes away while the process runs is opened again when it is next needed. One that answers without the contract's tools stops `serve` at the start, as a configuration error does. `chat` and `check` do not start without it.

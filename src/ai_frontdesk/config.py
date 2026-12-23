@@ -220,6 +220,9 @@ class AgendaConfig:
     url: str = ""
     # the environment variable that holds the bearer token of a server at a URL
     token_env: str = ""
+    # the environment variables a `command` is given, by name, besides what any program needs to start: the
+    # server's own key, say. Nothing else of the desk's environment reaches it
+    env: tuple[str, ...] = ()
     # the subject in which the agent works with the agenda; its mode decides how far (see the README)
     subject: str = "scheduling"
     timeout: float = 30.0
@@ -607,7 +610,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
     agenda = None
     if "agenda" in data:
         a = _table(data, "agenda")
-        _only(a, ("command", "url", "token_env", "subject", "timeout", "history_days", "missed_limit", "notice_hours"), "[agenda]")
+        _only(a, ("command", "url", "token_env", "env", "subject", "timeout", "history_days", "missed_limit", "notice_hours"), "[agenda]")
         command = a.get("command", [])
         if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
             raise ConfigError("[agenda]: `command` must be a list: the program that serves the agenda over MCP, and its arguments")
@@ -616,6 +619,11 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
             raise ConfigError("[agenda]: `url` must be the http(s) address of an MCP server")
         if bool(command) == bool(url):
             raise ConfigError("[agenda]: give `command` or `url`, one of them: where the agenda's MCP server is")
+        env = _phrases(a, "env", "[agenda]")
+        if env and not command:
+            raise ConfigError(
+                "[agenda]: `env` names the environment variables a `command` is given, and a server at a `url` is not started"
+            )
         subject = _text(a, "subject", "[agenda]", "scheduling")
         if subject not in subjects:
             raise ConfigError(f"[agenda]: `subject` names {subject!r}, and [subjects] has none by that name")
@@ -623,6 +631,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
             command=tuple(command),
             url=url,
             token_env=str(a.get("token_env", "")),
+            env=env,
             subject=subject,
             timeout=_number(a, "timeout", "[agenda]", 30.0, float, 1),
             history_days=_number(a, "history_days", "[agenda]", 180, int, 0),

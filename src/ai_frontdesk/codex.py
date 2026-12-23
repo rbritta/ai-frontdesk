@@ -165,7 +165,9 @@ class CodexModel:
         return ModelReply(content=content, stop_reason=stop, usage=turn["usage"], model=self.name)
 
     def _env(self) -> dict:
-        return {**os.environ, "CODEX_HOME": str(self.home)}
+        # what a program needs to start, and Codex's own: its key, where it asks. Never the rest of the desk's
+        # environment, which holds the WhatsApp token and the app secret, and Codex brings a tool that runs code
+        return children.environment(("CODEX_*", "OPENAI_*"), {"CODEX_HOME": str(self.home)})
 
     def _check(self, options: list, work: Path, told: str) -> None:
         """Refuses to go on unless what Codex would send is the instructions and the conversation, and the

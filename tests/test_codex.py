@@ -206,6 +206,25 @@ def test_codex_runs_as_a_model_and_nothing_else(tmp_path):
     assert not Path(run["cwd"]).exists()
 
 
+def test_codex_is_given_its_own_login_and_none_of_the_desks_secrets(tmp_path, monkeypatch):
+    """Codex runs with a tool of its own (`exec`) the connector can only tell it to leave alone, and the desk's
+    environment holds the WhatsApp token, the app secret and another model's key."""
+    for name in ("WHATSAPP_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY", "AGENDA_TOKEN", "OPENAIKEY"):
+        monkeypatch.setenv(name, "s3cret")
+    theirs = {"CODEX_API_KEY": "a key", "OPENAI_BASE_URL": "http://127.0.0.1:9/v1", "HTTPS_PROXY": "http://127.0.0.1:9"}
+    for name, text in {**theirs, "CODEX_HOME": "someone's own folder"}.items():
+        monkeypatch.setenv(name, text)
+    codex = Codex(say("ok"))
+    model_of(codex, tmp_path).respond(system="You are the desk.", tools=TOOLS, messages=HELLO)
+    assert len(codex.checked) == len(codex.asked) == 1
+    for run in codex.runs:  # the check of what it sends, and the request
+        env = {name.upper(): text for name, text in run["env"].items()}
+        assert "s3cret" not in env.values()
+        assert {name: env.get(name) for name in theirs} == theirs, "its login, where it asks, and the way out to the network"
+        assert env["CODEX_HOME"] == str(tmp_path / "codex-home"), "the folder the desk gave it, not the one in the environment"
+        assert "PATH" in env, "a launcher finds what it starts"
+
+
 def test_the_conversation_goes_in_as_json(tmp_path):
     messages = [
         {

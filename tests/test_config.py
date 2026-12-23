@@ -193,6 +193,20 @@ def test_the_agenda_is_a_command_or_a_url():
     refuses(r"\[agenda\]: unknown key 'cmd'; did you mean 'command'", agenda={"cmd": ["x"]})
 
 
+def test_the_variables_an_agenda_command_is_given_are_named():
+    started = {"command": ["npx", "clinic-agenda"], "subject": "information"}
+    assert parse_config(parsed(agenda=started), ".").agenda.env == ()
+    assert parse_config(parsed(agenda={**started, "env": ["CLINIC_KEY", " CLINIC_URL "]}), ".").agenda.env == ("CLINIC_KEY", "CLINIC_URL")
+    refuses(r"\[agenda\]: `env` must be a list of texts", agenda={**started, "env": "CLINIC_KEY"})
+    refuses(r"\[agenda\]: `env` must be a list of texts", agenda={**started, "env": ["CLINIC_KEY", ""]})
+    at_url = {"url": "https://agenda.example.com/mcp", "subject": "information"}
+    refuses(
+        r"`env` names the environment variables a `command` is given, and a server at a `url` is not started",
+        agenda={**at_url, "env": ["K"]},
+    )
+    assert parse_config(parsed(agenda={**at_url, "env": []}), ".").agenda.env == ()
+
+
 def reaching(rule: dict | None = None, messages: dict | None = None, with_agenda: bool = True, **outreach):
     """The minimal configuration with an agenda, one message the desk starts, and what a case changes."""
     data = parsed()

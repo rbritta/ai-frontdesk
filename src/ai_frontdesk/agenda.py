@@ -305,7 +305,9 @@ def open_agenda(config: AgendaConfig, root: str | Path) -> McpAgenda:
     if config.command:
         # "{python}" is the Python that runs the front desk: the one that has this package, whatever the PATH says
         command = [sys.executable if part == "{python}" else part for part in config.command]
-        return McpAgenda(McpClient.stdio(command, cwd=root, timeout=config.timeout))
+        # of the desk's environment the server gets what any program needs, and the variables the configuration names
+        named = {name: os.environ[name] for name in config.env if name in os.environ}
+        return McpAgenda(McpClient.stdio(command, cwd=root, env=named, timeout=config.timeout))
     token = os.environ.get(config.token_env, "") if config.token_env else ""
     return McpAgenda(McpClient.http(config.url, headers={"Authorization": f"Bearer {token}"} if token else None, timeout=config.timeout))
 

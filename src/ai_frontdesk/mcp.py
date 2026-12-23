@@ -34,7 +34,8 @@ class ToolResult:
 
 
 class StdioTransport:
-    """A server started as a child process: one JSON message per line, each way."""
+    """A server started as a child process: one JSON message per line, each way. `env` is what it is given
+    besides what any program needs to start: nothing else of this process's environment reaches it."""
 
     def __init__(self, command: list[str], *, cwd: str | os.PathLike | None = None, env: dict | None = None, timeout: float = 30.0):
         self.timeout = timeout
@@ -42,7 +43,8 @@ class StdioTransport:
             self._process = subprocess.Popen(
                 command,
                 cwd=cwd,
-                env={**os.environ, **(env or {})},
+                # the server is someone else's program: not the desk's token, its app secret or its model's key
+                env=children.environment(extra=env),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 # the server's log is the server's: it goes where this process's errors go
