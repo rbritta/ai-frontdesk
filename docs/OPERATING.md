@@ -70,9 +70,11 @@ Everything is under the deployment's folder:
 The store and the files are health data for a clinic, and so is what the team's notices carry: on WhatsApp a notice brings what the person wrote, and their next and last appointment, to the team's own phones, where `forget` does not reach. The folder should be readable by the service's user only:
 
 ```sh
-chown -R frontdesk: /srv/frontdesk/clinic/.frontdesk
+chown -R frontdesk: /srv/frontdesk/clinic/.frontdesk /srv/frontdesk/clinic/.recall
 chmod -R go-rwx /srv/frontdesk/clinic/.frontdesk
 ```
+
+The index is in the `chown` because it is written by whoever indexes the documents: the desk when it opens, and `check` every time it is run. Run `check` and `chat` as the service's user (`sudo -u frontdesk ai-frontdesk check --config .`). An index another account made, root's for one, is an index the desk reads and cannot write: the desk does not open then, and says why in one line (`[knowledge]: indexing the documents into ... failed`).
 
 Nothing deletes them on a schedule: how long a message or a file stays is the deployment's decision. `ai-frontdesk forget 5 --yes` deletes everything about person #5 (their messages, record, drafts, turns, the files they sent) and says what it deleted; without `--yes` it only says what would go. `ai-frontdesk export 5` prints it all as JSON first (a shell reads `#5` as a comment: write the number alone). Their number is never given to anyone else, so a notice the team still has that says #5 reaches nobody. The appointments the desk had seen stay, without who they were for, so the next pass does not take them for new ones and announce them; a change that waited for the quiet hours to end is dropped. The agenda keeps its own record of them, which is the agenda's to delete: while it still holds their appointments, the desk reads them again at the next pass, with their address, and its reminders go.
 
@@ -97,7 +99,7 @@ What a stop keeps:
 - A stop the process is told of closes it: no new deliveries, what already arrived is answered, and it waits up to a minute for running turns. On Linux and macOS that is SIGTERM (what systemd's stop and `kill` send) and Ctrl+C. On Windows it is Ctrl+C and Ctrl+Break, which a parent process sends as `CTRL_BREAK_EVENT`; Windows has no SIGTERM to send from outside.
 - A stop it is not told of ends it where it is, with no closing: `kill -9` anywhere, and on Windows `taskkill /F`, `Stop-Process`, the Task Manager, and any supervisor that terminates the process instead of sending one of those two. Nothing more is lost than the points above say: what had arrived is in the store, and is answered at the next start.
 
-An upgrade is a new version of the package and a restart. The store adds the columns a newer version needs when it opens; it never drops one. Run `ai-frontdesk check --config .` after an upgrade: it reads the configuration, opens the agenda, and says what the agent is told.
+An upgrade is a new version of the package and a restart. The store adds the columns a newer version needs when it opens; it never drops one. Run `ai-frontdesk check --config .` after an upgrade, as the service's user: it reads the configuration, indexes the documents, opens the agenda, and says what the agent is told.
 
 ## Before real people write to it
 

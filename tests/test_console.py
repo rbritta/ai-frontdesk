@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -599,6 +600,71 @@ def test_check_says_what_is_wrong_with_the_documents_and_the_desk_does_not_open_
     assert main(["check", "--config", str(copy)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert f"error: the documents: clinic: {gone}" in out and out[-1].startswith("the agenda answers, with: "), "the agenda is still read"
+
+
+SOURCE = '[[sources]]\nname = "clinic"\nkind = "folder"\npath = "knowledge"\n'
+
+
+def errors(out: str) -> list[str]:
+    return [line.removeprefix("error: ") for line in out.splitlines() if line.startswith("error: ")]
+
+
+@pytest.mark.parametrize(
+    "settings, offline, why",
+    [
+        # a table of another shape than ai-recall reads, which it has no words for
+        pytest.param('sources = "knowledge"\n', 1, "reading recall.toml failed (ValueError: ", id="the sources are a text"),
+        pytest.param("sources = 3\n", 1, "reading recall.toml failed (TypeError: ", id="the sources are a number"),
+        # an index where none can be made: offline opens nothing, and so does not see it
+        pytest.param(
+            'index = "frontdesk.toml/index.db"\n' + SOURCE,
+            0,
+            "indexing the documents into {index} failed (OperationalError: unable to open database file)",
+            id="the index is under a file",
+        ),
+    ],
+)
+def test_a_knowledge_ai_recall_fails_on_without_words_of_its_own_is_one_line_too(copy, capsys, settings, offline, why):
+    """Only what ai-recall refuses in its own words was said in a line: a `sources` that is no list, or an index
+    that does not open, still ended `check` and the desk's opening in a traceback."""
+    (copy / "recall.toml").write_text(settings, encoding="utf-8")
+    said = "[knowledge]: " + why.format(index=copy / "frontdesk.toml" / "index.db")
+    assert main(["check", "--offline", "--config", str(copy)]) == offline
+    assert [line.startswith(said) for line in errors(capsys.readouterr().out)] == [True] * offline
+    assert main(["check", "--config", str(copy)]) == 1
+    out = capsys.readouterr().out
+    assert [line.startswith(said) for line in errors(out)] == [True]
+    assert out.splitlines()[-1].startswith("the agenda answers, with: "), "the agenda is still read"
+    assert main(["chat", "--config", str(copy), "--scripted", str(copy / "scripted.py")]) == 2
+    assert capsys.readouterr().err.splitlines()[-1].startswith(f"ai-frontdesk: {said}")
+
+
+def test_an_index_this_account_cannot_write_is_one_line_and_no_traceback(copy, capsys, monkeypatch):
+    """`check` indexes the documents, as whoever runs it: run as root, it leaves the service's account an index it
+    reads and cannot write, and the desk then did not open, in a traceback."""
+    import ai_recall
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root writes a file whatever its mode says")
+    assert main(["check", "--config", str(copy)]) == 0
+    made = [path for path in (copy / ".recall").iterdir() if path.is_file()]
+    for path in made:
+        os.chmod(path, stat.S_IREAD)
+    capsys.readouterr()
+    said = f"[knowledge]: indexing the documents into {copy / '.recall' / 'index.db'} failed ("
+    closed, close = [], ai_recall.Recall.close
+    monkeypatch.setattr(ai_recall.Recall, "close", lambda index: closed.append(index) or close(index))
+    try:
+        assert main(["check", "--config", str(copy)]) == 1
+        assert [line.startswith(said) for line in errors(capsys.readouterr().out)] == [True]
+        assert main(["chat", "--config", str(copy), "--scripted", str(copy / "scripted.py")]) == 2
+        assert capsys.readouterr().err.splitlines()[-1].startswith(f"ai-frontdesk: {said}")
+        assert len(closed) == 2, "neither the check nor the desk that did not open left the index open"
+    finally:
+        for path in made:
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    # the index is this account's again: the same check passes
+    assert main(["check", "--config", str(copy)]) == 0
 
 
 def test_open_starts_what_the_configuration_names_and_close_stops_it(copy, caplog):
