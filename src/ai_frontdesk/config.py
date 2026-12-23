@@ -792,7 +792,8 @@ def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
         team=team,
         # the most: past it nobody is answered while the desk waits, and a wait no timer takes answers nobody
         wait_seconds=_number(w, "wait_seconds", "[whatsapp]", defaults.wait_seconds, float, 0.1, 60),
-        tick_minutes=_number(w, "tick_minutes", "[whatsapp]", defaults.tick_minutes, float, 0.1),
+        # a day at most: above what the platform's timer takes, the thread of the passes would die waiting
+        tick_minutes=_number(w, "tick_minutes", "[whatsapp]", defaults.tick_minutes, float, 0.1, 1440),
         templates={k: v.strip() for k, v in templates.items()},
         language=_text(w, "language", "[whatsapp]", defaults.language),
     )

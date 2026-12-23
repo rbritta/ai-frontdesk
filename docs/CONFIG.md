@@ -196,7 +196,7 @@ Each message is one `[[outreach.messages]]`:
 | `verify_env` | `WHATSAPP_VERIFY_TOKEN` | The one with the token Meta sends back when it checks the address. |
 | `api` | `https://graph.facebook.com/v26.0` | The Graph API's address. A stand-in on the machine (`http://127.0.0.1:...`) takes what the desk would send, for [a rehearsal of the channel](OPERATING.md#trying-the-desk). |
 | `wait_seconds` | `8` | Messages one person sends within this many seconds of each other are one turn. What they send while their turn runs is the next one. From `0.1` to `60`: a turn never runs inside Meta's delivery, and `0` is refused; and nobody is answered while the desk waits, so more than a minute is refused too. |
-| `tick_minutes` | `5` | How often the desk makes its pass over the agenda. |
+| `tick_minutes` | `5` | How often the desk makes its pass over the agenda. From `0.1` to `1440`, a day. |
 | `language` | `en_US` | The language code of the templates. |
 
 `[whatsapp.templates]` maps a key of `[messages]` to the name of the template Meta approved for it. [WHATSAPP.md](WHATSAPP.md) has the rest.

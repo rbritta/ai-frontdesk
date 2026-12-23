@@ -1202,11 +1202,21 @@ def test_a_configuration_cannot_ask_for_a_wait_that_never_ends(tmp_path):
             parse_config(parsed(whatsapp={**TABLE, "wait_seconds": wait}), tmp_path)
         assert str(raised.value) == "[whatsapp]: `wait_seconds` must be a number, from 0.1 to 60"
     assert parse_config(parsed(whatsapp={**TABLE, "wait_seconds": 60}), tmp_path).whatsapp.wait_seconds == 60
-    for key, span in (("wait_seconds", "from 0.1 to 60"), ("tick_minutes", "0.1 or more")):
+    for key, span in (("wait_seconds", "from 0.1 to 60"), ("tick_minutes", "from 0.1 to 1440")):
         for written in ("inf", "+inf", "-inf", "nan"):
             with pytest.raises(ConfigError) as raised:
                 parse_config(parsed(whatsapp={**TABLE, **tomllib.loads(f"{key} = {written}")}), tmp_path)
             assert str(raised.value) == f"[whatsapp]: `{key}` must be a number, {span}, and {written.lstrip('+')} is not one"
+
+
+def test_a_configuration_cannot_ask_for_a_pass_a_timer_cannot_wait_for(tmp_path):
+    """A wait above what the platform's timer takes (some 49 days on Windows) killed the thread that makes the
+    passes, and the desk made none. A day is the most: a reminder is told in hours."""
+    for minutes in (1440.5, 71_583, 1e308):
+        with pytest.raises(ConfigError) as raised:
+            parse_config(parsed(whatsapp={**TABLE, "tick_minutes": minutes}), tmp_path)
+        assert str(raised.value) == "[whatsapp]: `tick_minutes` must be a number, from 0.1 to 1440"
+    assert parse_config(parsed(whatsapp={**TABLE, "tick_minutes": 1440}), tmp_path).whatsapp.tick_minutes == 1440
 
 
 def test_the_templates_the_channel_sends_of_its_own_take_only_what_it_has(tmp_path):
