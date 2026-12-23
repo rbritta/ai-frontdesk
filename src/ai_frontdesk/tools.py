@@ -39,6 +39,8 @@ WEEKDAYS_TOO = (
 )
 # where a sentence ends: not after a.m. or p.m., which end a time
 SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
+# a title written short, whose stop ends no sentence: "with Dr. Quinn"
+TITLE = re.compile(r"(?<!\w)(?:dra?|sra?|mrs?|ms|prof)\.$", re.I)
 # an hour said with no word that places it, as a chat writes it: "terça 16h", "16hs", "4 o'clock"  # pt-BR
 SAID_HOUR = re.compile(rf"(?<![\w:.,])(\d{{1,2}})({guards.SAYS_HOUR})", re.I)
 # the words that place an hour as the end of what is asked about: "so you are done by 5", "until 17:00"
@@ -780,7 +782,20 @@ def _names(
     alone: another time, date or weekday in the same sentence ("Monday at 16:00 or Tuesday at 16:30?") makes
     it no ask about one of them, unless it is `also`'s, the appointment a move starts from, or the hour the
     sentence says a visit of `takes` minutes ends at ("so you are done by 5")."""
-    return any(_sentence_names(s, day, at, today, weekdays, also, takes) for s in SENTENCE.split(text))
+    return any(_sentence_names(s, day, at, today, weekdays, also, takes) for s in _sentences(text))
+
+
+def _sentences(text: str) -> list[str]:
+    """A message cut where its sentences end: at the end of a line, or at a stop before a space. Not at the
+    stop of a title ("at 16:00 with Dr. Quinn, or at 17:00 with Dr. Lund?"), and not where a small letter
+    follows ("at 16:00? or 17:00?"): there the same thing is still being said, and it is read as one."""
+    cut, start = [], 0
+    for end in SENTENCE.finditer(text):
+        if TITLE.search(text, start, end.start()) or text[end.end() : end.end() + 1].islower():
+            continue
+        cut.append(text[start : end.start()])
+        start = end.end()
+    return [*cut, text[start:]]
 
 
 def _sentence_names(

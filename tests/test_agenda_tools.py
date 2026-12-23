@@ -571,6 +571,9 @@ def test_the_names_a_business_gives_its_weekdays_are_read_beside_the_ones_the_de
         "Shall I book Tuesday at 4 pm, until 5 pm?",
         "Shall I book Tuesday at 16:00, or can you come by 17:00?",
         "Tuesday at 16:00, or shall I move you to 17:00?",
+        # one sentence, whatever stops are in it: a title's, and one that a small letter goes on after
+        "Tuesday at 16:00 with Dr. Quinn, or at 17:00 with Dr. Lund?",
+        "Tuesday at 16:00? or 17:00?",
     ],
 )
 def test_an_ask_that_names_another_day_or_time_or_none_is_no_ask(ada, agenda, asked):
@@ -645,6 +648,40 @@ def test_an_hour_after_a_word_that_ends_a_visit_is_its_end_only_at_the_visits_le
         "ten minutes past the end"
     )
     assert not tools._names(asked, "2026-03-03", "25:00", date(2026, 3, 2), weekdays, None, 30), "a start that is no hour"
+
+
+@pytest.mark.parametrize("title", ["Dr.", "Dra.", "Sr.", "Sra.", "Mr.", "Mrs.", "Ms.", "Prof.", "DR.", "prof."])
+def test_the_stop_of_a_title_ends_no_sentence(ada, title):
+    """ "Tuesday at 16:00 with Dr." was a sentence of its own, with one day and one hour in it, so two times
+    offered with a title between them were an ask about the first."""
+    weekdays = ada().toolbox._weekdays()
+
+    def asks(text: str) -> bool:
+        return tools._names(text, "2026-03-03", "16:00", date(2026, 3, 2), weekdays)
+
+    assert not asks(f"Tuesday at 16:00 with {title} Quinn, or at 17:00 with {title} Lund?")
+    assert not asks(f"Tuesday at 16:00 with {title}\nQuinn, or at 17:00 with {title}\nLund?"), "a title at the end of a line"
+    assert asks(f"Tuesday at 16:00 with {title} Quinn? We also have 17:00 with {title} Lund."), "the sentence ends after the name"
+
+
+@pytest.mark.parametrize(
+    "asked, asks",
+    [
+        ("Tuesday at 16:00? or 17:00?", False),
+        ("Tuesday at 16:00! or else 17:00.", False),
+        ("Tuesday at 16:00. otherwise 17:00.", False),
+        ("Tuesday at 16:00?\nor 17:00?", False),
+        ("Terça às 16h? às 17h também dá.", False),  # pt-BR
+        ("Tuesday at 16:00? Wednesday at 9:00 is free too.", True),
+        ("Tuesday at 16:00?\nWednesday at 9:00 is free too.", True),
+        ("Tuesday at 16:00?\n- Wednesday at 9:00 is free too.", True),
+        # a word that only ends as a title does
+        ("Tuesday at 16:00 to look at your gums. Wednesday at 9:00 is free too.", True),
+        ("Tuesday at 16:00 for the exams. Wednesday at 9:00 is free too.", True),
+    ],
+)
+def test_a_sentence_goes_on_after_a_stop_that_a_small_letter_follows(ada, asked, asks):
+    assert tools._names(asked, "2026-03-03", "16:00", date(2026, 3, 2), ada().toolbox._weekdays()) is asks, asked
 
 
 def test_a_move_and_a_cancellation_are_asked_with_the_end_of_the_appointment_they_are_about(ada, agenda):
