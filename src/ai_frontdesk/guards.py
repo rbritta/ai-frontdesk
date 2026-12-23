@@ -22,8 +22,9 @@ The prompt asks for the right behavior; these make three of the failures impossi
   "3 mil" and "3 thousand" as 3000, "12x" as 12, "150/visit" as 150. And in words with no currency:  # pt-BR
   a price after a word that prices ("costs sixty"), and any number from a hundred up ("three hundred",
   "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has).  # pt-BR
-  A link needs its site in what the business or a tool wrote, and an e-mail address its whole self there or
-  in what the person wrote, who may give their own;
+  A link needs its site in what the business or a tool wrote, and on a site of many accounts ("wa.me") its
+  account in a link there, and an e-mail address its whole self there or in what the person wrote, who may
+  give their own;
 - a dose or a medicine: "400 mg", "1 g", "two tablets", "every 8 hours", "twice a day" next to any of
   those, and the words the business lists (`sourced_terms`, its medicines and diagnoses) need a source that
   says them, and never come from the person;
@@ -176,12 +177,22 @@ PLACES_INSIDE = re.compile(r"\s(?:às|as|até|ate|to|until|till)\s", re.I)  # pt
 PHONE = re.compile(r"(?<![\w/(])(?:\(\s?)?\+?\d[\d\s().-]{5,}\d(?![\w/])")
 # what a phone number is written with between its digits
 IN_A_PHONE = r"[\s().+-]{0,3}"
+# the sites where the first step of a link's path is whose page it is: another account there is another
+# business's, as much as another site is
+SHARED = ("wa.me", "api.whatsapp.com", "instagram.com", "facebook.com", "t.me", "linktr.ee")
+_SHARED = "|".join(re.escape(site) for site in SHARED)
 # a link and an e-mail address: where a payment goes and a record is sent, and as easy to make up as a price.
-# The full stop after one is the sentence's
-LINK = re.compile(r"(?<![\w@.])(?:https?://|www\.)[^\s<>\"'()\[\]{}]*[^\s<>\"'()\[\]{}.,;:!?]", re.I)
+# The full stop after one is the sentence's. One of those sites is a link with no "http" before it too, as
+# a chat writes it and WhatsApp shows it: "wa.me/12075550142"
+LINK = re.compile(rf"(?<![\w@.])(?:https?://|www\.|(?<!-)(?:{_SHARED})(?=/))[^\s<>\"'()\[\]{{}}]*[^\s<>\"'()\[\]{{}}.,;:!?]", re.I)
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
 # where a host or an address ends in the evidence: "harbor.example" is not written in "harbor.example.evil.example"
 ENDS = r"(?![\w-]|\.\w)"
+# one of those sites wherever the evidence writes it, and what follows it there
+SHARED_LINK = re.compile(rf"(?<![\w.-])(?:www\.)?({_SHARED})([^\s<>\"'()\[\]{{}}]*)", re.I)
+# the number a link that starts a WhatsApp chat is to: "api.whatsapp.com/send?phone=12075550142"
+CHAT = "api.whatsapp.com"
+CHAT_WITH = re.compile(r"phone=(?:\+|%2B)?(\d+)")
 # a dose: an amount of a medicine, or how often to take it. Read before any other number
 DOSE_UNITS = {
     "mg": "mg",
@@ -487,7 +498,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
 
     if not lenient:
         # read first: what a link holds is the link's, and no date or number of the reply's
-        take(LINK, "link", host_of)
+        take(LINK, "link", goes_to)
         take(EMAIL, "email", lambda m: m.group(0).lower())
     take(DOSE, "dose", dose)
     first(DOSE_FROM, "dose", lambda m: dose_of(m.group(1), m.group(3)))
@@ -596,12 +607,31 @@ def times_a_day(m: re.Match) -> str | None:
     return f"{times} a day" if times else None
 
 
-def host_of(m: re.Match) -> str | None:
+def goes_to(m: re.Match) -> str | None:
     """Where a link goes: its host, without "www.". The evidence is searched for that, so a link passes with
-    another page of a site the business named, and not with another site."""
-    reached = re.split(r"[/?#]", re.sub(r"^https?://", "", m.group(0), flags=re.I), maxsplit=1)[0]
+    another page of a site the business named, and not with another site. On a site of many accounts it is
+    the host and the account, "wa.me/12075550142": a link there passes only to an account the evidence links."""
+    reached, rest = re.match(r"([^/?#]*)(.*)", re.sub(r"^https?://", "", m.group(0), flags=re.I)).groups()  # type: ignore[union-attr]
     host = reached.rsplit("@", 1)[-1].split(":")[0].lower().removeprefix("www.").strip(".")
+    if host in SHARED:
+        return f"{host}/{account_of(host, rest)}"
     return host if "." in host else None
+
+
+def account_of(host: str, rest: str) -> str:
+    """Whose page a link on a site of many accounts is, by what follows the host: the first step of the path,
+    and on the link that starts a WhatsApp chat every number it names."""
+    path, _, query = rest.partition("#")[0].partition("?")
+    return "&".join(CHAT_WITH.findall(query)) if host == CHAT else path.strip("/").split("/")[0].lower()
+
+
+def writes_link(text: str, goes: str) -> bool:
+    """Whether a text names where a link goes: the site, and on a site of many accounts a link to that account."""
+    if "/" not in goes:
+        return bool(re.search(rf"(?<![\w-]){re.escape(goes)}{ENDS}", text, re.I))
+    return any(
+        goes == f"{m.group(1).lower()}/{account_of(m.group(1).lower(), m.group(2).rstrip('.,;:!?'))}" for m in SHARED_LINK.finditer(text)
+    )
 
 
 def month_date(m: re.Match) -> str | None:
@@ -955,7 +985,7 @@ def ungrounded(
             ok = any(writes_phone(text, values[0]) for text in (*sources, *said))
         elif kind == "link":
             # the business's to give: a link the person pasted is not one the business vouches for
-            ok = any(re.search(rf"(?<![\w-]){re.escape(values[0])}{ENDS}", text, re.I) for text in sources)
+            ok = any(writes_link(text, values[0]) for text in sources)
         elif kind == "email":
             ok = any(re.search(rf"(?<![\w.+-]){re.escape(values[0])}{ENDS}", text, re.I) for text in (*sources, *said))
         elif kind == "number":

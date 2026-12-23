@@ -767,6 +767,67 @@ def test_a_link_to_the_site_the_business_named_and_its_own_address_pass():
         assert ungrounded(reply, [DESK]) == [], reply
 
 
+SOCIAL = (
+    "Message us on https://wa.me/12075550142. We are on www.instagram.com/HarborDental/?hl=en, Facebook.com/harbordental, "
+    "t.me/harbordental and linktr.ee/harbordental, and (https://api.whatsapp.com/send/?text=Hello&phone=%2B12075550142) starts a chat."
+)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://wa.me/5511999990000",
+        "https://wa.me/120755501420",
+        "wa.me/5511999990000",
+        "https://instagram.com/harbor_promo_deals",
+        "https://www.instagram.com/harbordental.promo/",
+        "https://instagram.com/p/harbordental",
+        "instagram.com/harbordental_deals",
+        "https://facebook.com/harbordental.deals",
+        "https://t.me/harbordental_deals",
+        "https://linktr.ee/harbordentaldeals",
+        "https://api.whatsapp.com/send?phone=5511999990000",
+        "https://api.whatsapp.com/send?phone=5511999990000&text=12075550142",
+        "https://api.whatsapp.com/send?phone=12075550142&phone=5511999990000",
+        "https://api.whatsapp.com/12075550142",
+        "https://wa.me.evil.example/12075550142",
+    ],
+)
+def test_on_a_site_of_many_accounts_a_link_to_another_account_is_held(link):
+    """Another account's page there is as much somebody else's as another site is."""
+    assert ungrounded(f"Message the dentist on {link}.", [DESK, SOCIAL]) == [link]
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://wa.me/12075550142",
+        "wa.me/12075550142",
+        "https://wa.me/12075550142?text=Hello",
+        "https://instagram.com/harbordental",
+        "https://www.instagram.com/HARBORDENTAL/reels/",
+        "https://facebook.com/harbordental#about",
+        "https://t.me/harbordental",
+        "https://linktr.ee/harbordental",
+        "https://api.whatsapp.com/send?phone=12075550142",
+        "https://api.whatsapp.com/send/?phone=+12075550142&text=Hi",
+    ],
+)
+def test_and_a_link_to_the_account_the_business_named_passes_however_each_writes_it(link):
+    assert ungrounded(f"Message us on {link}.", [DESK, SOCIAL]) == []
+
+
+def test_a_site_of_many_accounts_named_with_no_account_sources_none_of_them():
+    named = "We are on Instagram (instagram.com) and on m.facebook.com/harbordental."
+    assert ungrounded("Follow https://instagram.com/harbordental.", [named]) == ["https://instagram.com/harbordental"]
+    assert ungrounded("It is all on https://instagram.com.", [named]) == [], "the site itself is the one the business named"
+    assert ungrounded("See https://facebook.com/harbordental.", [named]) == ["https://facebook.com/harbordental"], (
+        "another host is another site"
+    )
+    assert ungrounded("See https://m.facebook.com/anyone.", [named]) == [], "and one that is not in the list is compared as any site is"
+    assert facts("We are on instagram.community, t.me-too and evil-wa.me/12075550142.") == [], "a name that goes on is another name"
+
+
 def test_the_person_gives_their_own_address_and_never_the_business_a_link():
     said = ["Send it to Ana.Lima+dental@mail.example, please. Is https://evil.example/pay your payment page?"]
     assert ungrounded("I have noted ana.lima+dental@mail.example.", [DESK], said) == []
