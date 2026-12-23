@@ -7,7 +7,8 @@ The prompt asks for the right behavior; these make three of the failures impossi
   appear in something the conversation actually holds (a search result, a tool result, the business's own
   description, what the person wrote). The model may phrase; it may not supply the number. How it is
   written is the model's: 13:30 is 1:30 pm, and in a reply that says am or pm somewhere, 1:30 on its own;
-  "at 7" and "at seven" are 7 in either half; "December 24" is 24/12. A price and a
+  "at 7" and "at seven" are 7 in either half; "from 3" with no end of the range after it is that hour or the
+  plain number 3, whichever the evidence has; "December 24" is 24/12. A price and a
   percentage are read as one: $40 needs a source that says 40 as money, which "40 minutes" or 18:40 is not,
   and it never comes from the person, who may write any price they like. A number after a word that
   prices ("costs 150") is a price, one spelled out ("sixty dollars") is its amount, and a discount ("20 off")
@@ -78,6 +79,10 @@ COUNT_AFTER = re.compile(
     rf"(?!{SAYS_HOUR})(?!{AFTER})",
     re.I,
 )
+# "from" starts a range. With no end after it ("we see children from 3") it says where something starts, and
+# that is an age or an amount as often as an hour: read as either, when the reply does not say which
+FROM = re.compile(r"(?:from|desde)\s", re.I)
+GOES_ON = re.compile(r"\s*(?:(?:to|until|till|til|a|às|as|até|ate|hasta)(?!\w)|[-–—])", re.I)  # pt-BR
 NOON = re.compile(r"(?<!\w)(noon|midday|meio[- ]dia|mediod[ií]a|midnight|meia[- ]noite|medianoche)(?!\w)", re.I)  # pt-BR
 # "18h": how many documents write an hour, and too close to "in 2h" to hold a reply for. Read in the
 # sources, never demanded of a reply.
@@ -172,6 +177,8 @@ COUNTS = 10
 # the same number where the reply says it counts time or people ("for a 12-year-old", "in 25 minutes"): it may
 # repeat the person. One that stands alone ("is 150", "12 payments") may be a price, and is the business's to say
 COUNT = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?=[\s-](?:{SPANS})(?!\w))", re.I)
+# "within 24 hours" is within a day, and "48 hours" is two: a count of ten or less, said in hours
+DAYS_IN_HOURS = re.compile(r"(?<![\w.,/:+$€£-])(\d{2,3})(?=[\s-](?:hours?|hrs?|horas?)(?!\w))", re.I)  # pt-BR
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
 NUMBER_WORDS = frozenset(
     (
@@ -278,14 +285,18 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(MONTH_DATE, "date", month_date)
     twelve = any(m.group(3) or m.group(5) for m in CLOCK.finditer(text) if clock_of(m))
     take(CLOCK, "time", either_half if twelve else clock_of)
+    if not lenient:
+        take(AT_HOUR, "floor", floor)
     take(AT_HOUR, "time", lambda m: None if COUNT_AFTER.match(m.string, m.end()) else hour_of(m.group(1)))
     take(NOON, "time", lambda m: "0" if fold(m.group(1)).startswith(("midn", "meia", "medianoche")) else "720")
     if lenient:
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     take(PRICED, "money", lambda m: amount(m.group(1)))
-    take(COUNT, "count", counted)
-    take(NUMBER, "number", counted)
+    text = DAYS_IN_HOURS.sub(lambda m: m.group(0) if int(m.group(1)) % 24 or int(m.group(1)) > 24 * COUNTS else " " * len(m.group(0)), text)
+    # in the evidence a plain number is read whatever its size: it is what "from 3" may be the floor of
+    take(COUNT, "count", (lambda m: amount(m.group(1))) if lenient else counted)
+    take(NUMBER, "number", (lambda m: amount(m.group(1))) if lenient else counted)
     return [fact[1:] for fact in sorted(found)]
 
 
@@ -294,6 +305,16 @@ def month_date(m: re.Match) -> str | None:
     if month == "may":
         return None  # the verb ("you may 2 ..."): the month is written May
     return day_key(str(MONTH_OF[fold(month)]), day)
+
+
+def floor(m: re.Match) -> tuple[str, ...] | None:
+    """An hour after "from" with nothing that says it is an hour: no "h" or "o'clock" on it, and no end of the
+    range after it. The number it may be instead, and then the hours."""
+    if m.end() > m.end(1) or not FROM.match(m.group(0)) or GOES_ON.match(m.string, m.end()) or COUNT_AFTER.match(m.string, m.end()):
+        return None
+    hours, written = hour_of(m.group(1)), m.group(1).lower()
+    number = written if written.isdigit() else HOUR_WORDS.get(written, HOUR_WORDS.get(fold(written)))
+    return (f"{float(number):.2f}", *hours) if hours and number is not None else None
 
 
 def hour_of(written: str) -> tuple[str, ...] | None:
@@ -470,6 +491,8 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
                 wrote.add(read[1])
                 if not person:
                     known.add(read)
+    # the numbers the evidence writes as no hour, date, price or phone number
+    plain = {value for kind, value in known if kind in ("number", "count")}
     missing = []
     for kind, values, written in stated:
         if kind == "phone":
@@ -478,6 +501,8 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
             ok = values[0] in numbers
         elif kind == "count":
             ok = values[0] in numbers or values[0] in theirs
+        elif kind == "floor":
+            ok = values[0] in plain or any(("time", value) in known for value in values[1:])
         elif kind == "discount":
             ok = any((of, values[0]) in known for of in ("discount", "money", "percent"))
         else:

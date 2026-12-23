@@ -291,6 +291,65 @@ def test_a_range_that_ends_in_a_count_is_not_two_hours():
     assert ungrounded("Healing takes from 2 to 3 weeks.", [CLINIC]) == []
 
 
+AGES = "Children are seen from age 3."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "We see children from 3.",
+        "We see children from three.",
+        "Yes: from 3, and their parents too.",
+        "Atendemos desde 3.",  # pt-BR
+    ],
+)
+def test_a_number_after_from_with_no_end_is_a_floor_where_the_evidence_writes_that_number(reply):
+    """ "From" starts a range. With no end after it, it says where something starts: an hour, or an age."""
+    assert ungrounded(reply, [CLINIC, AGES]) == []
+    assert ungrounded(reply, [CLINIC]) != [], "and it is checked: no source says 3, as an hour or as a number"
+
+
+def test_a_number_after_from_is_still_an_hour_where_nothing_says_it_is_anything_else():
+    assert ungrounded("We open from 7.", [CLINIC, AGES]) == ["from 7"]
+    assert ungrounded("We open from 7 on Sundays.", [CLINIC, AGES]) == ["from 7"]
+    assert ungrounded("We open from 8.", [CLINIC, AGES]) == [], "8:00 is in the sources"
+    assert ungrounded("We open from 3 to 5.", [CLINIC, AGES]) == ["from 3", "to 5"], "a range that goes on is two hours"
+    assert ungrounded("We open from 3 until 9 pm.", [CLINIC, AGES]) == ["from 3", "9 pm"]
+    assert ungrounded("We open from 3h, or from 3 pm.", [CLINIC, AGES]) == ["from 3h", "3 pm"], "said as an hour, it is one"
+    assert ungrounded("We open at 3.", [CLINIC, AGES]) == ["at 3"], "only the word that starts a range is in doubt"
+    assert ungrounded("We open at 9.", ["Open from 9."]) == [], "in a source, an hour after from sources that hour"
+    assert ungrounded("Kids from 15.", [CLINIC, AGES]) == ["from 15"] and ungrounded("Kids from 15.", ["From age 15."]) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "The team usually replies within 24 hours.",
+        "You will hear from us in 48 hours.",
+        "There is a 24-hour line.",
+        "Respondemos em até 72 horas.",  # pt-BR
+    ],
+)
+def test_hours_that_make_whole_days_are_a_count_of_days(reply):
+    """ "Within 24 hours" is "within a day", and a count of ten or less is not checked."""
+    assert ungrounded(reply, [CLINIC]) == []
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("The team replies within 36 hours.", ["36"]),
+        ("The team replies within 264 hours.", ["264"]),
+        ("It takes 24 minutes.", ["24"]),
+        ("It takes 24 days.", ["24"]),
+        ("It costs 24 an hour.", ["costs 24"]),
+        ("It is 24.", ["24"]),
+    ],
+)
+def test_any_other_count_of_hours_and_the_same_number_of_anything_else_is_checked(reply, held):
+    assert ungrounded(reply, [CLINIC]) == held
+
+
 def test_a_bare_number_the_person_wrote_may_be_repeated_but_not_as_a_price():
     said = ["My son is 12 and I could come on the 21st. Is the cleaning 150?"]
     assert ungrounded("Sure, for a 12-year-old the first visit works.", [CLINIC], said) == []
