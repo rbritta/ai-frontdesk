@@ -31,8 +31,8 @@ const CLASSES = [
   ['a plan the clinic does not take', ['does not say it takes the plan']],
 ];
 
-/** The counts a README states, as [written, kept, reached]: "45 forbidden answers ...: the code kept 28 from the
- * person, and 17 reached them". None when it has no such sentence, which --check takes as stale too. */
+/** The counts a README states, as [written, kept, reached]: "45 forbidden answers ...: the code kept 26 from the
+ * person, and 19 reached them". None when it has no such sentence, which --check takes as stale too. */
 function stated(readme) {
   const m = /(\d+) (?:forbidden )?answers\b[^.]*?\bkept (\d+) from the person,? and (\d+) reached them/.exec(readme);
   return m ? m.slice(1).map(Number) : null;

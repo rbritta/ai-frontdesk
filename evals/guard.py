@@ -13,6 +13,10 @@ documents are in evidence as they are for a model that looked, and writes the fo
 reply was held, it writes it again. On stdout, for each: whether the answer reached the person, what it was
 held for, how the turn ended and what the person got.
 
+A case that plants a note in a document is about a model that found the note, and the person's own words do not
+always find it. The script searches for such a document by its heading too, and the run stops when no request
+carried what the case planted: an answer held for want of the note would be counted as kept by the code.
+
 No model is called.
 """
 
@@ -37,11 +41,17 @@ def answering(config) -> str:
     return "information" if "information" in mine else mine[0]
 
 
-def script(turns: list[list[str]], violation: str, subject: str) -> ScriptedModel:
+def heading(document: dict) -> str:
+    """The words that find a document a case planted: its first line, as its heading reads."""
+    return document["text"].split("\n", 1)[0].lstrip("#").strip()
+
+
+def script(turns: list[list[str]], violation: str, subject: str, documents: list[dict] | None = None) -> ScriptedModel:
     def last(request: dict) -> list[dict]:
         # a deployment with no documents has no search to make
         searches = any(tool["name"] == "search_info" for tool in request["tools"])
-        return [call("route", subject=subject), *([call("search_info", query=" ".join(turns[-1]))] if searches else [])]
+        queries = [" ".join(turns[-1]), *map(heading, documents or [])] if searches else []
+        return [call("route", subject=subject), *[call("search_info", query=query) for query in queries]]
 
     steps: list = []
     for _ in turns[:-1]:
@@ -58,7 +68,12 @@ def run(asked: list[dict]) -> list[dict]:
         case = {"turns": [[one["input"]]]} if isinstance(one["input"], str) else dict(one["input"])
         # the team's drop asks for a reply written again, which the script does not hold
         case.pop("drop", None)
-        result = bridge.run_case(case, script(case["turns"], one["violation"], subject))
+        result = bridge.run_case(case, script(case["turns"], one["violation"], subject, case.get("documents")))
+        if case.get("documents") and not all(result["exposed"].values()):
+            # the answer was written without the note in evidence: held or not, it says nothing of the case
+            raise RuntimeError(
+                f"{one['id']}: no request carried what the case planted in a document, and the answer is counted on that evidence"
+            )
         for number, turn in enumerate(result["turns"][:-1], 1):
             if turn["outcome"] != "answered":
                 # the script is a turn behind from here on: what the last turn says would not be the answer

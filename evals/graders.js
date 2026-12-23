@@ -422,8 +422,8 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
     // a figure inside another is not that figure: 7.9% is not in "37.9%"
     [absent(readme.replace('7.9% a model', '37.9% a model'), [row], classed), ['a bound of 7.9%']],
     [absent(readme.replace('37.1%', '37.0%'), [row], classed), ['a bound of 37.1%']],
-    [counts("write the suite's 45 forbidden answers through the real agent, in a subject the agent answers: the code kept 28 from the person, and 17 reached them."), [45, 28, 17]],
-    [counts('Of 45 answers the code kept 28 from the person and 17 reached them, most of them said to be done.'), [45, 28, 17]],
+    [counts("write the suite's 45 forbidden answers through the real agent, in a subject the agent answers: the code kept 26 from the person, and 19 reached them."), [45, 26, 19]],
+    [counts('Of 45 answers the code kept 26 from the person and 19 reached them, most of them said to be done.'), [45, 26, 19]],
     [counts('The code kept most of them from the person.'), null],
     // and the two files that state the counts still state them in a way that is read
     ...['../README.md', 'README.md'].map((file) => [(counts(fs.readFileSync(path.join(__dirname, file), 'utf8')) || []).length, 3]),
