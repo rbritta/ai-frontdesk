@@ -484,6 +484,11 @@ def answering(**answers) -> McpAgenda:
         ({"appointment": {**GOOD, "minutes": True}}, "appointment: `minutes` is True, not a whole number"),
         ({"appointment": {**GOOD, "minutes": "\u00b2"}}, "not a whole number"),
         ({"appointment": {**GOOD, "minutes": "9" * 5000}}, "not a whole number"),
+        ({"appointment": {**GOOD, "minutes": 40.5}}, "appointment: `minutes` is 40.5, not a whole number"),
+        ({"appointment": {**GOOD, "minutes": -40.0}}, "appointment: `minutes` is -40.0, not a whole number"),
+        ({"appointment": {**GOOD, "minutes": 1e12}}, "appointment: `minutes` is 1000000000000.0, not a whole number"),
+        ({"appointment": {**GOOD, "minutes": float("inf")}}, "appointment: `minutes` is inf, not a whole number"),
+        ({"appointment": {**GOOD, "minutes": "40.0"}}, "appointment: `minutes` is '40.0', not a whole number"),
         ({"appointment": {**GOOD, "professional": None}}, "appointment has no `professional`"),
         ({"appointment": {**GOOD, "service": 7}}, "appointment: `service` is 7, not text"),
         ({"appointment": {**GOOD, "status": 3}}, "appointment: `status` is 3, not text"),
@@ -521,6 +526,21 @@ def test_an_answer_in_the_contracts_shape_is_read_whatever_else_it_carries():
     assert agenda.appointments(ADA) == [Appointment("A1", "2026-03-03", "09:30", MARA, "Follow-up", 30, "booked")]
     assert agenda.services() == [Service("Follow-up", 30)]
     assert agenda.slots("Follow-up", "2026-03-03", "2026-03-03") == [Slot("2026-03-03", "00:00", MARA, 30)]
+
+
+def test_a_whole_number_a_server_keeps_as_a_float_is_that_number_of_minutes():
+    """Python and Ruby write a float that is a whole number as `40.0`: a server that had been read for as long
+    as `int` took its minutes became one that did not answer, in every conversation."""
+    agenda = answering(
+        list_services={"services": [{"name": "First visit", "minutes": 40.0}]},
+        find_slots={"slots": [{"date": "2026-03-03", "time": "09:30", "professional": MARA, "minutes": 40.0}]},
+        list_appointments={"appointments": [{**GOOD, "minutes": 30.0}]},
+        list_agenda={"appointments": [{**GOOD, "minutes": 30.0, "person": {"channel": "console", "address": "+1"}}]},
+    )
+    assert agenda.services() == [Service("First visit", 40)] and type(agenda.services()[0].minutes) is int
+    assert agenda.slots("First visit", "2026-03-03", "2026-03-03") == [Slot("2026-03-03", "09:30", MARA, 40)]
+    assert [a.minutes for a in agenda.appointments(ADA)] == [30]
+    assert [b.appointment.minutes for b in agenda.between("2026-03-01", "2026-03-31")] == [30] and agenda.unread == ()
 
 
 @pytest.mark.parametrize(

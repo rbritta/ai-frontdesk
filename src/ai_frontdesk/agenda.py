@@ -450,8 +450,10 @@ def _real(kind: re.Pattern, value: str) -> bool:
 
 def _whole(value: object) -> bool:
     """Whether a value is a whole number as `int` reads it, in digits or as text, and of a size a length in
-    minutes could have."""
-    return not isinstance(value, bool) and isinstance(value, (int, str)) and str(value).isdecimal() and len(str(value)) < 10
+    minutes could have. So is the float some systems keep a whole number in, which they write as 40.0."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return isinstance(value, (int, str)) and str(value).isdecimal() and len(str(value)) < 10
 
 
 def unread(booked: Booked) -> Unread | None:
