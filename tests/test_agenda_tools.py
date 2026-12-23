@@ -8,7 +8,7 @@ import json
 import pytest
 
 from ai_frontdesk import Inbound
-from ai_frontdesk.agenda import AgendaError, Person
+from ai_frontdesk.agenda import AgendaError, Person, Reopening
 from ai_frontdesk.mcp import McpError
 from ai_frontdesk.testing import call, say
 
@@ -47,7 +47,7 @@ def ada(desk_of, agenda):
     """A desk with the agenda, and a registered person at +1: `desk = ada(step, step, ...)`."""
 
     def make(*steps, registered=True, **options):
-        desk = desk_of(*steps, agenda=agenda, **options)
+        desk = desk_of(*steps, **{"agenda": agenda, **options})
         contact = desk.store.contact("console", "+1")
         if registered:
             desk.store.save_registration(contact.id, RECORD)
@@ -539,8 +539,23 @@ def test_the_agenda_gets_the_name_and_the_fields_the_business_asked_for(ada, age
 # --- a change the agenda did not answer
 
 
-def unanswered(ada, agenda, *, made: bool, readable: bool = True):
-    """A booking whose call to the agenda gets no answer: made or not, and the agenda readable afterwards or not."""
+class Behind:
+    """The agenda as a server a deployment names: whatever opens it again reaches the same one, and closing
+    the connection does not end it."""
+
+    def __init__(self, agenda):
+        self._agenda = agenda
+
+    def __getattr__(self, name):
+        return getattr(self._agenda, name)
+
+    def close(self) -> None:
+        pass
+
+
+def unanswered(ada, agenda, *, made: bool, readable: bool = True, through=None):
+    """A booking whose call to the agenda gets no answer: made or not, and the agenda readable afterwards or not.
+    `through` is what the desk reaches the agenda by, when it is not the agenda itself."""
     book, read = agenda.book, agenda.appointments
     tried = []
 
@@ -562,6 +577,7 @@ def unanswered(ada, agenda, *, made: bool, readable: bool = True):
         [say("Tuesday, 2026-03-03, at 16:00: shall I book it?")],
         [route(), call("book_appointment", **TUESDAY_4PM)],
         [say("Done.")],
+        **({"agenda": through} if through is not None else {}),
     )
     desk.receive(Inbound("+1", "a first visit tomorrow afternoon?"))
     desk.receive(Inbound("+1", "16:00"))
@@ -587,6 +603,81 @@ def test_a_booking_nobody_can_tell_was_made_goes_to_the_team_as_unknown(ada, age
     desk, result = unanswered(ada, agenda, made=True, readable=False)
     assert result["status"] == "not known" and "Tell the person nothing about it" in result["why"]
     assert any("whether it was made is not known" in (n.text or "") for n in desk.operator.take())
+
+
+@pytest.fixture
+def reopened(agenda):
+    """The agenda as `Frontdesk.open` reaches it: through `Reopening`, which holds off a server that did not
+    answer. `reopened.opened` are the connections it made."""
+    opened: list[Behind] = []
+    through = Reopening(lambda: opened.append(Behind(agenda)) or opened[-1])
+    through.opened = opened
+    return through
+
+
+def test_a_change_that_got_no_answer_is_read_back_through_the_agenda_the_desk_opens(ada, agenda, reopened):
+    desk, result = unanswered(ada, agenda, made=True, through=reopened)
+    assert result["status"] == "booked" and result["appointment"]["id"] == "A001"
+    assert changed(desk) == [("booked", "A001", 31.0)]
+    assert len(reopened.opened) == 2 and reopened.down is None, "opened again for the read, and it stays open"
+
+
+def test_a_change_the_agenda_did_not_make_is_read_back_through_it_too(ada, agenda, reopened):
+    _, result = unanswered(ada, agenda, made=False, through=reopened)
+    assert result["status"] == "not done" and "nothing changed" in result["why"]
+
+
+def test_an_agenda_that_does_not_answer_the_read_either_is_then_held_off(ada, agenda, reopened):
+    desk, result = unanswered(ada, agenda, made=True, readable=False, through=reopened)
+    assert result["status"] == "not known" and any("is not known" in (n.text or "") for n in desk.operator.take())
+    with pytest.raises(McpError, match="the agenda is not answering"):
+        reopened.services()
+    assert len(reopened.opened) == 2, "two calls in a row with no answer: the third is not tried so soon"
+
+
+def test_only_one_call_is_tried_at_once_after_one_the_agenda_did_not_answer(agenda):
+    class Server(Behind):
+        """One that answers or not, as the test says, and counts what it was asked."""
+
+        answers = True
+        asked = 0
+
+        def services(self):
+            Server.asked += 1
+            if not Server.answers:
+                raise McpError("the server did not answer list_services in 30 s")
+            return agenda.services()
+
+    def refused(reopening) -> bool:
+        """Whether a call was refused without the server being asked."""
+        asked = Server.asked
+        with pytest.raises(McpError):
+            reopening.services()
+        return Server.asked == asked
+
+    down = Reopening(lambda: Server(agenda), pause=60)
+    assert down.services()
+    Server.answers = False
+    assert not refused(down), "the open agenda is asked"
+    assert not refused(down), "and asked once more at once: the answer may have been lost, not the server"
+    assert refused(down) and refused(down), "then the pause holds: a server that is down is not asked at every call"
+    Server.answers = True
+    assert refused(down), "even when it would answer"
+
+    back = Reopening(lambda: Server(agenda), pause=60)
+    assert back.services()
+    Server.answers = False
+    assert not refused(back)
+    Server.answers = True
+    assert back.services() and back.down is None, "the call tried at once found it: nothing is held off"
+    Server.answers = False
+    assert not refused(back) and not refused(back) and refused(back), "and the next time it fails, one call more is tried again"
+
+    never = Reopening(lambda: (_ for _ in ()).throw(McpError("refused")), pause=60)
+    with pytest.raises(McpError, match="refused"):
+        never.services()
+    with pytest.raises(McpError, match=r"the agenda is not answering \(refused\)"):
+        never.services()  # one that could not be opened gets no second try: nothing was asked of it
 
 
 def test_what_the_agenda_refuses_in_any_tool_is_its_own_reason(ada, agenda):

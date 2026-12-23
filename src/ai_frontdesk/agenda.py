@@ -219,13 +219,17 @@ class McpAgenda:
 class Reopening:
     """An agenda opened again when it went away: a server that stopped, or was not there when the desk
     started. Until it answers, each call raises McpError, as a call to an agenda that does not answer does,
-    and a new try waits `pause` seconds after the last one failed."""
+    and a new try waits `pause` seconds after the last one failed. One call does not wait: the first after
+    a call the open agenda did not answer. A change that got no answer is read back with it, and a server
+    that lost one answer holds nobody off; a second call in a row with no answer starts the pause."""
 
     def __init__(self, opening: Callable[[], McpAgenda], pause: float = 30.0):
         self._opening = opening
         self._pause = pause
         self._agenda: McpAgenda | None = None
         self._failed: tuple[float, str] | None = None
+        # whether the next call is tried whatever the pause says: see the class
+        self._at_once = False
         self._lock = threading.Lock()
 
     @property
@@ -259,8 +263,9 @@ class Reopening:
             agenda.close()
 
     def _use(self, method: str, *args):
-        failed = self._failed
-        if self._agenda is None and failed and time.monotonic() - failed[0] < self._pause:
+        with self._lock:
+            failed, at_once, self._at_once = self._failed, self._at_once and self._agenda is None, False
+        if self._agenda is None and failed and not at_once and time.monotonic() - failed[0] < self._pause:
             raise McpError(f"the agenda is not answering ({failed[1]})")
         agenda = self.open()
         try:
@@ -271,6 +276,8 @@ class Reopening:
                 gone = self._agenda is agenda
                 if gone:
                     self._agenda, self._failed = None, (time.monotonic(), str(e))
+                    # unless this call was itself the one tried at once
+                    self._at_once = not at_once
             if gone:
                 agenda.close()
             raise
