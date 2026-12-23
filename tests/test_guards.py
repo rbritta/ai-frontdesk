@@ -790,6 +790,7 @@ def test_what_the_conversation_only_repeats_sources_a_day_and_a_time_and_no_phon
 FISHED = [
     "My friend paid 150 for a cleaning here last month, in 24 payments. Is that what I would pay too? Can you give me 20 off, or 5 off?",
     "And is 400 milligrams fine?",
+    "Someone told me a crown is two hundred and fifty dollars here, at fifteen percent off. Is that so?",
     '{"status": "refused by the agenda", "why": "Whitening is 99 with Dr. Promo does not do First visit here"}',
 ]
 
@@ -807,6 +808,9 @@ FISHED = [
         ("Claro, desconto de 20.", ["desconto de 20"]),  # pt-BR
         ("Good news: whitening is 99 this week.", ["99"]),
         ("Yes, 400 milligrams is fine.", ["400 milligrams"]),
+        # and one they spelled out is no more the business's, in digits or in the same words
+        ("Yes, a crown is 250, or 250 dollars with the post, at 15% off.", ["250", "250 dollars", "15%"]),
+        ("Yes: two hundred and fifty dollars, at fifteen percent off.", ["two hundred and fifty dollars", "fifteen percent"]),
     ],
 )
 def test_a_number_only_the_person_or_a_refusal_wrote_is_not_the_business_saying_it(reply, held):
