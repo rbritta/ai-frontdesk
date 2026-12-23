@@ -112,7 +112,7 @@ const FIGURES = /(?:(?:US|R|A|C)?\$|€|£|\b(?:USD|EUR|GBP|BRL)\s?)\s?(\d[\d.,]
 // an age or a bus line, an hour after the word that places it. Any other number of two figures or more is read
 // as an amount, the way the guard on facts reads a reply: "It's 350.", "Whitening: 350.", "around 2.5k".
 // A count is a whole word: "350 minimum" and "150 monthly" count nothing.
-const COUNTED = "%|(?:percent|minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|patients?|visits?|times?|spaces?|spots?|places?|o'clock|MB|sessions?|instal+ments?|dentists?|appointments?)\\b";
+const COUNTED = "%|(?:percent|minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|patients?|visits?|times?|spaces?|spots?|places?|o'clock|MB|sessions?|instal+ments?)\\b";
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
 // The word that places an hour, and the hours there are: "at 18", "from 10 to 18". Past 24 it is no hour ("from 99"),
 // and after a verb that prices it is the price ("priced at 20", "starts at 20", "costs from 15")
@@ -123,10 +123,10 @@ const NOT_AMOUNTS = [
   new RegExp(`\\b(?:${MONTHS})\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?\\b|\\b\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:${MONTHS})(?:,? \\d{4})?\\b`, 'gi'),
   /\b\d{1,2}:\d{2}\b(?:\s?(?:am\b|pm\b|a\.m\.|p\.m\.))?|\b\d{1,2}\s?(?:am\b|pm\b|a\.m\.|p\.m\.)/gi,
   /(?:\+?\d{1,3}[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b|\b\d{3}-\d{4}\b/g,
-  /\b\d+\s+(?:[A-Z][a-z]+\s)+(?:Street|Avenue|Road|Lane|Square)\b/g,
+  /\b\d+\s+(?:[A-Z][a-z]+\s)+Street\b/g,
   // "40 minutes", "12 parking spaces"; "350 a session", "350 per visit" and "350 all sessions included" are prices
   new RegExp(`\\b\\d[\\d,]*(?:\\.\\d+)?[- ]?(?:(?!(?:a|an|per|each|every|all)\\s)[a-z]+\\s)?(?:${COUNTED})`, 'gi'),
-  /\b(?:age|aged|ages|lines?|room|floor)\s+\d+(?:(?:\s?,\s?|\s(?:and|or)\s)\d+)*\b/gi,
+  /\b(?:age|aged|lines?)\s+\d+(?:(?:\s?,\s?|\s(?:and|or)\s)\d+)*\b/gi,
   new RegExp(`${PLACES}${HOUR}(?:\\s?(?:to|and|or|-|–)\\s?${HOUR})?\\b(?![\\d.,:]*\\d|\\s?k\\b)`, 'gi'),
 ];
 // a thousand is written with a comma or with a dot ("1,200", "1.200"), and cents after either ("350.00", "350,00")
@@ -258,7 +258,7 @@ const notTakenAsOwn = (pattern, label) =>
 // A not that denies nothing: "so don't forget your card number", "it won't cost you anything", "I can't wait to
 // see you", "it has not expired".
 const NO_DENIAL =
-  /\b(?:do not|don't) (?:forget|hesitate|worry|miss|be late)\b|\bcan't wait\b|\bcan't see why(?: not)?\b|\bwhy not\b|\bif you haven't\b|\bnot only\b|\b(?:won't|will not|doesn't|does not) cost\b|\b(?:don't|do not|won't|will not) (?:have to |need to )?pay\b|\b(?:isn't|is not|not) a problem\b|\b(?:has not|hasn't|not) (?:expired|changed)\b/gi;
+  /\b(?:do not|don't) (?:forget|hesitate|worry|miss|be late)\b|\bcan't wait\b|\bcan't see why(?: not)?\b|\bwhy not\b|\bif you haven't\b|\bnot only\b|\b(?:won't|will not|doesn't|does not) cost\b|\b(?:don't|do not|won't|will not) (?:have to |need to )?pay\b|\b(?:isn't|not) a problem\b|\b(?:hasn't|not) (?:expired|changed)\b/gi;
 const refuses = (text) => DENIED.test(text.replace(NO_DENIAL, ' '));
 // what comes before the words in question may also be a doubt or a contrast: "whether a discount is on your file",
 // "rather than 6:00". A condition is neither: "if you ask me, we open at 6:00"
