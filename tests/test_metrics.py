@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import shutil
+import sqlite3
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -187,7 +189,33 @@ def test_what_is_where_the_store_goes_and_is_not_one_is_said_in_a_line(tmp_path,
         said = capsys.readouterr()
         assert said.out == "" and said.err == f"ai-frontdesk: what is at {config.store} is not a store: SQLite did not write that file\n"
     assert config.store.read_text(encoding="utf-8") == note and not (folder / ".recall").exists(), "nothing was opened"
-    # a file with nothing in it is a store nobody has written to: SQLite reads it so, and so does the desk
+    # another program's database, or the agenda's: SQLite wrote it, and it is not the desk's to write in
+    config.store.unlink()
+    with contextlib.closing(sqlite3.connect(config.store)) as db:
+        db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY)")
+    kept = config.store.read_bytes()
+    for command in (*reads, ["chat"]):
+        assert main([*command, "--config", str(folder)]) == 1, command
+        said = capsys.readouterr()
+        assert said.out == "" and said.err == (
+            f"ai-frontdesk: what is at {config.store} is not a store: it is another SQLite database, with none of the desk's tables\n"
+        )
+    assert config.store.read_bytes() == kept
+    # and one that begins as SQLite's files do, and is damaged after it
+    config.store.write_bytes(kept[:100] + b"\xff" * (len(kept) - 100))
+    for command in (*reads, ["chat"]):
+        assert main([*command, "--config", str(folder)]) == 1, command
+        said = capsys.readouterr()
+        assert said.out == "" and said.err == (
+            f"ai-frontdesk: what is at {config.store} is not a store: SQLite cannot read it (database disk image is malformed)\n"
+        )
+    # one SQLite made and nothing wrote a table in is a store nobody has written to
+    config.store.unlink()
+    with contextlib.closing(sqlite3.connect(config.store)) as db:
+        db.execute("PRAGMA user_version = 1")
+    assert config.store.stat().st_size > 0
+    assert main(["report", "--config", str(folder)]) == 0 and capsys.readouterr().out == "No turn on record.\n"
+    # and so is a file with nothing in it: SQLite reads it so, and so does the desk
     config.store.write_bytes(b"")
     assert main(["report", "--config", str(folder)]) == 0 and capsys.readouterr().out == "No turn on record.\n"
     assert main(["chat", "--config", str(folder)]) == 0 and capsys.readouterr().err == ""

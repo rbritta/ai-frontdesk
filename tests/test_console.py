@@ -274,6 +274,7 @@ def test_chat_with_a_script_tries_the_desk_with_no_model(tmp_path, monkeypatch, 
             id="what it raises takes two lines",
         ),
         pytest.param("raise RuntimeError\n", "RuntimeError", id="what it raises says nothing"),
+        pytest.param("import sys\nsys.exit('no replies yet')\n", "SystemExit: no replies yet", id="it ends the program"),
         pytest.param("raise KeyError('replies')\n", "KeyError: 'replies'", id="what it raises is a kind the command raises too"),
     ],
 )

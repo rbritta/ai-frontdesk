@@ -1462,6 +1462,15 @@ def test_on_windows_a_program_that_asks_to_share_the_port_does_not_get_it(channe
         first.server_close()
 
 
+@pytest.mark.parametrize("port", ["99999", "-1", "http", "80.5"])
+def test_a_port_that_is_none_is_refused_as_an_option_is(capsys, port):
+    """Past the last port there is, the server was made all the same and ended in a traceback."""
+    with pytest.raises(SystemExit) as stopped:
+        main(["serve", "--config", str(CLINIC), "--port", port])
+    assert stopped.value.code == 2
+    assert f"argument --port: '{port}' is no port: it is a whole number from 0 to 65535" in capsys.readouterr().err
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives one address of a port to a socket while another has them all")
 def test_on_windows_a_port_held_on_every_address_is_not_given_away_on_one_of_them(channel_of):
     """With `--host 0.0.0.0` the webhook listens on every address. Windows gives a socket that comes later one

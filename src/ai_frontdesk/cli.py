@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import io
 import signal
+import sqlite3
 import sys
 import threading
 
@@ -48,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     whatsapp.add_argument(
         "--host", default="127.0.0.1", help="where to listen (default: 127.0.0.1, behind a proxy or a tunnel that speaks TLS)"
     )
-    whatsapp.add_argument("--port", type=int, default=8090)
+    whatsapp.add_argument("--port", type=port, default=8090)
     whatsapp.add_argument(
         "--scripted",
         metavar="FILE",
@@ -263,9 +265,17 @@ def unwritten(config) -> bool:
     return True
 
 
+def port(written: str) -> int:
+    """The number of a port, 0 for one the system chooses."""
+    if not written.isascii() or not written.isdigit() or int(written) > 65535:
+        raise argparse.ArgumentTypeError(f"{written!r} is no port: it is a whole number from 0 to 65535")
+    return int(written)
+
+
 def misplaced(config) -> bool:
-    """True, and said, when what is where the store goes is not one: a folder, or a file SQLite did not write.
-    SQLite refuses to open either, and its refusal is a traceback."""
+    """True, and said, when what is where the store goes is not one: a folder, a file SQLite did not write or
+    cannot read, or the database of something else. The first ones end in a traceback when they are opened,
+    and the last would be written in."""
     why = None
     if config.store.is_dir():
         why = "it is a folder"
@@ -275,9 +285,23 @@ def misplaced(config) -> bool:
         # every file SQLite writes starts with these; and one with nothing in it is a store nobody has written to
         if start and start != b"SQLite format 3\x00":
             why = "SQLite did not write that file"
+        elif start:
+            why = _other(config.store)
     if why:
         print(f"ai-frontdesk: what is at {config.store} is not a store: {why}", file=sys.stderr)
     return why is not None
+
+
+def _other(path) -> str | None:
+    """Why a database is not the desk's, when it is not. It is read, and not written in."""
+    try:
+        with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+            tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    except sqlite3.OperationalError:
+        return None  # busy, or not to be opened now: whoever opens it next says so
+    except sqlite3.DatabaseError as e:
+        return f"SQLite cannot read it ({e})"
+    return "it is another SQLite database, with none of the desk's tables" if tables and "contacts" not in tables else None
 
 
 def corrections(config, since: str | None) -> int:
@@ -383,9 +407,9 @@ def scripted(path: str):
         raise _Unscripted("no file was named: its value is empty")
     try:
         found = runpy.run_path(path).get("model")
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         # the file is its user's code, and anything may come out of running it: an import left out, a name
-        # with a typo, a file that is not there. Its kind and its words, in the one line the refusal has
+        # with a typo, a file that is not there, the program's end. Its kind and its words, in the one line the refusal has
         said = " ".join(str(e).split())
         raise _Unscripted(f"{type(e).__name__}: {said}" if said else type(e).__name__) from e
     if not hasattr(found, "respond"):
