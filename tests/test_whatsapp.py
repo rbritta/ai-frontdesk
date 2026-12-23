@@ -975,6 +975,21 @@ def test_a_body_too_large_or_of_no_stated_length_is_refused_unread(listening):
     assert channel.desk.model.requests == []
 
 
+def test_a_stated_length_that_is_no_number_is_refused_with_an_answer_too(listening):
+    """`str.isdigit` takes "²" for a digit and `int` does not, and `int` gives up on thousands of digits: either was
+    an error in the request's thread and no answer at all, to anyone who asked: it comes before the signature."""
+    _, at = listening()
+    host, port = at.removeprefix("http://").split(":")
+    for stated, status in (("\u00b2", 411), ("1\u00b2", 411), ("9" * 5000, 413), ("9" * 19, 413)):
+        connection = http.client.HTTPConnection(host, int(port), timeout=10)
+        connection.putrequest("POST", "/webhook")
+        connection.putheader("Content-Length", stated)
+        connection.endheaders()
+        assert connection.getresponse().status == status, stated[:20]
+        connection.close()
+    assert ask(f"{at}/webhook", b"{}", {"X-Hub-Signature-256": sign(b"{}")})[0] == 200, "and a delivery after them is taken as ever"
+
+
 def test_a_fault_while_reading_a_delivery_is_a_500_and_is_logged(listening, monkeypatch, caplog):
     channel, at = listening()
     monkeypatch.setattr(channel, "webhook", lambda body, signature: 1 / 0)

@@ -29,6 +29,7 @@ import re
 from .agent import Frontdesk, Outbound
 from .config import COMMANDS, TeamConfig, name_in
 from .metrics import NEEDED_A_PERSON
+from .numerals import whole
 from .operator import Notice, Waiting
 from .store import Contact
 
@@ -222,7 +223,7 @@ class TeamDesk:
             if rest.startswith("#"):
                 return ["\n".join(card(desk, self._person(rest)))], []
             try:  # a bare number is the desk's number for a person, or else a piece of a phone number
-                return ["\n".join(card(desk, desk.person(int(rest))))], []
+                return ["\n".join(card(desk, desk.person(number(rest, "a person"))))], []
             except (ValueError, LookupError):
                 found = desk.store.find_contacts(rest)
             return ["\n".join(who(c, words) for c in found) if found else words.text("nobody", text=rest)], []
@@ -243,9 +244,10 @@ def parted(text: str) -> tuple[str, str]:
 
 def number(text: str, what: str) -> int:
     """`12` or `#12` as a number; anything else is the team's slip, said back to them."""
-    if not text.lstrip("#").isdigit():
+    found = whole(text.lstrip("#"))
+    if found is None:
         raise ValueError(f"{what} goes by its number, and {text!r} is not one")
-    return int(text.lstrip("#"))
+    return found
 
 
 def guidance(g: dict, team: TeamConfig = PLAIN) -> str:

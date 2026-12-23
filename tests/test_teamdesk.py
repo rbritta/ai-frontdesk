@@ -268,6 +268,24 @@ def test_anything_else_shows_what_can_be_written(desk_of):
     assert HELP.splitlines()[0].startswith("    queue") and "clear [#5]" in HELP and len(HELP.splitlines()) == 13
 
 
+def test_what_is_written_for_a_number_and_is_none_is_the_teams_slip_in_the_desks_words(desk_of):
+    """`str.isdigit` takes "²" for a digit and `int` does not, `int` gives up on thousands of digits, and the
+    store keeps no number of twenty: the team was answered in Python's words, or the line was never answered."""
+    desk = desk_of()
+    team = TeamDesk(desk)
+    desk.store.contact("whatsapp", "12075550100", "Ada Byron")
+    for written in ("\u00b2", "9" * 19, "9" * 5000):
+        assert team.handle(f"send {written}") == ([f"Not done: a draft goes by its number, and {written!r} is not one"], [])
+        assert team.handle(f"back #{written}") == ([f"Not done: a person goes by its number, and {'#' + written!r} is not one"], [])
+        assert team.handle(f"forget {written}") == ([f"Not done: a piece of guidance goes by its number, and {written!r} is not one"], [])
+        assert team.handle(f"who {written}") == ([f"Nobody on record matches {written!r}."], []), (
+            "a bare number that is nobody's is looked for"
+        )
+    assert team.handle("send " + "9" * 18) == (["Not done: no draft 999999999999999999"], []), "the largest there is, is a number"
+    assert team.handle("back #001") == (["No one had taken #1 Ada Byron's conversation."], [])
+    assert team.handle("who 1")[0][0].startswith("#1 Ada Byron (whatsapp 12075550100)")
+
+
 def test_the_list_of_commands_names_them_as_the_team_writes_them(desk_of, config):
     named = dataclasses.replace(config.team, commands={"dispatch": "send", "lookup": "who", "l": "who"})
     team = TeamDesk(desk_of(config=dataclasses.replace(config, team=named)))

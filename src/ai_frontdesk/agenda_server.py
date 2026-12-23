@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from . import __version__
 from .agenda import CANCELLED, DONE, MISSED, AgendaError, Appointment, Booked, Person, Service, Slot
+from .numerals import whole
 
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -287,8 +288,8 @@ def _appointment(row: sqlite3.Row) -> Appointment:
 
 
 def _number(appointment: str) -> int:
-    digits = str(appointment).strip().lstrip("Aa")
-    return int(digits) if digits.isdigit() else -1
+    found = whole(str(appointment).strip().lstrip("Aa"))
+    return -1 if found is None else found
 
 
 def _day(text: str) -> date:

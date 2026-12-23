@@ -10,6 +10,7 @@ import threading
 
 from . import __version__
 from .config import ConfigError, load_config
+from .numerals import whole
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,11 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         return serve(config, args.host, args.port)
     if args.command in ("export", "forget"):
-        number = args.person.lstrip("#")
-        if not number.isdigit():
+        number = whole(args.person.lstrip("#"))
+        if number is None:
             print(f"ai-frontdesk: a person is named by their number at the desk, 5 for #5, not {args.person!r}", file=sys.stderr)
             return 2
-        return export(config, int(number)) if args.command == "export" else forget(config, int(number), args.yes)
+        return export(config, number) if args.command == "export" else forget(config, number, args.yes)
     if args.scripted:
         try:
             model = scripted(args.scripted)

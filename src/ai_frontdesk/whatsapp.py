@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .agent import Frontdesk, Inbound, Outbound
 from .config import WhatsAppConfig, digits
 from .files import Attachment
+from .numerals import whole
 from .operator import Notice
 from .team import TeamDesk, announce
 
@@ -791,16 +792,17 @@ def server(channel: WhatsApp, host: str = "127.0.0.1", port: int = 8090) -> Thre
             return self._answer(403) if challenge is None else self._answer(200, challenge)
 
         def do_POST(self) -> None:
-            length = self.headers.get("Content-Length", "")
-            if not length.isdigit():
+            stated = self.headers.get("Content-Length", "")
+            if not stated.isdecimal():
                 return self._answer(411)
-            if int(length) > BODY_LIMIT:
+            length = whole(stated)
+            if length is None or length > BODY_LIMIT:  # None: a number of more digits than any length has
                 return self._answer(413)
             signature = self.headers.get("X-Hub-Signature-256")
             mine = urllib.parse.urlsplit(self.path).path == PATH
             # read before any answer: a body left unread resets the connection under the client's feet; one that
             # cannot be a delivery is read and not kept
-            body = self._body(int(length), keep=mine and signature is not None)
+            body = self._body(length, keep=mine and signature is not None)
             if not mine:
                 return self._answer(404)
             if signature is None:
