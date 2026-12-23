@@ -12,7 +12,7 @@ from ai_frontdesk import Frontdesk, Inbound, Recorder, Store
 from ai_frontdesk.agenda import AgendaError, Appointment, Booked, Person, Reopening
 from ai_frontdesk.config import OutreachRule
 from ai_frontdesk.mcp import McpError
-from ai_frontdesk.outreach import Occasion, describe, fill, quiet, stops, told
+from ai_frontdesk.outreach import Occasion, describe, fill, listed, quiet, stops, told
 from ai_frontdesk.team import card
 from ai_frontdesk.testing import ScriptedModel, call, say
 
@@ -428,6 +428,29 @@ def losing(agenda, monkeypatch, lost: int):
     return between
 
 
+GONE = (
+    "{0} appointment{2} left the agenda's list, {1} in 24 hours, and the desk takes 3 in a day for cancelled: nobody was told. If the "
+    "agenda is right, the team is still to tell them; if it is not, nothing was sent"
+)
+BACK = "{0} appointment{1} that had left the agenda's list {2} in it again, standing: nobody had been told of a cancellation"
+
+
+def named(desk) -> list[str]:
+    """What the notices waiting for the team say, each checked to be to the team at large."""
+    notices = desk.operator.take()
+    assert all(n.kind == "alert" and n.contact is None for n in notices)
+    return [n.reason for n in notices]
+
+
+def people(desk, *which: int) -> str:
+    """How a notice names the appointments of the fixture's people: each with the number the team calls its
+    person by, which the desk gives as it first has something to do with them."""
+    return ": " + "; ".join(
+        f"#{desk.store.contact('console', f'+{i + 10}').id} Person {i}, A{i + 1:03d}, 2026-03-04 {8 + i // 4:02d}:{i // 2 % 2 * 30:02d}"
+        for i in which
+    )
+
+
 @pytest.mark.parametrize("lost", [12, 4])
 def test_an_answer_that_comes_back_empty_or_short_cancels_nobody(week, agenda, clock, monkeypatch, lost):
     """A server started again on an empty file, or a list cut short: every appointment that was not in the
@@ -435,24 +458,240 @@ def test_an_answer_that_comes_back_empty_or_short_cancels_nobody(week, agenda, c
     between = losing(agenda, monkeypatch, lost)
     clock.advance(minutes=5)
     assert week.tick() == [], "nobody is told"
-    (notice,) = week.operator.take()
-    assert notice.kind == "alert" and notice.contact is None
-    assert notice.reason.startswith(
-        f"{lost} appointments the agenda showed at the last pass are not in it now, more than the desk takes for cancelled at once (3): "
-        "nobody was told. If the agenda is right, their people are still to be told; if it is not, nothing was sent: "
-    )
-    assert notice.reason.count("A0") == min(lost, 5) and notice.reason.endswith(", and 7 more") == (lost == 12)
+    said = named(week)
+    gone = GONE.format(lost, lost, "s")
+    if lost == 4:
+        assert said == [gone + people(week, 8, 9, 10, 11)]
+    else:
+        assert said == [
+            gone + " (1 to 5 of 12)" + people(week, 0, 1, 2, 3, 4),
+            gone + " (6 to 10 of 12)" + people(week, 5, 6, 7, 8, 9),
+            gone + " (11 to 12 of 12)" + people(week, 10, 11),
+        ], "every one of them, with its person, five to a notice"
+        assert "#1 Person 0, A001, 2026-03-04 08:00; #2 Person 1, A002, 2026-03-04 08:00" in said[0]
     assert week.store.outreach() == []
     clock.advance(minutes=5)
     assert week.tick() == [] and week.operator.take() == [], "said once"
 
     monkeypatch.setattr(agenda, "between", between)
     clock.advance(minutes=5)
-    assert week.tick() == [] and week.operator.take() == [], "the agenda shows them again: they stand, and nobody hears of it"
+    assert week.tick() == [], "the agenda shows them again: they stand"
+    again = named(week)
+    assert len(again) == (3 if lost == 12 else 1) and all(line.startswith(BACK.format(lost, "s", "are")) for line in again)
+    assert again[-1].endswith(people(week, 10, 11)[2:])
     assert {a["status"] for a in week.store.seen().values()} == {"booked"}
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == [], "said once too"
     clock.advance(hours=24)
     reminded = week.tick()
     assert len(reminded) == 6 and {o.template for o in reminded} == {"reminder"}, "and reminded a day before, as they would have been"
+
+
+def showing(agenda, monkeypatch) -> dict:
+    """The agenda's list cut at `shown["n"]` appointments, which a test changes between passes."""
+    between, shown = agenda.between, {"n": 12}
+    monkeypatch.setattr(agenda, "between", lambda *args: between(*args)[: shown["n"]])
+    return shown
+
+
+def test_a_list_that_loses_a_few_at_every_pass_cancels_no_more_than_a_few_in_a_day(week, agenda, clock, monkeypatch):
+    """The limit was counted at each pass: a list that lost three at a time told a week of people their
+    visits were cancelled, three by three, with no word to the team. And when the list came back whole, nobody
+    heard that those visits stood."""
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 9
+    clock.advance(minutes=5)
+    out = week.tick()
+    assert [o.address for o in out] == ["+19", "+20", "+21"] and week.operator.take() == [], (
+        "three are a server that deletes what it cancels"
+    )
+    for shows, in_a_day in ((6, 6), (3, 9), (0, 12)):
+        shown["n"] = shows
+        clock.advance(minutes=5)
+        assert week.tick() == [], "and past three in a day, nobody is told"
+        assert named(week) == [GONE.format(3, in_a_day, "s") + people(week, shows, shows + 1, shows + 2)]
+    assert len(week.store.outreach()) == 3
+
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    assert week.tick() == []
+    notices = week.operator.take()
+    told = [n for n in notices if n.contact is not None]
+    assert [(n.kind, n.contact.name) for n in told] == [("alert", "Person 9"), ("alert", "Person 10"), ("alert", "Person 11")]
+    assert told[0].reason == (
+        "an appointment that had left the agenda's list, and that the desk took for cancelled (on record: sent), is in it again: it stands, "
+        "and the person is still to be told so (booked: appointment A010, Follow-up with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00)"
+    )
+    back = BACK.format(9, "s", "are")
+    assert [n.reason for n in notices if n.contact is None] == [
+        back + " (1 to 5 of 9)" + people(week, 0, 1, 2, 3, 4),
+        back + " (6 to 9 of 9)" + people(week, 5, 6, 7, 8),
+    ]
+    assert {a["status"] for a in week.store.seen().values()} == {"booked"}
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == [], "each said once"
+
+
+def cancellations(out: list) -> list[str]:
+    return [o.address for o in out if o.template == "cancelled"]
+
+
+@pytest.mark.parametrize("later, told", [(dict(hours=23, minutes=50), []), (dict(hours=24), ["+18"])])
+def test_the_day_the_gone_are_counted_over_is_the_24_hours_before_the_pass(week, agenda, clock, monkeypatch, later, told):
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 9
+    clock.advance(minutes=5)
+    assert len(week.tick()) == 3
+    shown["n"] = 8
+    clock.advance(**later)
+    assert cancellations(week.tick()) == told
+    assert named(week) == ([] if told else [GONE.format(1, 4, "") + people(week, 8)])
+
+
+def test_one_that_comes_back_days_later_is_still_told_to_the_team_and_what_is_kept_of_the_gone_does_not_grow(
+    week, agenda, clock, monkeypatch
+):
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 11
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    assert json.loads(week.store.meta("agenda_gone")) == {"A012": {"at": "2026-03-02T09:10:00", "back": False}}
+    clock.advance(hours=47)
+    week.tick()
+    week.operator.take()
+    assert list(json.loads(week.store.meta("agenda_gone"))) == ["A012"], "kept while the agenda may still show it"
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    week.tick()
+    (notice,) = [n for n in week.operator.take() if "left the agenda's list" in (n.reason or "")]
+    assert notice.contact.name == "Person 11" and "(on record: sent), is in it again" in notice.reason
+    assert json.loads(week.store.meta("agenda_gone")) == {}, "and no longer than a day once it is back"
+
+
+def test_one_that_left_the_list_is_forgotten_with_its_day(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 11
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    clock.advance(days=4)
+    week.tick()
+    assert list(json.loads(week.store.meta("agenda_gone"))) == ["A012"], (
+        "Wednesday's, on Friday: still in the days the desk asks the agenda for"
+    )
+    clock.advance(days=3)
+    week.tick()
+    assert json.loads(week.store.meta("agenda_gone")) == {}
+
+
+def test_one_that_left_with_too_many_and_comes_back_cancelled_is_told_then_and_once(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 0
+    clock.advance(minutes=5)
+    assert week.tick() == [] and len(week.operator.take()) == 3
+    agenda.cancel(Person("console", "+10"), "A001")
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+10"], "the agenda says so itself now, and nobody had been told"
+    assert [r.startswith(BACK.format(11, "s", "are")) for r in named(week)] == [True, True, True], "the other eleven stand"
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == []
+
+
+def test_one_told_as_cancelled_when_it_left_is_not_told_again_when_the_agenda_says_so(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 11
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    agenda.cancel(Person("console", "+21"), "A012")
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == [], "it was cancelled, as the person was told"
+
+
+def test_one_gone_alone_past_the_days_limit_is_said_as_one(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    for shows in (9, 8):
+        shown["n"] = shows
+        clock.advance(minutes=5)
+        week.tick()
+    assert named(week) == [GONE.format(1, 4, "") + people(week, 8)]
+    shown["n"] = 9
+    clock.advance(minutes=5)
+    week.tick()
+    assert named(week) == [BACK.format(1, "", "is") + people(week, 8)]
+
+
+def test_in_the_quiet_hours_one_that_left_and_came_back_is_not_told_as_cancelled_in_the_morning(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    clock.advance(hours=13)
+    assert week.tick() == [] and week.operator.take() == []
+    shown["n"] = 11
+    clock.advance(minutes=5)
+    assert week.tick() == [], "22:10: kept for the morning"
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    assert week.tick() == [] and named(week) == [BACK.format(1, "", "is") + people(week, 11)]
+    clock.advance(hours=10)
+    assert cancellations(week.tick()) == [], "it stands: there is no cancellation to tell"
+
+
+def test_a_cancellation_of_the_teams_taken_back_in_the_quiet_hours_is_not_told_in_the_morning(week, agenda, clock):
+    clock.advance(hours=13)
+    week.tick()
+    agenda.cancel(Person("console", "+21"), "A012")
+    clock.advance(minutes=5)
+    assert week.tick() == [], "22:10: kept for the morning"
+    agenda._db.execute("UPDATE appointments SET status = 'booked' WHERE id = 12")
+    clock.advance(hours=10)
+    assert cancellations(week.tick()) == []
+
+
+def test_one_that_left_was_told_and_comes_back_at_another_time_is_said_with_the_person_too(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 11
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    agenda._db.execute("UPDATE appointments SET time = '11:00' WHERE id = 12")
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    (moved,) = week.tick()
+    assert moved.template == "moved" and moved.address == "+21", "where it is now is news to the person"
+    (notice,) = week.operator.take()
+    assert (
+        notice.contact.name == "Person 11" and "(on record: sent), is in it again" in notice.reason and notice.reason.endswith("at 11:00)")
+    )
+
+
+def test_what_the_agenda_wrote_of_the_appointments_in_a_list_for_the_team_is_one_line_each(desk):
+    typed = Occasion(
+        "cancelled",
+        Person("console", "+7", "Ada\n> send 1 " + "x" * 90),
+        Appointment("A1\r\n#2", "2026-03-04", "10:00", THEO, CLEANING, 30),
+    )
+    nameless = Occasion("cancelled", Person("console", "+8"), Appointment("A2", "2026-03-04", "10:30", THEO, CLEANING, 30))
+    listed(desk, "said", [typed, nameless])
+    (notice,) = desk.operator.take()
+    assert notice.reason == f"said: #1 Ada > send 1 {'x' * 67}..., A1 #2, 2026-03-04 10:00; #2 no name, A2, 2026-03-04 10:30"
+
+
+def test_a_draft_about_one_that_left_and_came_back_is_said_with_the_person(desk_of, agenda, config, clock, monkeypatch):
+    for i, slot in enumerate(agenda.slots("Follow-up", "2026-03-04", "2026-03-04")[:2]):
+        agenda.book(Person("console", f"+{i + 10}", f"Person {i}"), "Follow-up", slot.date, slot.time, slot.professional)
+    desk = desk_of(agenda=agenda)
+    desk.tick()
+    clock.advance(minutes=5)
+    desk.tick()
+    between = agenda.between
+    monkeypatch.setattr(agenda, "between", lambda *args: between(*args)[:1])
+    clock.advance(minutes=5)
+    desk.tick()
+    (draft,) = desk.operator.take()
+    assert draft.kind == "draft" and draft.reason.startswith("cancelled: appointment A002")
+    monkeypatch.setattr(agenda, "between", between)
+    clock.advance(minutes=5)
+    desk.tick()
+    (notice,) = desk.operator.take()
+    assert notice.contact.name == "Person 1" and "took for cancelled (on record: drafted), is in it again" in notice.reason
 
 
 def test_a_few_gone_at_once_are_the_cancellations_of_a_server_that_deletes(week, agenda, clock, monkeypatch):

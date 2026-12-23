@@ -39,12 +39,16 @@ UNTIL = "agenda_until"
 DOWN = "agenda_down"
 # what the agenda holds that the desk could not read, as the team was last told of it: told again when it changes
 UNREAD = "agenda_unread"
-# how many of them one notice names: the team reads it on a phone
+# how many of them, or of the appointments that left the list, one notice names: the team reads it on a phone
 MOST_NAMED = 5
-# how many appointments may leave the agenda's list between two passes and be told as cancelled. More at once
-# is an answer that came back empty or short (a server on another file, a list cut off) or a day the team
-# cleared, and nothing in the answer tells one from the other: a person reads it before anyone is told
+# how many appointments may leave the agenda's list in a day and be told as cancelled. More is an answer that
+# came back empty or short (a server on another file, a list cut off) or a day the team cleared, and nothing
+# in the answer tells one from the other: a person reads it before anyone is told
 MOST_GONE = 3
+DAY = timedelta(hours=24)
+# the appointments that left the list, by id: when each did (the day is counted from this, whatever the passes
+# were), and whether the list has shown it again
+GONE = "agenda_gone"
 # how much of a text the agenda wrote (a service's name, a professional's, an id) goes into a note or a notice
 MOST_TEXT = 80
 # where a note about a message goes from the system's own words to what the agenda wrote: `apart` reads it
@@ -142,7 +146,8 @@ def waiting(store, held: list[Booked]) -> list[Occasion]:
         current = now_held.get(a.id)
         if current is not None:
             a, person = current.appointment, current.person
-        if kept["when"] != "cancelled" and a.status not in STANDING:
+        if (kept["when"] == "cancelled") == (a.status in STANDING):
+            # news of a booking that no longer stands, or of a cancellation that was taken back
             continue
         found.append(Occasion(kept["when"], person, a, old))
     return found
@@ -178,27 +183,38 @@ def changes(
 ) -> list[Occasion]:
     """What happened in the agenda since the last pass that the desk did not do itself. The desk records its
     own bookings as it makes them, so whatever differs here came from the team. `unread` are the appointments
-    the agenda holds and the desk could not read: there, and not gone."""
+    the agenda holds and the desk could not read: there, and not gone. One that left the list is a cancellation
+    while few do in a day (MOST_GONE), and the team's to read past that; one that comes back is told to the
+    team (`stand_again`)."""
     store = desk.store
     before = store.seen()
     until = store.meta(UNTIL)
     # the first pass only looks: everything in the agenda is news to the desk, and none of it is news
     baseline = until is None
+    left: dict[str, dict] = json.loads(store.meta(GONE) or "{}")
     found: list[Occasion] = []
+    back: list[Occasion] = []
     current = set()
     for b in held:
         a, was = b.appointment, before.get(b.appointment.id)
         current.add(a.id)
         store.see(b.person.channel, b.person.address, b.person.name, a)
+        # one that had left the list, and that the desk remembers as cancelled for it
+        returned = a.id in left and not left[a.id]["back"]
+        if returned:
+            left[a.id]["back"] = True
         if baseline or a.starts <= now:
             continue
         if was is None:
             if a.status in STANDING and a.date <= until:
                 found.append(Occasion("booked", b.person, a))
-        elif was["status"] in STANDING and a.status == CANCELLED:
+        elif a.status == CANCELLED and (was["status"] in STANDING or returned):
+            # of one that had left the list, the person was told then or never: `deliver` knows which
             found.append(Occasion("cancelled", b.person, a))
         elif a.status in STANDING and (was["date"], was["time"], was["professional"]) != (a.date, a.time, a.professional):
             found.append(Occasion("moved", b.person, a, old=_remembered(was)))
+        if returned and was is not None and a.status in STANDING:
+            back.append(Occasion("booked", b.person, a, old=_remembered(was)))
     vanished: list[Occasion] = []
     for was in before.values():
         # one the agenda no longer shows at all, inside the dates asked for: a server that deletes what it cancels
@@ -212,24 +228,66 @@ def changes(
             store.see(person.channel, person.address, person.name, a)
             if not baseline and a.starts > now:
                 vanished.append(Occasion("cancelled", person, a))
-    if len(vanished) > MOST_GONE:
-        # remembered as cancelled all the same, and with nothing on record as told: one the agenda shows again
-        # stands again without a word, and one the team cancels later is told then
-        named = ", ".join(f"{o.appointment.id} ({o.appointment.date} {o.appointment.time})" for o in vanished[:MOST_NAMED])
-        more = len(vanished) - MOST_NAMED
-        desk.notify(
-            Notice(
-                "alert",
-                None,
-                reason=f"{len(vanished)} appointments the agenda showed at the last pass are not in it now, more than the desk takes for "
-                f"cancelled at once ({MOST_GONE}): nobody was told. If the agenda is right, their people are still to be told; if it is "
-                f"not, nothing was sent: {named}" + (f", and {more} more" if more > 0 else ""),
-            )
+                left[a.id] = {"at": now.isoformat(), "back": False}
+    lately = {k: v for k, v in left.items() if datetime.fromisoformat(v["at"]) > now - DAY}
+    if len(lately) > MOST_GONE:
+        # remembered as cancelled all the same, and with nothing on record as told: the team hears of one the
+        # agenda shows again, and one the team cancels later is told then
+        many = "s" if len(vanished) != 1 else ""
+        listed(
+            desk,
+            f"{len(vanished)} appointment{many} left the agenda's list, {len(lately)} in 24 hours, and the desk takes {MOST_GONE} in a day "
+            "for cancelled: nobody was told. If the agenda is right, the team is still to tell them; if it is not, nothing was sent",
+            vanished,
         )
     else:
         found += vanished
+    stand_again(desk, back)
+    # kept for the day it counts in, and after it for as long as the agenda may show it again
+    asked_from = first.isoformat()
+    kept = {k: v for k, v in left.items() if k in lately or (not v["back"] and before[k]["date"] >= asked_from)}
+    store.set_meta(GONE, json.dumps(kept, sort_keys=True))
     store.set_meta(UNTIL, last.isoformat())
     return found
+
+
+def stand_again(desk, back: list[Occasion]) -> None:
+    """The appointments that had left the agenda's list, were remembered as cancelled, and are in it again,
+    standing. Where something was done about the cancellation (a message, a draft), the team is told with
+    the person, who is still to hear that it stands; of the others it is told in one list."""
+    store, untold = desk.store, []
+    for o in back:
+        was = o.old or o.appointment
+        done = store.reached(o.appointment.id, "cancelled", f"{was.date} {was.time}")
+        if done is None:
+            untold.append(o)
+            continue
+        contact = store.contact(o.person.channel, o.person.address, o.person.name)
+        about = describe(Occasion("booked", o.person, o.appointment))
+        reason = (
+            f"an appointment that had left the agenda's list, and that the desk took for cancelled (on record: {done}), is in it again: "
+            f"it stands, and the person is still to be told so ({about})"
+        )
+        desk.notify(Notice("alert", contact, reason=reason))
+    if untold:
+        one = len(untold) == 1
+        said = (
+            f"{len(untold)} appointment{'' if one else 's'} that had left the agenda's list {'is' if one else 'are'} in it again, standing"
+        )
+        listed(desk, f"{said}: nobody had been told of a cancellation", untold)
+
+
+def listed(desk, said: str, occasions: list[Occasion]) -> None:
+    """Tell the team something of appointments that are in nobody's conversation: every one of them, with its
+    person, a few to a notice."""
+    names = []
+    for o in occasions:
+        contact = desk.store.contact(o.person.channel, o.person.address, o.person.name)
+        a = o.appointment
+        names.append(f"#{contact.id} {plain(contact.name or 'no name')}, {plain(a.id)}, {a.date} {a.time}")
+    for i in range(0, len(names), MOST_NAMED):
+        part = f" ({i + 1} to {min(i + MOST_NAMED, len(names))} of {len(names)})" if len(names) > MOST_NAMED else ""
+        desk.notify(Notice("alert", None, reason=f"{said}{part}: " + "; ".join(names[i : i + MOST_NAMED])))
 
 
 def due(config: OutreachConfig, held: list[Booked], now: datetime) -> list[Occasion]:
