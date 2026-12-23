@@ -71,7 +71,7 @@ def test_each_notice_says_who_what_and_what_can_be_answered(desk_of, drafting, a
     assert urgent == (
         'URGENT. #2 Bo Li needs a person [emergency]: the person wrote "bleeding"\n'
         "They wrote: my gum is bleeding a lot\n"
-        "next appointment: Check-up and cleaning with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:00 (booked)\n"
+        "next appointment: Check-up and cleaning with Dr. Theo Lund on Wednesday, March 4, at 10:00 (booked)\n"
         "> say #2 text | back #2"
     )
     assert wrote == "#2 Bo Li wrote: please hurry\n> say #2 text | back #2"
@@ -345,8 +345,8 @@ def test_who_a_person_is_for_the_team(desk_of, agenda, clock):
             "wrote first on 2026-03-03, last on 2026-03-03; 1 conversation, the last about prices (person)\n"
             "on record: Full name: Ada Byron; Date of birth: 1990-05-17\n"
             "missing from the record: What brings them in\n"
-            "next appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-09, at 10:00 (confirmed)\n"
-            "last appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-02, at 10:00 (missed)\n"
+            "next appointment: Follow-up with Dr. Mara Quinn on Monday, March 9, at 10:00 (confirmed)\n"
+            "last appointment: Follow-up with Dr. Mara Quinn on Monday, March 2, at 10:00 (missed)\n"
             "the last 180 days: 0 attended, 1 missed\n"
             "through the desk: booked 0, moved 0, cancelled 0, confirmed 1\n"
             "a person was needed in 1 of 2 turns\n"

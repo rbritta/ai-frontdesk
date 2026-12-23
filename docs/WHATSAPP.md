@@ -242,7 +242,7 @@ help = """
 
 `help` writes each command as `{send}`, and the list the team gets has the name `[team.commands]` gives it first, in columns lined up again. Set `[whatsapp] language` to the language the templates were approved in (`pt_BR` here): it is `en_US` unless set, and `check` warns when `[team] language` says otherwise.
 
-The answers a notice suggests (`> send 12 | ...`) use the first name given to each command. The reasons the code writes (a message that did not go out, a wait past its limit, why a command was not done) stay in English, and an appointment's weekday and status are in the agenda's words. [docs/CONFIG.md](CONFIG.md) lists every key.
+The answers a notice suggests (`> send 12 | ...`) use the first name given to each command. The reasons the code writes (a message that did not go out, a wait past its limit, why a command was not done) stay in English, and so does an appointment's status. Its day is written as the messages the desk starts write one (`[outreach] weekdays` and `date_format`). [docs/CONFIG.md](CONFIG.md) lists every key.
 
 ## When a message does not go out
 

@@ -410,7 +410,7 @@ def test_the_desk_starts_its_messages_on_tick(desk_of, agenda, clock):
 
     agenda.book(Person("console", "+1"), "Follow-up", "2026-03-06", "09:00", "Dr. Theo Lund")
     assert typed("how much is an implant?")[-2:] == [
-        "      next appointment: Follow-up with Dr. Theo Lund on Friday, 2026-03-06, at 09:00 (booked)",
+        "      next appointment: Follow-up with Dr. Theo Lund on Friday, March 6, at 09:00 (booked)",
         "      > /say #1 text | /back #1",
     ]
     clock.advance(hours=21)

@@ -13,6 +13,7 @@ from ai_frontdesk.agenda import AgendaError, Appointment, Booked, Person, Reopen
 from ai_frontdesk.config import OutreachRule
 from ai_frontdesk.mcp import McpError
 from ai_frontdesk.outreach import Occasion, describe, fill, quiet, stops
+from ai_frontdesk.team import card
 from ai_frontdesk.testing import ScriptedModel, call, say
 
 from conftest import lookup
@@ -646,6 +647,32 @@ def test_dates_are_written_the_way_the_business_writes_them(desk_of, agenda, wed
     assert "on quarta, 04/03/2026, at 10:00" in sent.text  # pt-BR
 
 
+def test_the_team_reads_an_appointments_day_the_way_the_business_writes_it(desk_of, agenda, config, clock):
+    """A call's notice and the card named the day in English and wrote the date as 2026-03-09, whatever the
+    deployment's messages write."""
+    days = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")  # pt-BR
+    earlier = agenda.book(ADA, "Tooth extraction", "2026-03-02", "10:00", MARA)
+    agenda.book(ADA, "Follow-up", "2026-03-09", "10:00", MARA)
+    clock.advance(hours=26)
+    agenda.mark(earlier.id, "done")
+    desk = desk_of([call("route", subject="clinical")], config=rules(config, weekdays=days, date_format="%d/%m/%Y"), agenda=agenda)
+    desk.receive(Inbound("+1", "it still hurts where the tooth was"))
+    (notice,) = desk.operator.take()
+    theirs = (
+        "next appointment: Follow-up with Dr. Mara Quinn on segunda, 09/03/2026, at 10:00 (booked)",  # pt-BR
+        "last appointment: Tooth extraction with Dr. Mara Quinn on segunda, 02/03/2026, at 10:00 (done)",  # pt-BR
+    )
+    assert notice.about[:2] == theirs and set(theirs) < set(card(desk, notice.contact))
+    assert "segunda" not in json.dumps(desk.model.requests), "the team is told; the model is not"  # pt-BR
+    # a deployment that starts no message has said nothing of how it writes a day: the weekday in English, the date as the agenda keeps it
+    plain = desk_of([call("route", subject="clinical")], config=dataclasses.replace(config, outreach=None), agenda=agenda)
+    plain.receive(Inbound("+1", "it still hurts where the tooth was"))
+    assert plain.operator.take()[0].about[:2] == (
+        "next appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-09, at 10:00 (booked)",
+        "last appointment: Tooth extraction with Dr. Mara Quinn on Monday, 2026-03-02, at 10:00 (done)",
+    )
+
+
 def test_who_they_are_goes_with_the_handoff(desk_of, agenda, clock, monkeypatch):
     earlier = agenda.book(ADA, "Tooth extraction", "2026-03-02", "10:00", MARA)
     agenda.book(ADA, "Follow-up", "2026-03-09", "10:00", MARA)
@@ -657,12 +684,12 @@ def test_who_they_are_goes_with_the_handoff(desk_of, agenda, clock, monkeypatch)
     desk.receive(Inbound("+1", "it still hurts where the tooth was"))
     (notice,) = desk.operator.take()
     assert notice.about == (
-        "next appointment: Follow-up with Dr. Mara Quinn on Monday, 2026-03-09, at 10:00 (booked)",
-        "last appointment: Tooth extraction with Dr. Mara Quinn on Monday, 2026-03-02, at 10:00 (done)",
+        "next appointment: Follow-up with Dr. Mara Quinn on Monday, March 9, at 10:00 (booked)",
+        "last appointment: Tooth extraction with Dr. Mara Quinn on Monday, March 2, at 10:00 (done)",
         "the last 180 days: 1 attended, 0 missed",
     )
     sent = json.dumps(desk.model.requests)
-    assert "last appointment" not in sent and "2026-03-09" not in sent and "attended" not in sent, "the team is told; the model is not"
+    assert "last appointment" not in sent and "March 9" not in sent and "attended" not in sent, "the team is told; the model is not"
 
     monkeypatch.setattr(agenda, "appointments", lambda *a, **k: (_ for _ in ()).throw(McpError("down")))
     desk.release(1)

@@ -33,7 +33,7 @@ from . import files as filing
 from . import guards, outreach, waits
 from .addresses import canonical
 from .agenda import CANCELLED, DONE, MISSED, Agenda, AgendaError, Person, Reopening
-from .config import Config, Subject
+from .config import Config, Subject, write_date
 from .files import Attachment
 from .knowledge import Knowledge
 from .mcp import McpError
@@ -292,10 +292,14 @@ class Frontdesk:
         behind = [a for a in found if a.starts <= now]
 
         words = self.config.team
+        # the day as the business's own messages write it ([outreach] weekdays and date_format), not as the code does
+        reach = self.config.outreach
 
         def line(key: str, a) -> str:
+            day = a.starts.date()
+            weekday, written = (reach.weekdays[day.weekday()], write_date(day, reach.date_format)) if reach else (a.weekday, a.date)
             return words.text(
-                key, service=a.service, professional=a.professional, weekday=a.weekday, date=a.date, time=a.time, status=a.status
+                key, service=a.service, professional=a.professional, weekday=weekday, date=written, time=a.time, status=a.status
             )
 
         lines = [line("next_appointment", a) for a in ahead[:1]] + [line("last_appointment", a) for a in behind[-1:]]

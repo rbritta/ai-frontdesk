@@ -116,8 +116,8 @@ The messages the desk starts. It needs `[agenda]`.
 | `quiet` | none | Two times: nothing is sent between them (`["20:00", "08:00"]`). |
 | `stop` | none | Phrases that stop these messages, without asking the model. A one-word phrase counts when it is the whole message; a longer one wherever it is. |
 | `stopped` | `stopped` | The message that answers a stop. |
-| `weekdays` | English | The seven names from Monday, as the messages write them. |
-| `date_format` | `%Y-%m-%d` | How a date is written in them (strftime). |
+| `weekdays` | English | The seven names from Monday, as the messages write them, and as the team reads the day of a person's next and last appointment. |
+| `date_format` | `%Y-%m-%d` | How a date is written in them, and in those two lines (strftime). |
 | `days_ahead` | `60` | How far ahead the agenda is watched for what the team changes. |
 
 Each message is one `[[outreach.messages]]`:
