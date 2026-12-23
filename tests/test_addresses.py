@@ -263,6 +263,23 @@ def test_a_person_the_version_before_kept_twice_under_a_form_it_did_not_read_is_
         assert store.seen()["A1"]["address"] == ADA and store.stopped("whatsapp", typed)
 
 
+def test_someone_kept_twice_who_turns_the_messages_back_on_has_them_on_after_the_next_start(tmp_path, clock):
+    """The stop of the row nobody finds any more is carried over once: carried at every start, it would undo what
+    they, or the team, decided since."""
+    path = tmp_path / "desk.db"
+    Store(path, clock).close()  # the tables
+    as_before(path, contact("+1 (207) 555-0100", opted_out=True), contact(ADA))
+    with Store(path, clock) as store:
+        ada = store.contact("whatsapp", ADA)
+        assert ada.opted_out
+        store.set_opted_out(ada.id, False)
+    with Store(path, clock) as store:
+        assert not store.contact("whatsapp", ADA).opted_out and not store.stopped("whatsapp", ADA)
+        store.set_opted_out(ada.id, True)
+    with Store(path, clock) as store:
+        assert store.contact("whatsapp", ADA).opted_out, "and a stop said since holds"
+
+
 def test_a_stop_said_under_both_rows_of_a_person_keeps_the_day_it_has_under_the_number(tmp_path, clock):
     """The row the desk finds from here on had its own stop, said a month before the other's: that day stays."""
     path = tmp_path / "desk.db"
@@ -271,9 +288,9 @@ def test_a_stop_said_under_both_rows_of_a_person_keeps_the_day_it_has_under_the_
     as_before(path, first, contact("+1 (207) 555-0100", opted_out=True))
     with Store(path, clock) as store:
         assert store.contact("whatsapp", "+1 (207) 555-0100").id == 1 and store.contact("whatsapp", ADA).opted_out
-        assert [r["opted_out_at"][:10] for r in store._db.execute("SELECT opted_out_at FROM contacts ORDER BY id")] == [
+        assert [(r["opted_out_at"] or "")[:10] for r in store._db.execute("SELECT opted_out_at FROM contacts ORDER BY id")] == [
             "2026-02-01",
-            "2026-03-01",
+            "",
         ]
 
 

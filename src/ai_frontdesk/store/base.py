@@ -367,7 +367,8 @@ class Base:
         """Put the addresses of a file from an earlier version in the one form people are looked up by
         (addresses.canonical): a WhatsApp number was kept as it came, with whatever was typed around it.
         Someone the file has twice, under the number and under another writing of it, is the first from here
-        on; the other row is left as it is, and a "stop" said under it holds for them."""
+        on; the other row keeps what else it has, and a "stop" said under it becomes theirs. It moves, and is not
+        copied: at the next start it would undo what they decided since."""
         self._db.create_function("canonical", 2, canonical, deterministic=True)
         old = "SELECT id, channel, address, opted_out_at FROM contacts WHERE canonical(channel, address) != address ORDER BY id"
         for row in self._db.execute(old).fetchall():
@@ -378,6 +379,7 @@ class Base:
                     "UPDATE contacts SET opted_out_at = ? WHERE channel = ? AND address = ? AND opted_out_at IS NULL",
                     (row["opted_out_at"], *who),
                 )
+                self._db.execute("UPDATE contacts SET opted_out_at = NULL WHERE id = ?", (row["id"],))
         self._db.execute("UPDATE agenda_seen SET address = canonical(channel, address) WHERE canonical(channel, address) != address")
 
     def _never_reuse(self, table: str) -> None:
