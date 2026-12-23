@@ -176,8 +176,8 @@ class TeamDesk:
     def handle(self, line: str) -> tuple[list[str], list[Outbound]]:
         """One line the team wrote. Returns what to answer the team, and what to send to people."""
         words = self.desk.config.team
-        command, _, rest = line.strip().partition(" ")
-        command, rest = words.command(command.lower().lstrip("/")), rest.strip()
+        command, rest = parted(line)
+        command = words.command(command.lower().lstrip("/"))
         try:
             return self._run(command, rest)
         except (ValueError, LookupError) as e:
@@ -188,8 +188,7 @@ class TeamDesk:
 
     def _run(self, command: str, rest: str) -> tuple[list[str], list[Outbound]]:
         desk, words = self.desk, self.desk.config.team
-        first, _, more = rest.partition(" ")
-        more = more.strip()
+        first, more = parted(rest)
         if command == "queue":
             return listing(desk.queue(), desk.config.business.zone, words), []
         if command == "send" and first:
@@ -232,6 +231,14 @@ class TeamDesk:
             cleared = desk.clear(chosen)
             return [words.text("cleared", count=cleared)], []
         return [help_text(words)], []
+
+
+def parted(text: str) -> tuple[str, str]:
+    """The first word of what the team wrote, and what follows it. A word ends at any white space, not at a
+    space only: on a phone, what follows a command's number is often written on the line below it. A break
+    further on is the text's own, and stays."""
+    word, *rest = text.split(None, 1) or [""]
+    return word, rest[0].strip() if rest else ""
 
 
 def number(text: str, what: str) -> int:

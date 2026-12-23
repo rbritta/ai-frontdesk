@@ -152,7 +152,7 @@ What a team number writes to the desk's number is a command:
 | `who #5` | Who person 5 is: their record, their appointments, what happened with them. |
 | `who ada` | The people a name, a piece of a phone number or a detail of the record belongs to. |
 
-Anything else is answered with this list. People are named by their number at the desk, never by a phone number typed by hand.
+Anything else is answered with this list. People are named by their number at the desk, never by a phone number typed by hand. A line break parts the words of a command as a space does, so the text may be written on the line below the number; a break inside the text stays in it.
 
 ### In the team's language
 

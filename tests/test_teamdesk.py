@@ -225,6 +225,33 @@ def test_the_team_writes_to_a_person_and_gives_the_conversation_back(desk_of):
     assert team.handle("say #1") == ([HELP], []), "nothing to say is not a message"
 
 
+def test_a_command_goes_on_past_a_line_break_as_past_a_space(desk_of, drafting):
+    """On a phone, what follows the number is often written on the line below it."""
+    desk = desk_of(lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], [say(SHORT)], config=drafting)
+    team = TeamDesk(desk)
+    desk.receive(Inbound("+1", "hours?", name="Ada Byron"))
+    lines, (sent,) = team.handle(f"send 1\n{SHORT}")
+    assert lines == ["Sent to #1 Ada Byron."] and (sent.text, sent.kind) == (SHORT, "team")
+    desk.receive(Inbound("+1", "and on Saturday?"))
+    _, (sent,) = team.handle("send\t#2\r\n\r\nSaturday, 9:00 to 13:00.\nSunday, closed.\n")
+    assert sent.text == "Saturday, 9:00 to 13:00.\nSunday, closed.", (
+        "a tab or an empty line parts as well, and a break inside the text is the text's"
+    )
+    desk.receive(Inbound("+1", "and on holidays?"))
+    assert team.handle("drop\n3\nToo long.")[0] == ["Draft 3 dropped. `keep 3` makes that reason guidance for its subject."]
+    assert team.handle("keep 3\n")[0] == ["Guidance 1 for `information` (2026-03-02): Too long."]
+    assert team.handle("guide other\nGreet people by their name.")[0] == [
+        "Guidance 2 for `other` (2026-03-02): Greet people by their name."
+    ]
+    _, (sent,) = team.handle("say #1\nClosed on holidays.")
+    assert (sent.address, sent.text, sent.kind) == ("+1", "Closed on holidays.", "team")
+    assert team.handle("who\nada\n") == (["#1 Ada Byron"], []), "and a break at the end is no part of what was written"
+    assert team.handle("send soon\nplease") == (["Not done: a draft goes by its number, and 'soon' is not one"], []), (
+        "the slip said back is the word that is no number, without the lines after it"
+    )
+    assert team.handle("say #1\n \n") == ([HELP], []) and team.handle("send\n") == ([HELP], []), "nothing after the break is nothing"
+
+
 def test_a_persons_notes_and_files_are_cleared_by_their_number(desk_of, drafting):
     desk = desk_of(lookup(), [say(ANSWER)], config=drafting)
     team = TeamDesk(desk)
