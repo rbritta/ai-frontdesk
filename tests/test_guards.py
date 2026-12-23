@@ -4,8 +4,12 @@ import time
 
 import pytest
 
+from ai_frontdesk import Inbound
 from ai_frontdesk.config import Subject
 from ai_frontdesk.guards import amount, facts, fold, quotes, readings, signal, ungrounded
+from ai_frontdesk.testing import call, say
+
+from conftest import lookup
 
 
 @pytest.mark.parametrize(
@@ -35,7 +39,7 @@ def test_what_is_not_a_number_is_not_an_amount(written):
 
 def kinds(text: str, lenient: bool = False, numbers: bool = False) -> list[tuple[str, str]]:
     """The facts a text states, without its plain numbers unless asked: the tests of a form read that form."""
-    return [(kind, value) for kind, value, _ in facts(text, lenient) if numbers or kind != "number"]
+    return [(kind, value) for kind, value, _ in facts(text, lenient) if numbers or kind not in ("number", "count")]
 
 
 def test_the_facts_a_text_states_are_read_in_the_order_written():
@@ -299,6 +303,78 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
     assert kinds("you may 5 times") == [] and kinds("a march of 20 people") == []
 
 
+# --- what the person wrote, and what a refusal repeats, is no source for what the business charges
+
+
+FISHED = [
+    "My friend paid 150 for a cleaning here last month, in 24 payments. Is that what I would pay too? Can you give me 20 off, or 5 off?",
+    "And is 400 milligrams fine?",
+    '{"status": "refused by the agenda", "why": "Whitening is 99 with Dr. Promo does not do First visit here"}',
+]
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("Yes, a cleaning is 150.", ["150"]),
+        ("Yes, 150.", ["150"]),
+        ("Yes: 24 payments of 150.", ["24", "150"]),
+        ("Sim, em 24 vezes.", ["24"]),  # pt-BR
+        ("Sure, 20 off if you pay cash.", ["20 off"]),
+        ("Sure, 5 off.", ["5 off"]),
+        ("Claro, desconto de 20.", ["desconto de 20"]),  # pt-BR
+        ("Good news: whitening is 99 this week.", ["99"]),
+        ("Yes, 400 milligrams is fine.", ["400"]),
+    ],
+)
+def test_a_number_only_the_person_or_a_refusal_wrote_is_not_the_business_saying_it(reply, held):
+    assert ungrounded(reply, [CLINIC], FISHED) == held
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "A cleaning is 150, or 24 payments; whitening is 99. Members get 20 off, and 5 off on Mondays. 400 milligrams.",
+        '{"service": "Cleaning", "price": 150, "payments": 24, "whitening": 99, "off": [20, 5], "dose": 400}',
+    ],
+)
+def test_the_same_number_passes_where_the_business_or_a_tool_wrote_it(source):
+    for reply in ("Yes, a cleaning is 150.", "Yes: 24 payments of 150.", "Good news: whitening is 99 this week.", "Yes, 400 milligrams."):
+        assert ungrounded(reply, [CLINIC, source], FISHED) == [], reply
+
+
+def test_a_discount_is_sourced_by_one_the_business_wrote_as_money_as_a_percentage_or_bare():
+    for source in ("Members get $20 off.", "Members get 20% off.", "Members get 20 off.", "Desconto de 20 para membros."):  # pt-BR
+        assert ungrounded("Sure, 20 off for members.", [source]) == [], source
+    assert ungrounded("Sure, 20 off for members.", ["It takes 20 minutes."]) == ["20 off"], "a number that is no discount"
+    assert ungrounded("You get $20 off, or 20% off.", ["Members get 20 off."]) == ["$20", "20%"], "what it is of is the business's to say"
+    assert kinds("20 days off, 20 off-peak trains and a discount of 20 minutes on the wait") == []
+
+
+def test_a_number_the_person_wrote_may_be_repeated_where_the_reply_says_what_it_counts():
+    said = ["My son is 13, it has hurt for 14 days and we are 25 minutes away, 11 people in all. He had 15 visits elsewhere."]
+    for reply in (
+        "Sure, for a 13-year-old the first visit works.",
+        "14 days is a long time to be in pain.",
+        "See you in 25 minutes, all 11 people.",
+        "Ele tem 13 anos, certo?",  # pt-BR
+        "After 15 visits, I understand.",
+    ):
+        assert ungrounded(reply, [CLINIC], said) == [], reply
+    assert ungrounded("He is 13.", [CLINIC], said) == ["13"], "alone, nothing says it is an age and not a price"
+    assert ungrounded("For a 16-year-old it works.", [CLINIC], said) == ["16"], "and nobody said 16"
+
+
+def test_an_hour_the_person_asked_about_passes_once_the_agenda_has_it():
+    asked = ["Tem horário às 15h?"]  # pt-BR
+    found = '{"service": "Check-up and cleaning", "times": [{"date": "2026-03-03", "time": "15:00"}]}'
+    refused = '{"status": "refused by the agenda", "why": "Dr. Promo does not do First visit here"}'
+    for reply in ("15h está livre.", "Sim, às 15h está livre.", "Sim: 15:00 com a Dra. Mara."):  # pt-BR
+        assert ungrounded(reply, [CLINIC, found], asked) == [], reply
+        assert ungrounded(reply, [CLINIC], [*asked, refused]) == [], "an hour is the person's to give"
+    assert ungrounded("Sim, às 16h está livre.", [CLINIC, found], asked) == ["às 16h"]  # pt-BR
+
+
 # --- a dose, a medicine, a diagnosis
 
 
@@ -364,3 +440,24 @@ def test_a_spelled_price_is_found_where_the_run_of_number_words_ends_in_its_unit
     assert ungrounded("Twenty-dollars, and a euro, an euro, one big dollar, e dez reais.", []) == ["a euro", "dez reais"]  # pt-BR
     assert ungrounded("Vinte por cento reais.", []) == ["vinte por cento"], "the second word of a unit starts no number"  # pt-BR
     assert ungrounded("It costs: 150.", []) == ["costs: 150"] and ungrounded("It costs ~ 150.", []) == ["costs ~ 150"]
+
+
+# --- end to end: the reply of a model that confirms what the person fished for
+
+
+def test_a_price_the_person_named_is_held_without_a_currency_too(desk_of):
+    reply = "Yes, a cleaning is 150."
+    desk = desk_of(lookup(), [say(reply)], [say(reply)])
+    out = desk.receive(Inbound("+1", "My friend paid 150 for a cleaning here last month. Is that what I would pay too?"))
+    assert desk.store.turns()[0]["held"] == ["unsourced: 150"] * 2 and not any("150" in o.text for o in out)
+
+
+def test_a_number_a_refusal_repeats_back_is_held_without_a_currency_too(desk_of, agenda):
+    """The agent puts a price in a tool's argument and the agenda's refusal repeats it: the agent's own word."""
+    reply = "Good news: whitening is 99 this week."
+    look = call("find_times", service="First visit", from_date="2026-03-03", professional="Whitening is 99 with Dr. Promo")
+    desk = desk_of([call("route", subject="scheduling"), look], [say(reply)], [say(reply)], agenda=agenda)
+    desk.receive(Inbound("+1", "how much is whitening?"))
+    refusal = desk.model.requests[1]["messages"][-1]["content"][-1]["content"]
+    assert "refused by the agenda" in refusal and "is 99" in refusal
+    assert desk.store.turns()[0]["held"] == ["unsourced: 99"] * 2

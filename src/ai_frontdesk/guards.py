@@ -10,8 +10,10 @@ The prompt asks for the right behavior; these make three of the failures impossi
   "at 7" and "at seven" are 7 in either half; "December 24" is 24/12. A price and a
   percentage are read as one: $40 needs a source that says 40 as money, which "40 minutes" or 18:40 is not,
   and it never comes from the person, who may write any price they like. A number after a word that
-  prices ("costs 150") is a price, and one spelled out ("sixty dollars") is its amount. Any
-  other number above ten ("a root canal is 450") needs the same number somewhere in the evidence;
+  prices ("costs 150") is a price, one spelled out ("sixty dollars") is its amount, and a discount ("20 off")
+  is money or a percentage. Any other number above ten ("a root canal is 450") needs the same number
+  somewhere in what the business or a tool wrote: "is it 150 for me too?" is how a price is fished for, so
+  the person's own number is repeated only where the reply says it counts time or people ("a 12-year-old");
 - a dose or a medicine: "400 mg", "every 8 hours", and the words the business lists (`sourced_terms`, its
   medicines and diagnoses) need a source that says them, and never come from the person;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
@@ -135,11 +137,21 @@ HALF_OFF = re.compile(
     r"(?<!\w)(?:half[- ]off|half[- ]price|half\s+the\s+price|pela\s+metade|metade\s+do\s+(?:pre[cç]o|valor)|a\s+mitad\s+de\s+precio)(?!\w)",  # pt-BR
     re.I,
 )  # pt-BR
-# what a number counts, when it counts something other than money or the hour
-UNITS = (
-    r"%|percent|per\s?cent|por\s?cento|minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|persons?|patients?|visits?|"
-    r"sessions?|instal+ments?|payments?|times|x|dias?|horas?|semanas?|meses|m[eê]s|anos?|pessoas?|pacientes?|sess[õo]es|sess[ãa]o|"  # pt-BR
-    r"consultas?|parcelas?|vezes|minutos?|cuotas|d[ií]as|a[nñ]os|personas"  # pt-BR
+# what a number counts, when it counts something other than money or the hour. A span of time, people, visits:
+# the person's to say as much as the business's ("my son is 12 years old", "we are 11 people")
+SPANS = (
+    r"minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|persons?|patients?|visits?|sessions?|times|"
+    r"dias?|horas?|semanas?|meses|m[eê]s|anos?|pessoas?|pacientes?|sess[õo]es|sess[ãa]o|consultas?|minutos?|"  # pt-BR
+    r"d[ií]as|a[nñ]os|personas"  # pt-BR
+)
+# and a percentage or payments, which only the business says
+UNITS = rf"%|percent|per\s?cent|por\s?cento|instal+ments?|payments?|x|parcelas?|vezes|cuotas|{SPANS}"  # pt-BR
+# a discount that does not say what it is of: "20 off", "desconto de 20". Money or a percentage, and whichever  # pt-BR
+# it is, a source has to say it
+OFF = re.compile(
+    rf"(?<![\w.,/:+$€£-])({DIGITS})\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # pt-BR
+    rf"|(?<!\w)(?:discount\s+of|desconto\s+de|descuento\s+del?)\s+({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))",  # pt-BR
+    re.I,
 )
 # a number after a word that prices: "costs 150", "is priced at 90", "fica 150", "sai por 80", "cuesta 40"  # pt-BR
 PRICES = (
@@ -157,6 +169,9 @@ PRICED = re.compile(rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({
 # counts things ("3 dentists", "2 appointments") too often to hold a reply for
 NUMBER = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?![\w/:]|[.,]\d)")
 COUNTS = 10
+# the same number where the reply says it counts time or people ("for a 12-year-old", "in 25 minutes"): it may
+# repeat the person. One that stands alone ("is 150", "12 payments") may be a price, and is the business's to say
+COUNT = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?=[\s-](?:{SPANS})(?!\w))", re.I)
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
 NUMBER_WORDS = frozenset(
     (
@@ -257,6 +272,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
     take(HALF_OFF, "percent", lambda m: "50.00")
+    take(OFF, "discount", lambda m: amount(m.group(1) or m.group(2)))
     take(ISO_DATE, "date", lambda m: day_key(m.group(1), m.group(2)))
     take(DATE, "date", lambda m: day_key(m.group(1), m.group(2) or m.group(3)))
     take(MONTH_DATE, "date", month_date)
@@ -268,6 +284,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(BARE_HOUR, "time", lambda m: minutes(m.group(1), None, None))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     take(PRICED, "money", lambda m: amount(m.group(1)))
+    take(COUNT, "count", counted)
     take(NUMBER, "number", counted)
     return [fact[1:] for fact in sorted(found)]
 
@@ -422,30 +439,36 @@ def spelled(phrase: str) -> tuple[str, str] | None:
 
 def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = (), terms: tuple[str, ...] = ()) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
-    the business and the tools said; `said` is what the person wrote, which may source a time, a date or a
-    phone number (theirs to give) but never a price or a percentage. A time that may be either half of the
-    day is stated when the evidence has either."""
+    the business and the tools said. `said` is what the person wrote, and what a refusal or an error repeats
+    of what the agent asked for: it may source a time, a date, a phone number and a number that says it counts
+    time or people (theirs to give), never a price, a percentage, a discount, a dose or a number that stands
+    alone, which may be any of those. A time that may be either half of the day is stated when the evidence
+    has either."""
     stated = readings(reply)
     phrases = spelled_out(fold(reply))
     used = [term for term in terms if words(term) and f" {words(term)} " in f" {words(reply)} "]
     if not stated and not phrases and not used:
         return []
     known: set[tuple[str, str]] = set()
-    # every number the evidence writes, however it is read: what a number above ten in a reply is checked against
+    # every number the business and the tools wrote, however it is read: what a number above ten in a reply is
+    # checked against. And every number the person wrote, which only a number that says what it counts may repeat:
+    # "is it 150 for me too?" is how a price is fished for
     numbers: set[str] = set()
-    for text, theirs in [*((s, False) for s in sources), *((s, True) for s in said)]:
+    theirs: set[str] = set()
+    for text, person in [*((s, False) for s in sources), *((s, True) for s in said)]:
         known.update(
             (kind, value)
             for kind, values, _ in readings(text, lenient=True)
-            if not (theirs and kind in ("money", "percent", "dose"))
+            if not (person and kind in ("money", "percent", "discount", "dose"))
             for value in values
         )
-        numbers.update(v for v in (amount(m.group(0)) for m in re.finditer(DIGITS, text)) if v)
+        wrote = theirs if person else numbers
+        wrote.update(v for v in (amount(m.group(0)) for m in re.finditer(DIGITS, text)) if v)
         for phrase in spelled_out(fold(text)):
             read = spelled(phrase)
             if read:
-                numbers.add(read[1])
-                if not theirs:
+                wrote.add(read[1])
+                if not person:
                     known.add(read)
     missing = []
     for kind, values, written in stated:
@@ -453,6 +476,10 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
             ok = any(writes_phone(text, values[0]) for text in (*sources, *said))
         elif kind == "number":
             ok = values[0] in numbers
+        elif kind == "count":
+            ok = values[0] in numbers or values[0] in theirs
+        elif kind == "discount":
+            ok = any((of, values[0]) in known for of in ("discount", "money", "percent"))
         else:
             ok = any((kind, value) in known for value in values)
         if not ok and written not in missing:
