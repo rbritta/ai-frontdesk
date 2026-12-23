@@ -18,7 +18,7 @@ mode = "autonomous"               # draft (the default): it waits for the team. 
 reminder = "Hi {first_name}! You have a {service} with {professional} on {weekday}, {date}, at {time}. Can you confirm you're coming?"
 ```
 
-`desk.tick()` is one pass over the agenda, and whoever runs the desk calls it every few minutes (`/tick` in the console). The first pass only looks. After that, what differs from the last pass and was not the desk's own doing is the team's: the person is told. Each occasion is handled once, and what was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to be a yes to.
+`desk.tick()` is one pass over the agenda, and whoever runs the desk calls it every few minutes (`/tick` in the console). The first pass only looks. After that, what differs from the last pass and was not the desk's own doing is the team's: the person is told. Each occasion is handled once, and what was sent is told to the agent at the person's next message, so a "yes, I'll be there" has something to be a yes to. It is told as a note of the system's (when the message went, and which appointment it was about), with the message itself quoted among what people wrote. The names the agenda gives the service and the professional are in that note on one line, cut at 80 characters, and the check of a reply takes from them a day or a time and no price or discount: they are another system's text, not the business's word.
 
 ## What a pass does with an agenda it cannot trust
 

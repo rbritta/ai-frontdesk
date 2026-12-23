@@ -44,6 +44,10 @@ MOST_NAMED = 5
 # is an answer that came back empty or short (a server on another file, a list cut off) or a day the team
 # cleared, and nothing in the answer tells one from the other: a person reads it before anyone is told
 MOST_GONE = 3
+# how much of a text the agenda wrote (a service's name, a professional's, an id) goes into a note or a notice
+MOST_TEXT = 80
+# where a note about a message goes from the system's own words to what the agenda wrote: `apart` reads it
+ABOUT = "What it was about: "
 # the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
 # until a pass outside those hours sends them
 WAITING = OUTREACH_WAITING
@@ -359,12 +363,21 @@ def fill(template: str, values: dict[str, str]) -> str:
     return re.sub(r"[ \t]+([!,.?;:])", r"\1", text) if not values.get("name") else text
 
 
+def plain(text: object, most: int = MOST_TEXT) -> str:
+    """What another system wrote, as it goes into a sentence of the desk's: on one line, and cut short. An
+    agenda's name for a service is whatever someone typed there, line breaks and all."""
+    flat = " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+    return flat if len(flat) <= most else flat[:most].rstrip() + "..."
+
+
 def describe(occasion: Occasion) -> str:
     """The appointment an occasion is about, for the team and for the agent."""
     a = occasion.appointment
-    line = f"{occasion.when}: appointment {a.id}, {a.service} with {a.professional} on {a.weekday}, {a.date}, at {a.time}"
+    line = (
+        f"{occasion.when}: appointment {plain(a.id)}, {plain(a.service)} with {plain(a.professional)} on {a.weekday}, {a.date}, at {a.time}"
+    )
     if occasion.old is not None:
-        line += f"; it was on {occasion.old.weekday}, {occasion.old.date}, at {occasion.old.time} with {occasion.old.professional}"
+        line += f"; it was on {occasion.old.weekday}, {occasion.old.date}, at {occasion.old.time} with {plain(occasion.old.professional)}"
     return line
 
 
@@ -373,8 +386,26 @@ def told(desk, text: str, about: str) -> tuple[str, str]:
     for, as the system's note, and the message itself, which carries what the person's record put in it, as
     people's words."""
     now = desk.clock().astimezone(desk.config.business.zone)
-    note = f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved, quoted in `about_them`. What it was about: {about}."
+    # on the note's one line, whatever a draft from an earlier version kept: `apart` tells the two by the line
+    about = plain(about, len(about))
+    note = (
+        f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved, quoted in `about_them`. {ABOUT}{about}."
+    )
     return note, f"The message the system sent them on {now:%Y-%m-%d, at %H:%M}: «{text}»"
+
+
+def apart(told: str) -> tuple[str, list[str]]:
+    """A message of the system's as the check of a reply takes it: what the system says, which may source any
+    fact, and what a note in it repeats of the agenda (a service's name, a professional's), which sources a
+    day or a time, as people's words do, and never a price. The agent reads them together; the check does
+    not."""
+    system, agenda = [], []
+    for line in told.split("\n"):
+        own, _, theirs = line.partition(ABOUT)
+        system.append(own)
+        if theirs:
+            agenda.append(theirs)
+    return "\n".join(system), agenda
 
 
 def _remembered(row: dict) -> Appointment:

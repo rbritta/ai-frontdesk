@@ -805,7 +805,10 @@ class _TurnRun:
         for message in self.transcript:
             if message["role"] == "system":
                 if not message["content"].startswith(HELD):
-                    sources.append(message["content"])
+                    # a note about a message the desk started repeats the agenda's text: that part is no source
+                    own, agendas = outreach.apart(message["content"])
+                    sources.append(own)
+                    said.extend(agendas)
             elif message["role"] == "assistant":
                 echoes.update(b["id"] for b in message["content"] if b.get("type") == "tool_use" and b.get("name") in ECHOES)
             else:
