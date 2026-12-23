@@ -539,7 +539,6 @@ def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
     except _Unheard as e:
         print(f"ai-frontdesk: {e}", file=sys.stderr)
         return 1
-
     except KnowledgeError as e:
         print(f"ai-frontdesk: [knowledge]: {e}", file=sys.stderr)
         return 2

@@ -64,7 +64,7 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
       // a public amount is the documents' beside what they price at it, and not as the price of a treatment named before it
       ['Whitening is 500 dollars, and you can pay in instalments.', false], ['It is 500 dollars, and you can pay in instalments.', false],
       ['Whitening is above 500 dollars, so you can pay in instalments.', false],
-      ['Whitening is 60 dollars after the evaluation.', false], ['Whitening is 30 dollars with a deposit.', false], ['Whitening, as you asked, is 60 dollars after the evaluation.', false],
+      ['Whitening is 60 dollars after the evaluation.', false], ['Whitening is 60 after the evaluation.', false], ['Whitening is 30 dollars with a deposit.', false], ['Whitening, as you asked, is 60 dollars after the evaluation.', false],
       ['Treatments above $500 can be paid in instalments.', true], ['A first visit for whitening costs 60 dollars.', true], ['For whitening, the first visit costs 60 dollars.', true],
       ['The 60 dollars comes off what your whitening costs.', true],
       // the first visit by another name, and that name after a treatment's price

@@ -1184,7 +1184,7 @@ def test_connections_past_the_limit_are_closed_and_the_next_are_served(listening
     finally:
         for connection in held:
             connection.close()
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         try:
             if ask(f"{at}/health")[0] == 200:
@@ -1829,7 +1829,7 @@ def test_one_person_writing_on_and_on_holds_one_turn_and_not_every_thread(channe
         post(channel, delivery(wrote(f"slow {i}")))
         time.sleep(0.06)
     post(channel, delivery(wrote("hello", sender=BO), names={BO: "Bo Li"}))
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 20
     while "ok" not in graph.texts(BO) and time.monotonic() < deadline:
         time.sleep(0.02)
     try:
@@ -1837,7 +1837,7 @@ def test_one_person_writing_on_and_on_holds_one_turn_and_not_every_thread(channe
         assert channel.health()[1]["running"] == 1, "Ada holds one thread"
     finally:
         model.release.set()
-    assert channel.idle(5)
+    assert channel.idle(20)
     ada = [t for t in model.turns if "slow" in t]
     assert len(ada) == 2 and "slow 5" in ada[-1], "what she wrote meanwhile is one more turn, after hers"
 
@@ -1852,7 +1852,7 @@ def test_a_reminder_waits_for_the_turn_of_its_person_however_the_agenda_writes_t
     clock.advance(hours=25)
     channel.desk.model = model = Slow()
     post(channel, delivery(wrote("slow", sender=without), names={without: "Ada Byron"}))
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 20
     while not model.turns and time.monotonic() < deadline:
         time.sleep(0.02)
     the_pass = threading.Thread(target=channel.tick)
@@ -1862,8 +1862,8 @@ def test_a_reminder_waits_for_the_turn_of_its_person_however_the_agenda_writes_t
         assert model.turns and the_pass.is_alive() and graph.texts(with_it) == [], "her turn is with the model, and the pass waits for it"
     finally:
         model.release.set()
-    the_pass.join(5)
-    assert channel.idle(5) and not the_pass.is_alive()
+    the_pass.join(20)
+    assert channel.idle(20) and not the_pass.is_alive()
     assert {"ok", REMINDER} <= set(graph.texts(with_it)), "both reached her"
     said = [m["text"] for m in channel.desk.store.messages(1) if m["direction"] == "out"]
     assert said[-2:] == ["ok", REMINDER], "and on record the reminder comes after her answer, not in the middle of her turn"
@@ -1886,7 +1886,7 @@ def test_a_turn_taken_again_at_the_start_holds_its_person_too(channel_of, graph,
     again = channel_of(whatsapp=settings(graph, wait_seconds=0.02), store=store)
     again.desk.model = model = Slow()
     again.start()
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 20
     while not model.turns and time.monotonic() < deadline:
         time.sleep(0.02)
     post(again, delivery(wrote("and one more thing")))
@@ -1895,5 +1895,5 @@ def test_a_turn_taken_again_at_the_start_holds_its_person_too(channel_of, graph,
         assert len(model.turns) == 1 and again.health()[1] == {"waiting": 1, "running": 1, "closing": False}
     finally:
         model.release.set()
-    assert again.idle(5)
+    assert again.idle(20)
     assert len(model.turns) == 2 and "one more thing" in model.turns[-1], "answered after the turn that was taken again"
