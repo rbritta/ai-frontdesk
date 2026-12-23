@@ -21,12 +21,10 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from .addresses import WHATSAPP, canonical
-from .config import AgendaConfig
+from .config import WEEKDAYS, AgendaConfig
 from .mcp import McpClient, McpError
 
 log = logging.getLogger(__name__)
-
-WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 class AgendaError(Exception):

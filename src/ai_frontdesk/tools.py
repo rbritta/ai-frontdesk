@@ -26,21 +26,7 @@ from .store import Contact, Store
 log = logging.getLogger(__name__)
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-MONTHS = (
-    ("january", "janeiro", "enero"),
-    ("february", "fevereiro", "febrero"),
-    ("march", "marco", "marzo"),
-    ("april", "abril"),
-    ("may", "maio", "mayo"),
-    ("june", "junho", "junio"),
-    ("july", "julho", "julio"),
-    ("august", "agosto"),
-    ("september", "setembro", "septiembre"),
-    ("october", "outubro", "octubre"),
-    ("november", "novembro", "noviembre"),
-    ("december", "dezembro", "diciembre"),
-)
-# what else a weekday is called, from Monday, in the languages the months above are read in
+# what else a weekday is called, from Monday, in the languages a month is read in (guards.MONTHS)
 WEEKDAYS_TOO = (
     ("segunda-feira", "lunes"),  # pt-BR
     ("terca-feira", "martes"),  # pt-BR
@@ -819,7 +805,8 @@ def _sentence_names(text: str, day: str, at: str, today: date, weekdays: tuple[t
         return True
     if says(*weekdays[when.weekday()]):
         return True
-    months = "|".join(MONTHS[when.month - 1])
+    # the guard's table, which is the one a month is read by: without their accents, as the text is here
+    months = "|".join(dict.fromkeys(guards.fold(name) for name in guards.MONTHS[when.month - 1]))
     if re.search(rf"(?<!\w)(?:(?:{months})\.?\s+{when.day}(?!\d)|{when.day}(?:st|nd|rd|th|º)?\s+(?:of\s+|de\s+)?(?:{months}))", folded):
         return True
     return (when == today and says(*TODAY)) or (when == today + timedelta(days=1) and says(*TOMORROW))

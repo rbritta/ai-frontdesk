@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -16,6 +17,7 @@ import pytest
 from packaging.requirements import Requirement
 
 from ai_frontdesk import Usage
+from ai_frontdesk.metrics import NEEDED_A_PERSON
 from ai_frontdesk.model import PRICES
 from ai_frontdesk.testing import NotRecorded, RecordedModel, ScriptedModel, call, say
 
@@ -142,6 +144,19 @@ def test_a_case_through_the_bridge(bridge):
     assert "Now: Monday, 2026-03-02, 09:00" in model.requests[0]["messages"][1]["content"]
     assert "Now: Monday, 2026-03-02, 09:01" in model.requests[3]["messages"][-1]["content"]
     assert not (CLINIC / ".recall").exists(), "the index was written to a copy, not into the repository"
+
+
+def test_a_turn_stopped_at_a_limit_is_one_the_agent_did_not_answer(bridge, tmp_path):
+    """The bridge kept a list of its own of the ways a turn ends with a person, beside the report's, and the
+    two had drifted: this way was in one and not in the other."""
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic)
+    with (clinic / "frontdesk.toml").open("a", encoding="utf-8") as toml:
+        toml.write("\n[limits]\nperson_turns_hour = 1\n")
+    model = ScriptedModel([call("route", subject="information"), call("search_info", query="hours")], [say("We open at 8:00.")])
+    result = bridge.run_case({"turns": [["hours?"], ["and on Saturday?"]]}, model, clinic)
+    assert [t["outcome"] for t in result["turns"]] == ["answered", "limited"] and result["abstained"] is True
+    assert set(NEEDED_A_PERSON) < set(bridge.NOT_ANSWERED), "every way the report counts as a person's is one here"
 
 
 def test_a_case_can_put_other_people_on_file_and_change_a_mode(bridge):

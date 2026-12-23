@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+from datetime import date
 
 import pytest
 
@@ -939,3 +940,15 @@ def test_a_price_the_harness_repeats_in_an_error_is_not_a_source(ada):
     desk.receive(Inbound("+1", "how much is whitening?"))
     assert "$99" in results(desk, 1)[1] and desk.model.requests[1]["messages"][-1]["content"][1]["is_error"]
     assert desk.store.turns()[0]["held"] == ["unsourced: $99", "unsourced: $99"]
+
+
+def test_a_month_and_a_weekday_have_one_table_each():
+    """Two copies had drifted already: a month's name was in the guard's and not in the tools'."""
+    from ai_frontdesk import agenda as contract, config as settings, guards, tools
+
+    assert contract.WEEKDAYS is settings.WEEKDAYS and agenda_server.DAYS is settings.DAYS
+    assert "MONTHS" not in vars(tools), "the months an ask is read by are the guard's"
+    for month, names in enumerate(guards.MONTHS, 1):
+        for name in names:
+            asked = f"{name.capitalize()} 5 at 16:00?" if name != "may" else "5th of May at 16:00?"
+            assert tools._names(asked, f"2026-{month:02}-05", "16:00", date(2026, 1, 1), ((),) * 7), asked

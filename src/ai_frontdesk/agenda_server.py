@@ -24,10 +24,10 @@ from zoneinfo import ZoneInfo
 from . import __version__
 from .addresses import canonical
 from .agenda import CANCELLED, DONE, MISSED, AgendaError, Appointment, Booked, Person, Service, Slot
+from .config import DAYS
 from .numerals import whole
 
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
-DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # how many free times one answer carries: enough to offer, few enough to read
 MOST_SLOTS = 12
 

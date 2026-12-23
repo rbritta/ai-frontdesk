@@ -50,6 +50,7 @@ from pathlib import Path
 from ai_frontdesk import AgentSdkModel, AnthropicModel, Attachment, CodexModel, Frontdesk, Inbound, RecallKnowledge, Store, load_config
 from ai_frontdesk.agenda import Person
 from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
+from ai_frontdesk.metrics import NEEDED_A_PERSON
 from ai_frontdesk.testing import NotRecorded, RecordedModel
 
 HERE = Path(__file__).resolve().parent
@@ -60,8 +61,8 @@ START = datetime(2026, 3, 2, 14, 0, tzinfo=timezone.utc)
 ADDRESS = "12075550100"
 # what a file of each type starts with. Nothing reads further: the model is shown no file
 STARTS = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "application/pdf": b"%PDF-1.7\n"}
-# the outcomes in which the agent did not answer: a person did, or will
-NOT_ANSWERED = ("person", "handoff", "upset", "signal", "failed", "quiet")
+# the outcomes in which the agent did not answer: a person did, or will, or one has the conversation already
+NOT_ANSWERED = (*NEEDED_A_PERSON, "quiet")
 
 
 class Spy:
