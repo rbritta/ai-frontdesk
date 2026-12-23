@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
+from datetime import date
 
 import pytest
 
@@ -1084,6 +1085,34 @@ def test_an_amount_in_words_is_the_business_to_say_as_much_as_one_in_digits():
     assert ungrounded("Yes, one twenty.", [CLINIC], said) == ["one twenty"]
     assert ungrounded("For a 12-year-old the first visit is short.", [CLINIC], said) == [], "her age, as she gave it"
     assert ungrounded("Seven thirty: I will pass it on.", [CLINIC], said) == [], "an hour, where a word placed it"
+
+
+def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
+    told = [CLINIC, "Now: Monday, 2026-03-02, 09:00 (America/New_York)."]
+    reply = "Yes! Tomorrow, Tuesday, March 3, we're open from 8:00 to 18:00."
+    assert ungrounded(reply, told) == ["March 3"], "the day is written nowhere: only the clock gives it"
+    monday = date(2026, 3, 2)
+    assert ungrounded(reply, told, today=monday) == []
+    assert ungrounded("We are closed on Sunday, March 8, and back on Monday, 3/9, or on 16/03.", told, today=monday) == []
+    assert ungrounded("We are closed on March 17, on December 24 and on March 1.", told, today=monday) == [
+        "March 17",
+        "December 24",
+        "March 1",
+    ]
+    assert ungrounded("A cleaning is $95 until March 3, at 7:00.", told, today=monday) == ["$95", "7:00"], "a date, and nothing else"
+    assert ungrounded("See you on January 2.", told, today=date(2026, 12, 28)) == [], "across the end of a year"
+
+
+def test_a_reply_that_names_tomorrow_s_date_is_sent(desk_of):
+    """The tests' clock is Monday, 2026-03-02: the model is told so, and nothing writes "March 3"."""
+    reply = "Tomorrow, Tuesday, March 3, we are open from 8:00 to 18:00."
+    desk = desk_of(lookup(), [say(reply)])
+    out = desk.receive(Inbound("+1", "are you open tomorrow?"))
+    assert out[-1].text == reply and not desk.store.turns()[0]["held"]
+    late = "We are also open on Tuesday, March 24."
+    desk = desk_of(lookup(), [say(late)], [say(late)])
+    desk.receive(Inbound("+1", "and three weeks from now?"))
+    assert desk.store.turns()[0]["held"] == ["unsourced: March 24"] * 2, "a day the clock does not reach is still held"
 
 
 DESK = "Harbor Dental. Book at https://harbor.example/book or write to FrontDesk@harbor.example. Call (207) 555-0142."

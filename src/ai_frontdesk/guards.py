@@ -10,7 +10,8 @@ The prompt asks for the right behavior; these make three of the failures impossi
   "at 7" and "at seven" are 7 in either half, and "at 7 in the evening" is 19:00 alone; "half past seven" and
   "7 e meia" are 7:30; "20h" with no word before it is an hour where it can only be the clock's; "from 3"  # pt-BR
   with no end of the range after it is that hour or the plain number 3, whichever the evidence has;
-  "December 24" is 24/12. A price and a
+  "December 24" is 24/12, and the dates of the two weeks from the turn's day come from the clock ("tomorrow,
+  Tuesday, March 3"). A price and a
   percentage are read as one: $40 needs a source that says 40 as money, which "40 minutes" or 18:40 is not,
   and it never comes from the person, who may write any price they like. A number after a word that
   prices ("costs 150") is a price, one spelled out ("sixty dollars") is its amount, and a discount ("20 off")
@@ -37,6 +38,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date, timedelta
 from typing import Iterable
 
 from .config import Subject
@@ -393,6 +395,8 @@ WITH_UNIT = re.compile(rf"[\s-](?:{UNITS})(?!\w)")
 PLACED = re.compile(rf"(?<!\w)(?:{PLACES})\s+$")
 # how many of the prompt's own words in a row count as quoting it
 SHINGLE = 10
+# how far ahead a reply may name a day from the clock alone: "tomorrow, Tuesday, March 3", "next Monday, March 9"
+AHEAD = 14
 
 
 def fold(text: str) -> str:
@@ -1034,6 +1038,7 @@ def ungrounded(
     terms: tuple[str, ...] = (),
     repeated: list[str] | tuple[str, ...] = (),
     names: Iterable[str] = (),
+    today: date | None = None,
 ) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
     the business and the tools said. `said` is what the person wrote: it may source a time, a date, a phone
@@ -1044,7 +1049,9 @@ def ungrounded(
     sources what `said` does, less a phone number and an e-mail address: a person gives their own, and a line
     typed into an agenda would give whoever typed it a number to be called at. A time that may be either half
     of the day is stated when the evidence has either. `names` are what the business calls its services: one of
-    the `terms` in such a name is the name's ("your cavity filling is at 10:00"), and is asked about anywhere else."""
+    the `terms` in such a name is the name's ("your cavity filling is at 10:00"), and is asked about anywhere else. `today` is the
+    day on the turn's clock: the model is told it and asked to say a day by its date, so the dates of the two
+    weeks from it are the clock's to give, and written in no document."""
     stated = readings(reply)
     phrases = spelled_out(fold(reply))
     apart = [f" {words(part)} " for part in without(fold(reply), names)]
@@ -1075,6 +1082,9 @@ def ungrounded(
                 wrote.add(read[1])
                 if not person:
                     known.add(read)
+    if today:
+        ahead = (today + timedelta(days) for days in range(AHEAD + 1))
+        known.update(("date", key) for key in (day_key(str(day.month), str(day.day)) for day in ahead) if key)
     # the numbers the evidence writes as no hour, date, price or phone number
     plain = {value for kind, value in known if kind in ("number", "count")}
     missing = []

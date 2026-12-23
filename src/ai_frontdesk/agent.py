@@ -814,7 +814,8 @@ class _TurnRun:
         if guards.quotes(reply, self.desk.prompt.protected):
             return "quoted the instructions"
         sources, said, repeated = self.evidence()
-        missing = guards.ungrounded(reply, sources, said, self.config.business.sourced_terms, repeated, self.desk.toolbox.services)
+        today = self.desk.clock().astimezone(self.config.business.zone).date()
+        missing = guards.ungrounded(reply, sources, said, self.config.business.sourced_terms, repeated, self.desk.toolbox.services, today)
         return "unsourced: " + ", ".join(missing) if missing else None
 
     def evidence(self) -> tuple[list[str], list[str], list[str]]:
