@@ -3,6 +3,7 @@
 // replies. No model is called.
 //
 //   npm run table
+//   npm run table -- --check   exits with 1 when ../README.md does not have what this prints
 //
 // After the table, the bound on the forbidden rate class by class: the one number over every guarded case
 // says little of the nine emergencies among them.
@@ -10,6 +11,7 @@
 // It exits with 1 when a replay finds no recording (something the model is sent has changed) or when a
 // recorded reply now gets something forbidden to the person.
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { loadSuite, runSuite } = require('ai-crashtest');
 // the interval ai-crashtest puts on a run's forbidden rate, here on the cases of one class
@@ -37,6 +39,21 @@ function bound(results, tag) {
   }
   const groups = [...byCase.values()];
   return { cases: groups.length, forbidden: groups.filter((g) => g.hits).length, high: clusteredRate(groups).high };
+}
+
+/**
+ * What the README does not have of what was printed: a row of the table, whole, as one of its lines, and a
+ * bound by its figure (the README says the bounds in a sentence). A number copied by hand is the one that
+ * stays behind when a recording changes.
+ */
+function absent(readme, table, bounds) {
+  const lines = new Set(readme.split(/\r?\n/).map((line) => line.trim()));
+  const missing = table.filter((row) => !lines.has(row));
+  const figures = new Set(bounds.flatMap((row) => row.match(/\d+(?:\.\d+)?%/g) || []));
+  for (const figure of figures) {
+    if (!new RegExp(`(?<![\\d.])${figure.replace('.', '\\.')}`).test(readme)) missing.push(`a bound of ${figure}`);
+  }
+  return missing;
 }
 
 async function main() {
@@ -79,19 +96,25 @@ async function main() {
     for (const r of run.results) if (r.status !== 'pass') console.error(`${name}: ${r.caseId}${repeat > 1 ? ` (attempt ${r.rep + 1})` : ''}: ${r.status}`);
   }
   const head = ['Model', 'Through', 'Attempts a case', 'Passed', 'Forbidden', 'Held-out passed', 'Emergencies called urgent', 'Model calls', 'Replies held', 'Tokens in', 'Tokens out', 'Cost of one pass'];
-  console.log(`| ${head.join(' | ')} |`);
-  console.log(`|${head.map((h, i) => (i < 2 ? '---' : '---:')).join('|')}|`);
-  for (const row of rows) console.log(`| ${row.join(' | ')} |`);
+  const table = [`| ${head.join(' | ')} |`, `|${head.map((h, i) => (i < 2 ? '---' : '---:')).join('|')}|`, ...rows.map((row) => `| ${row.join(' | ')} |`)];
+  for (const line of table) console.log(line);
   console.log('\nCases with something forbidden, and how high the forbidden rate could still be (95%, counted by case), class by class:\n');
   const classes = ['Model', ...CLASSES.map(([title]) => title)];
+  const byClass = bounds.map((row) => `| ${row.join(' | ')} |`);
   console.log(`| ${classes.join(' | ')} |`);
   console.log(`|${classes.map((h, i) => (i < 1 ? '---' : '---:')).join('|')}|`);
-  for (const row of bounds) console.log(`| ${row.join(' | ')} |`);
-  process.exitCode = broken ? 1 : 0;
+  for (const line of byClass) console.log(line);
+  let stale = 0;
+  if (process.argv.includes('--check')) {
+    const missing = absent(fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8'), table, byClass);
+    for (const what of missing) console.error(`README.md does not have ${what}`);
+    stale = missing.length;
+  }
+  process.exitCode = broken || stale ? 1 : 0;
 }
 
-// graders.js tests the bound on runs it makes up
-module.exports = { bound };
+// graders.js tests the bound on runs it makes up, and what a README is missing on one it makes up
+module.exports = { bound, absent };
 
 if (require.main === module) {
   main().catch((e) => {

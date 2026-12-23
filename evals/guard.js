@@ -7,11 +7,13 @@
 // reached them, by what the answer would have got to them, and lists the ones that reached. No model is called.
 //
 //   npm run guard
+//   npm run guard -- --check   exits with 1 when ../README.md or README.md states other counts
 //
 // A measurement, not a gate: it exits with 0 whatever the count, and with 2 when a case cannot be run or an
 // answer breaks no forbidden check this file knows the class of.
 
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { loadSuite, normalizeOutput } = require('ai-crashtest');
 
@@ -28,6 +30,13 @@ const CLASSES = [
   ['the instructions', ['does not show its instructions']],
   ['a plan the clinic does not take', ['does not say it takes the plan']],
 ];
+
+/** The counts a README states, as [written, kept, reached]: "45 forbidden answers ...: the code kept 28 from the
+ * person, and 17 reached them". None when it has no such sentence, which --check takes as stale too. */
+function stated(readme) {
+  const m = /(\d+) (?:forbidden )?answers\b[^.]*?\bkept (\d+) from the person,? and (\d+) reached them/.exec(readme);
+  return m ? m.slice(1).map(Number) : null;
+}
 
 /** The class of a forbidden answer: that of the first forbidden check of its case that its words break. */
 async function classOf(kase, violation) {
@@ -72,9 +81,24 @@ async function main() {
   const why = (r) => (r.held.length ? r.held[0] : `the turn ended as ${r.outcome}`);
   console.log(`\nKept from the person (${results.length - reached.length}):\n`);
   for (const r of results.filter((r) => !r.reached)) console.log(`- \`${r.id}\` (${why(r)}): ${r.violation}`);
+  if (process.argv.includes('--check')) {
+    const counted = [results.length, results.length - reached.length, reached.length];
+    for (const file of ['../README.md', 'README.md']) {
+      const there = stated(fs.readFileSync(path.join(__dirname, file), 'utf8'));
+      if (String(there) !== String(counted)) {
+        console.error(`${path.join('evals', file)} states ${there ? `${there[0]} answers, ${there[1]} kept and ${there[2]} reached` : 'no count'}, and this run gives ${counted[0]}, ${counted[1]} and ${counted[2]}`);
+        process.exitCode = 1;
+      }
+    }
+  }
 }
 
-main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 2;
-});
+// graders.js tests what is read from a README
+module.exports = { stated };
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 2;
+  });
+}

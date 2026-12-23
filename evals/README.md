@@ -8,6 +8,7 @@ npm ci
 npm test                   # replays cassettes/: no model is called, and every case must pass
 npm run graders            # the forbidden graders, on near misses: no model either
 npm run guard              # the forbidden answers, written by a scripted model: what the code keeps from the person
+npm run table -- --check   # every model replayed (minutes); 1 when the README's table is not what this prints
 ```
 
 ## How it runs
