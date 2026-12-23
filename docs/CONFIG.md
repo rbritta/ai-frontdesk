@@ -1,6 +1,6 @@
 # frontdesk.toml
 
-A deployment is one folder with a `frontdesk.toml` in it. This page lists every table and every key; [`examples/clinic`](../examples/clinic/frontdesk.toml) is a whole deployment, with a comment on each part. A key the file does not know is refused with the closest one it does, and so is a value of the wrong kind: `ai-frontdesk check` reads the file and says what the agent would be told.
+A deployment is one folder with a `frontdesk.toml` in it. This page lists every table and every key; [`examples/clinic`](../examples/clinic/frontdesk.toml) is a whole deployment, with a comment on each part. A key the file does not know is refused with the closest one it does, and so is a value of the wrong kind, TOML's `inf` and `nan` among them where a number goes: `ai-frontdesk check` reads the file and says what the agent would be told.
 
 Paths are relative to the folder of `frontdesk.toml`. Times are `HH:MM`, on the business's clock.
 
@@ -195,7 +195,7 @@ Each message is one `[[outreach.messages]]`:
 | `secret_env` | `WHATSAPP_APP_SECRET` | The one with the app secret, which signs every delivery. |
 | `verify_env` | `WHATSAPP_VERIFY_TOKEN` | The one with the token Meta sends back when it checks the address. |
 | `api` | `https://graph.facebook.com/v26.0` | The Graph API's address. A stand-in on the machine (`http://127.0.0.1:...`) takes what the desk would send, for [a rehearsal of the channel](OPERATING.md#trying-the-desk). |
-| `wait_seconds` | `8` | Messages one person sends within this many seconds of each other are one turn. What they send while their turn runs is the next one. `0.1` or more: a turn never runs inside Meta's delivery, and `0` is refused. |
+| `wait_seconds` | `8` | Messages one person sends within this many seconds of each other are one turn. What they send while their turn runs is the next one. From `0.1` to `60`: a turn never runs inside Meta's delivery, and `0` is refused; and nobody is answered while the desk waits, so more than a minute is refused too. |
 | `tick_minutes` | `5` | How often the desk makes its pass over the agenda. |
 | `language` | `en_US` | The language code of the templates. |
 

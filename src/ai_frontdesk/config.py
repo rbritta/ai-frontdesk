@@ -7,6 +7,7 @@ silently turn a subject a person must handle into one the agent answers."""
 from __future__ import annotations
 
 import difflib
+import math
 import os
 import re
 import string
@@ -431,10 +432,17 @@ def _text(table: dict, key: str, where: str, default: str | None = None) -> str:
     return value.strip()
 
 
-def _number(table: dict, key: str, where: str, default, kind=int, least=1):
+def _number(table: dict, key: str, where: str, default, kind=int, least=1, most=None):
     value = table.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float) if kind is float else int) or value < least:
-        raise ConfigError(f"{where}: `{key}` must be a number, {least} or more")
+    wanted = f"{where}: `{key}` must be a number, " + (f"{least} or more" if most is None else f"from {least} to {most}")
+    if isinstance(value, bool) or not isinstance(value, (int, float) if kind is float else int):
+        raise ConfigError(wanted)
+    # TOML writes `inf` and `nan` as numbers, and neither is a time or an amount: a wait of `inf` never ends,
+    # and `nan` is under no least and over no most
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ConfigError(f"{wanted}, and {value} is not one")
+    if value < least or (most is not None and value > most):
+        raise ConfigError(wanted)
     return kind(value)
 
 
@@ -782,7 +790,8 @@ def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
         verify_env=_text(w, "verify_env", "[whatsapp]", defaults.verify_env),
         api=_text(w, "api", "[whatsapp]", defaults.api).rstrip("/"),
         team=team,
-        wait_seconds=_number(w, "wait_seconds", "[whatsapp]", defaults.wait_seconds, float, 0.1),
+        # the most: past it nobody is answered while the desk waits, and a wait no timer takes answers nobody
+        wait_seconds=_number(w, "wait_seconds", "[whatsapp]", defaults.wait_seconds, float, 0.1, 60),
         tick_minutes=_number(w, "tick_minutes", "[whatsapp]", defaults.tick_minutes, float, 0.1),
         templates={k: v.strip() for k, v in templates.items()},
         language=_text(w, "language", "[whatsapp]", defaults.language),

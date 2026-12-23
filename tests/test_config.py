@@ -402,6 +402,25 @@ def test_how_long_the_model_and_a_turn_may_take(tmp_path):
     refuses("`turn_seconds` must be a number, 10 or more", limits__turn_seconds=5)
 
 
+@pytest.mark.parametrize(
+    "key, span",
+    [
+        ("model__timeout", "1 or more"),
+        ("limits__turn_seconds", "10 or more"),
+        ("limits__session_idle_hours", "0.01 or more"),
+        ("limits__day_dollars", "0 or more"),
+        ("team__person_minutes", "0 or more"),
+    ],
+)
+def test_no_time_or_amount_is_infinite_or_not_a_number(key, span):
+    """TOML writes `inf` and `nan` as numbers. `nan` is under no least, so every key took it; and a time of
+    `inf` is one that never comes."""
+    name = key.split("__")[1]
+    for written in ("inf", "nan"):
+        number = tomllib.loads(f"n = {written}")["n"]
+        refuses(f"`{name}` must be a number, {span}, and {written} is not one$", **{key: number})
+
+
 def test_what_a_person_and_a_day_may_spend_of_the_model(tmp_path):
     plain = parse_config(parsed(), tmp_path).limits
     assert (plain.person_turns_hour, plain.day_dollars) == (30, 0.0), "a person is limited unless 0 says not; the day is not"

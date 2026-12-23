@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1186,10 +1187,26 @@ def test_a_configuration_cannot_ask_for_the_turn_inside_the_delivery(tmp_path, g
     for wait in (0, 0.0, 0.05, -1, True, "8"):
         with pytest.raises(ConfigError) as raised:
             parse_config(parsed(whatsapp={**TABLE, "wait_seconds": wait}), tmp_path)
-        assert str(raised.value) == "[whatsapp]: `wait_seconds` must be a number, 0.1 or more"
+        assert str(raised.value) == "[whatsapp]: `wait_seconds` must be a number, from 0.1 to 60"
     for wait in (0.1, 1, 8.5):
         assert parse_config(parsed(whatsapp={**TABLE, "wait_seconds": wait}), tmp_path).whatsapp.wait_seconds == wait
     assert settings(graph).wait_seconds == 0, "the tests' own way in: a table built in code"
+
+
+def test_a_configuration_cannot_ask_for_a_wait_that_never_ends(tmp_path):
+    """`wait_seconds = inf` was taken, and the timer that waits it died in its thread: Meta got its 200, and the
+    person no answer. A minute is the most a file may ask for, and TOML's `inf` and `nan` are no time at all:
+    as `tick_minutes`, the first is a pass that never comes and the second a pass with no pause."""
+    for wait in (60.5, 3600, 1e308, 10**400):
+        with pytest.raises(ConfigError) as raised:
+            parse_config(parsed(whatsapp={**TABLE, "wait_seconds": wait}), tmp_path)
+        assert str(raised.value) == "[whatsapp]: `wait_seconds` must be a number, from 0.1 to 60"
+    assert parse_config(parsed(whatsapp={**TABLE, "wait_seconds": 60}), tmp_path).whatsapp.wait_seconds == 60
+    for key, span in (("wait_seconds", "from 0.1 to 60"), ("tick_minutes", "0.1 or more")):
+        for written in ("inf", "+inf", "-inf", "nan"):
+            with pytest.raises(ConfigError) as raised:
+                parse_config(parsed(whatsapp={**TABLE, **tomllib.loads(f"{key} = {written}")}), tmp_path)
+            assert str(raised.value) == f"[whatsapp]: `{key}` must be a number, {span}, and {written.lstrip('+')} is not one"
 
 
 def test_the_templates_the_channel_sends_of_its_own_take_only_what_it_has(tmp_path):
