@@ -315,8 +315,14 @@ COUNTS = 10
 # and what the first number of a range counts is said after its second: "30-45 minutes"
 TO = r"(?:\s?[-–—]\s?\d[\d.,]*)?[\s-]"
 COUNT = re.compile(rf"{ALONE}({DIGITS})(?={TO}(?:{SPANS})(?!\w))", re.I)
-# "within 24 hours" is within a day, and "48 hours" is two: a count of ten or less, said in hours
-DAYS_IN_HOURS = re.compile(rf"{ALONE}(\d{{2,3}})(?={TO}(?:hours?|hrs?|horas?)(?!\w))", re.I)  # pt-BR
+# "within 24 hours" is within a day, and "in 48 hours" is two: a count of ten or less, said in hours. After a
+# word that says how long something takes, and nowhere else: "open 24 hours" is when, and that is checked
+HOW_LONG = r"within|in|up\s+to|em(?:\s+at[ée])?|dentro\s+de|en"  # pt-BR
+DAYS_IN_HOURS = re.compile(
+    rf"(?<!\w)(?:{HOW_LONG})\s+(\d{{2,3}})(?:{RANGE}(\d{{2,3}}))?"
+    r"(?=\s(?:hours?|hrs?|horas?)(?!\w))",  # pt-BR
+    re.I,
+)
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
 NUMBER_WORDS = frozenset(
     (
@@ -529,7 +535,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
     take(PRICED, "money", lambda m: amount(m.group(1)))
     found.extend(in_words(text, lenient))
-    text = DAYS_IN_HOURS.sub(lambda m: m.group(0) if int(m.group(1)) % 24 or int(m.group(1)) > 24 * COUNTS else " " * len(m.group(0)), text)
+    text = DAYS_IN_HOURS.sub(whole_days, text)
     # in the evidence a plain number is read whatever its size: it is what "from 3" may be the floor of
     plain = (lambda m: amount(m.group(1))) if lenient else counted
     for dated, part in ((ORDINAL, 0), (DAY, 1), (YEAR, 1)):
@@ -538,6 +544,16 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(NUMBER, "number", plain)
     first(NUMBER_FROM, "number", lambda m: amount(m.group(1)))
     return [fact[1:] for fact in sorted(found)]
+
+
+def whole_days(m: re.Match) -> str:
+    """How long something takes, without the hours that make whole days, ten at most: "within 24-36 hours"
+    keeps its 36."""
+    left = m.group(0)
+    for end in (2, 1):
+        if m.group(end) and not int(m.group(end)) % 24 and int(m.group(end)) <= 24 * COUNTS:
+            left = left[: m.start(end) - m.start()] + " " * len(m.group(end)) + left[m.end(end) - m.start() :]
+    return left
 
 
 def few(written: str) -> int | None:

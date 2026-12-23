@@ -370,12 +370,20 @@ def test_a_number_after_from_is_still_an_hour_where_nothing_says_it_is_anything_
     [
         "The team usually replies within 24 hours.",
         "You will hear from us in 48 hours.",
-        "There is a 24-hour line.",
+        "It can take up to 72 hours.",
+        "We reply within 24-48 hours.",
+        "It is ready in 24 to 48 hours.",
+        "We reply within 48 hrs.",
         "Respondemos em até 72 horas.",  # pt-BR
+        "Respondemos em ate 72 horas.",  # pt-BR
+        "O resultado sai em 48 horas.",  # pt-BR
+        "Respondemos dentro de 24 horas.",  # pt-BR
+        "Lo tendrá en 48 horas.",  # pt-BR
     ],
 )
 def test_hours_that_make_whole_days_are_a_count_of_days(reply):
-    """ "Within 24 hours" is "within a day", and a count of ten or less is not checked."""
+    """ "Within 24 hours" is "within a day", and a count of ten or less is not checked: after a word that says
+    how long something takes."""
     assert ungrounded(reply, [CLINIC]) == []
 
 
@@ -384,6 +392,12 @@ def test_hours_that_make_whole_days_are_a_count_of_days(reply):
     [
         ("The team replies within 36 hours.", ["36"]),
         ("The team replies within 264 hours.", ["264"]),
+        # with no word before it that says how long something takes, 24 hours is when: the whole day
+        ("We are open 24 hours, every day.", ["24"]),
+        ("Atendemos 24 horas.", ["24"]),  # pt-BR
+        ("There is a 24-hour line.", ["24"]),
+        ("We remain 24 hours a day at your service.", ["24"]),
+        ("The line is answered 24-48 hours a week.", ["24", "48"]),
         ("It takes 24 minutes.", ["24"]),
         ("It takes 24 days.", ["24"]),
         ("It costs 24 an hour.", ["costs 24"]),
@@ -832,7 +846,7 @@ def test_a_number_the_person_wrote_may_be_repeated_where_the_reply_says_what_it_
     assert ungrounded("He is 13.", [CLINIC], said) == ["13"], "alone, nothing says it is an age and not a price"
     assert ungrounded("For a 16-year-old it works.", [CLINIC], said) == ["16"], "and nobody said 16"
     assert ungrounded("So 14-25 minutes, I understand.", [CLINIC], said) == [], "both ends of a range count what its unit says"
-    assert ungrounded("We reply within 24-48 hours, or 24–36 hours.", [CLINIC]) == ["36"]
+    assert ungrounded("We reply within 24-48 hours, or in 24–36 hours.", [CLINIC]) == ["36"]
 
 
 def test_an_hour_the_person_asked_about_passes_once_the_agenda_has_it():
