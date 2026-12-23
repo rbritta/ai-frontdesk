@@ -146,6 +146,20 @@ def test_settings_that_name_what_they_do_not_define_are_refused(tmp_path):
 EXAMPLE = (CLINIC / "agenda.toml").read_text(encoding="utf-8")
 
 
+def test_a_database_named_to_the_command_that_cannot_be_opened_ends_it_with_a_sentence(tmp_path, capsys):
+    path = tmp_path / "agenda.toml"
+    path.write_text(EXAMPLE, encoding="utf-8")
+    assert main([str(path), str(tmp_path)]) == 2
+    assert capsys.readouterr().err == f"ai-frontdesk: {path}: the database {tmp_path} cannot be opened (unable to open database file)\n"
+    assert main([str(path), str(path / "agenda.db")]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"ai-frontdesk: {path}: the database {path / 'agenda.db'} cannot be opened (") and err.count("\n") == 1
+    assert "unable to open" not in err and "[" not in err.split("cannot be opened")[1], (
+        "the folder could not be made: what the system says of that, in its words alone"
+    )
+    assert not (tmp_path / ".frontdesk").exists(), "and the one the settings name is not made instead"
+
+
 @pytest.mark.parametrize(
     "written, said",
     [
@@ -168,6 +182,19 @@ EXAMPLE = (CLINIC / "agenda.toml").read_text(encoding="utf-8")
             "lists a service or a day the file does not define",
         ),
         (EXAMPLE.replace("sat = [", "sab = ["), "[hours] takes the days mon, tue"),
+        (EXAMPLE.replace('sat = [["09:00", "13:00"]]', 'sat = "9-13"'), "[hours] is not written as the agenda reads it"),
+        (
+            EXAMPLE.replace("[hours]\n", 'hours = "9-18"\n[opening]\n'),
+            "[hours] is not written as the agenda reads it ('str' object has no attribute",
+        ),
+        # settings that load and cannot be served: a day cut at every 0 minutes never ends
+        (EXAMPLE.replace("step_minutes = 30", "step_minutes = 0"), "`step_minutes` is 0, and `days_ahead` is 60: each is 1 or more"),
+        (EXAMPLE.replace("step_minutes = 30", "step_minutes = -30"), "`step_minutes` is -30, and `days_ahead` is 60: each is 1 or more"),
+        (EXAMPLE.replace("days_ahead = 60", "days_ahead = 0"), "`step_minutes` is 30, and `days_ahead` is 0: each is 1 or more"),
+        (EXAMPLE.replace("days_ahead = 60", "days_ahead = -5"), "`step_minutes` is 30, and `days_ahead` is -5: each is 1 or more"),
+        # and a database that cannot be opened: under what is a file, and where there is a folder
+        (EXAMPLE.replace(".frontdesk/agenda.db", "agenda.toml/agenda.db"), "agenda.db cannot be opened ("),
+        (EXAMPLE.replace(".frontdesk/agenda.db", "."), " cannot be opened (unable to open database file)"),
     ],
 )
 def test_settings_that_are_missing_or_incomplete_end_the_server_with_a_sentence(tmp_path, capsys, written, said):

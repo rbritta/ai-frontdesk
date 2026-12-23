@@ -106,6 +106,9 @@ def load_settings(path: str | Path) -> Settings:
         raise ValueError(f"{path}: in {part}, `{e.args[0]}` is missing") from None
     except (TypeError, ValueError, AttributeError) as e:
         raise ValueError(f"{path}: {part} is not written as the agenda reads it ({e})") from None
+    if step < 1 or days_ahead < 1:
+        # a day cut at every 0 minutes is a search for free times that never ends
+        raise ValueError(f"{path}: `step_minutes` is {step}, and `days_ahead` is {days_ahead}: each is 1 or more")
     for p in professionals:
         if any(s not in services for s in p.services) or any(d not in DAYS for d in p.days):
             raise ValueError(f"{path}: {p.name} lists a service or a day the file does not define")
@@ -526,7 +529,13 @@ def main(argv: list[str] | None = None) -> int:
         # one line, as the rest of the command says what it cannot use: the desk that started it shows it
         print(f"ai-frontdesk: {e}", file=sys.stderr)
         return 2
-    agenda = ReferenceAgenda(settings, args[1] if len(args) == 2 else None)
+    database = args[1] if len(args) == 2 else settings.database
+    try:
+        agenda = ReferenceAgenda(settings, database)
+    except (OSError, sqlite3.Error) as e:
+        # the folder it is in cannot be made, or the file cannot be opened: the same one line
+        print(f"ai-frontdesk: {args[0]}: the database {database} cannot be opened ({getattr(e, 'strerror', None) or e})", file=sys.stderr)
+        return 2
     try:
         Server(agenda).serve()
     finally:
