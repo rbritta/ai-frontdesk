@@ -48,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
         "--host", default="127.0.0.1", help="where to listen (default: 127.0.0.1, behind a proxy or a tunnel that speaks TLS)"
     )
     whatsapp.add_argument("--port", type=int, default=8090)
+    whatsapp.add_argument(
+        "--scripted",
+        metavar="FILE",
+        help="a Python file that sets `model`, as for chat: a rehearsal of the channel, in which no model is called and nothing is kept",
+    )
     exported = commands.add_parser("export", help="everything the store keeps about one person, as JSON")
     exported.add_argument("person", help="their number at the desk: 5 for #5 (a shell reads #5 as a comment)")
     exported.add_argument("--config")
@@ -89,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ai-frontdesk: --since is a date, YYYY-MM-DD, and {args.since!r} is not one", file=sys.stderr)
             return 2
         return corrections(config, since) if args.command == "corrections" else numbers(config, since, args.json)
+    if args.command == "serve" and args.scripted:
+        return rehearse(config, args.scripted, lambda config, model: serve(config, args.host, args.port, model))
     if args.command == "serve":
         return serve(config, args.host, args.port)
     if args.command in ("export", "forget"):
@@ -374,7 +381,7 @@ def talk(config, address: str, name: str | None, model=None) -> int:
     return code
 
 
-def serve(config, host: str, port: int) -> int:
+def serve(config, host: str, port: int, model=None) -> int:
     """The front desk on WhatsApp, until interrupted."""
     import logging
     import os
@@ -425,7 +432,7 @@ def serve(config, host: str, port: int) -> int:
             for s, handler in previous.items():
                 signal.signal(s, handler)
 
-    return with_desk(config, run, wait_for_agenda=True)
+    return with_desk(config, run, wait_for_agenda=True, model=model)
 
 
 def _interrupt(signum, frame) -> None:

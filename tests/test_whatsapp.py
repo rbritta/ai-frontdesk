@@ -1333,6 +1333,55 @@ def test_a_second_serve_on_the_port_of_the_first_is_refused_in_a_line(clinic, ch
     assert said.startswith("ai-frontdesk: cannot listen at 192.0.2.1:0: ") and "\n" not in said and "is taken" not in said
 
 
+def test_serve_rehearses_the_channel_with_a_script_and_no_model(clinic, graph, monkeypatch, capsys, tmp_path):
+    """Only `chat` took a script: the webhook, the signature and the answers on WhatsApp could not be tried
+    without a model's credentials."""
+    with (clinic / "frontdesk.toml").open("a", encoding="utf-8") as f:
+        f.write(f'api = "{graph.root}/v26.0"\nwait_seconds = 0.05\n')
+    for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
+        monkeypatch.setenv(name, value)
+
+    def nobody(config):
+        raise AssertionError("no model is opened")
+
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", nobody)
+    monkeypatch.setattr("logging.basicConfig", lambda **options: None)
+    forever = ThreadingHTTPServer.serve_forever
+    delivered = []
+
+    def until_answered(listener):
+        """Serve a delivery from Meta, wait for its answer to go out, then leave as Ctrl+C would."""
+        threading.Thread(target=forever, args=(listener,), daemon=True).start()
+        body = json.dumps(delivery(wrote("What time do you open on Saturday?"))).encode()
+        delivered.append(ask(f"http://127.0.0.1:{listener.server_address[1]}/webhook", body, {"X-Hub-Signature-256": sign(body)}))
+        for _ in range(1000):
+            if len(graph.texts(ADA)) > 1:
+                break
+            time.sleep(0.01)
+        listener.shutdown()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", until_answered)
+    script = str(clinic / "scripted.py")
+    assert main(["serve", "--config", str(clinic), "--port", "0", "--scripted", script]) == 0
+    assert delivered == [(200, "")]
+    assert graph.texts(ADA)[-1] == "On Saturday we're open from 9:00 to 13:00, and Monday to Friday from 8:00 to 18:00."
+    assert "ai-frontdesk: a rehearsal: the store and the files people send are temporary ones" in capsys.readouterr().err
+    assert not (clinic / ".frontdesk" / "frontdesk.db").exists(), "the deployment's store has none of it"
+    # a script that sets no model, or is not there, is said before anything is opened
+    (tmp_path / "none.py").write_text("x = 1\n", encoding="utf-8")
+    for wrong, why in ((tmp_path / "none.py", "sets no `model`"), (tmp_path / "nowhere.py", "nowhere.py")):
+        assert main(["serve", "--config", str(clinic), "--port", "0", "--scripted", str(wrong)]) == 2
+        err = capsys.readouterr().err
+        assert err.startswith("ai-frontdesk: --scripted: ") and why in err and len(err.splitlines()) == 1
+    # and a rehearsal still needs the channel: its table, and its secrets
+    monkeypatch.delenv("WHATSAPP_TOKEN")
+    assert main(["serve", "--config", str(clinic), "--scripted", script]) == 2
+    assert "WHATSAPP_TOKEN is not set" in capsys.readouterr().err
+    assert main(["serve", "--config", str(CLINIC), "--scripted", script]) == 2
+    assert capsys.readouterr().err.splitlines()[-1] == "ai-frontdesk: the configuration has no [whatsapp]"
+
+
 def test_serve_starts_without_an_agenda_that_does_not_answer_and_tells_the_team(clinic, monkeypatch, hangup):
     """The agenda is someone else's system, and it goes down: information and emergencies are still answered."""
     toml = clinic / "frontdesk.toml"

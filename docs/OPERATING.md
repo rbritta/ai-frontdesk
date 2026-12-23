@@ -116,6 +116,8 @@ ai-frontdesk chat --config . --scripted script.py
 
 The store and the files people send are temporary ones, made for the rehearsal and gone when it ends: each rehearsal starts from nothing, and the deployment's store, the team's queue and `report` never see it. The command says so when it starts. Two things are still the deployment's own. The documents' index is one, and it is rebuilt from the documents anyway. The agenda is the other, and it is another system: an appointment the script books there is booked. Lines piped to `chat` are read as UTF-8.
 
+`serve --scripted script.py` rehearses the channel the same way, with no model's credentials: the webhook, Meta's signature, the answers and the team's notices run as they will, on the script's replies and a temporary store. It still needs `[whatsapp]` and its secrets, and what it sends is sent: through Meta, to whoever writes to the number and to the team's numbers, or to a stand-in of the Graph API on the machine when `[whatsapp] api` names one (`http://127.0.0.1:...`).
+
 Without `--scripted`, `chat` is the deployment itself, with whoever types as one more person on a channel called `console`. What is typed is kept in the store as anyone's, a call it causes waits on the team's queue, and its turns count in `report`, among them the share of drafts sent as written that decides when a subject moves to `autonomous`. Try the model in a copy of the folder, or delete the person afterwards (`ai-frontdesk forget 5 --yes`, with the number `/who` shows).
 
 ## Numbers and traces
