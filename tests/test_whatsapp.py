@@ -923,6 +923,55 @@ def test_a_command_delivered_twice_is_done_once(channel_of, graph):
     assert graph.texts(BO).count("It depends on an evaluation: can you come by on Tuesday?") == 1
 
 
+CUT = (
+    "The desk started again in the middle of this line, and cannot tell how far it got. It is not done again on its own: check what was "
+    "done, and write it again if it was not: "
+)
+
+
+def test_a_line_the_process_died_in_the_middle_of_is_said_to_the_team_when_it_is_delivered_again(channel_of, graph, clock):
+    """The id of a line is kept before the line is done, so that it is done once. A process that died between
+    the two left a line that was never done and, delivered again, was dropped without a word: the team took
+    its `say` for sent."""
+    store = Store(":memory:", clock)
+    first = channel_of([call("route", subject="prices")], store=store)
+    post(first, delivery(wrote("how much is an implant?", BO, id="wamid.bo1"), names={BO: "Bo Li"}))
+    said = delivery(wrote("say #1 It depends\non an evaluation. " + "x" * 60, TEAM, id="wamid.team1"))
+
+    class Killed(BaseException):
+        pass
+
+    def dying(line):
+        raise Killed()
+
+    first.team.handle = dying
+    with pytest.raises(Killed):
+        post(first, said)
+    again = channel_of(store=store)
+    graph.sent.clear()
+    assert post(again, said) == 200
+    assert graph.texts(BO) == [], "it is not done again: part of it may have been"
+    assert graph.texts(TEAM) == [CUT + "say #1 It depends on an evaluation. " + "x" * 44 + "..."]
+    assert post(again, said) == 200 and len(graph.sent) == 1, "said once"
+    again.close()
+    assert post(channel_of(store=store), said) == 200 and len(graph.sent) == 1, "to whichever process"
+
+
+def test_a_line_that_failed_and_was_told_is_not_said_to_have_been_cut_short(channel_of, graph):
+    channel = channel_of([call("route", subject="prices")])
+    post(channel, delivery(wrote("how much is an implant?", BO, id="wamid.bo1"), names={BO: "Bo Li"}))
+    said = delivery(wrote("say #1 It depends on an evaluation.", TEAM, id="wamid.team1"))
+    handle, got = channel.team.handle, graph.texts(BO)
+    channel.team.handle = lambda line: 1 / 0
+    post(channel, said)
+    (told,) = graph.texts(TEAM)[1:]
+    assert "the WhatsApp channel failed while handling a message (ZeroDivisionError" in told
+    channel.team.handle = handle
+    assert post(channel, said) == 200 and len(graph.texts(TEAM)) == 2 and graph.texts(BO) == got, (
+        "this process began it, and said how it ended"
+    )
+
+
 def test_a_command_delivered_again_after_a_restart_is_still_done_once(channel_of, graph, clock):
     """Meta delivers again what it is not sure arrived, and a process going down is when it is not sure."""
     store = Store(":memory:", clock)
@@ -943,6 +992,7 @@ def test_a_command_delivered_again_after_a_restart_is_still_done_once(channel_of
     post(again, delivery(unnamed))
     post(again, delivery(unnamed))
     assert len(again.desk.guidance("other")) == 2, "a line that came with no id cannot be told from a new one, and is done"
+    assert again.desk.store.touched("whatsapp:done:wamid.team3") and not again.desk.store.touched("whatsapp:done:None"), "nor kept as ended"
 
 
 def test_the_team_takes_a_conversation_and_gives_it_back(channel_of, graph, config):

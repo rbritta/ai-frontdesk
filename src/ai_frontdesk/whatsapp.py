@@ -81,6 +81,12 @@ REASONS = {OUT_OF_WINDOW: "more than 24 hours have passed since the person last 
 # the approved messages this channel sends as templates of its own: the keys in [messages] and [whatsapp.templates]
 TEAM_NOTICE = "team_notice"
 REPLY_WAITING = "reply_waiting"
+# what the team is told of a line a process before this one began and did not finish, and how much of the line
+CUT_SHORT = (
+    "The desk started again in the middle of this line, and cannot tell how far it got. It is not done again on its own: check what was "
+    "done, and write it again if it was not: {line}"
+)
+MOST_LINE = 80
 # where the store keeps, by the id WhatsApp gave a `reply_waiting` template, the row of the answer it told of
 TOLD_OF = "whatsapp:told_of:"
 
@@ -367,6 +373,9 @@ class WhatsApp:
             self.desk.store.touch(f"{CHANNEL}:team:{message.sender}")
             if message.id is None or self._first_ever(message.id):
                 self._do(self._command, message)
+            elif self._cut_short(message.id):
+                line = " ".join(message.text.split())
+                self._do(self._tell, message.sender, CUT_SHORT.format(line=line if len(line) <= MOST_LINE else line[:MOST_LINE] + "..."))
             return
         if self.config.wait_seconds <= 0:
             self._do(self._turn, [message])
@@ -496,6 +505,9 @@ class WhatsApp:
         for line in lines:
             self._tell(message.sender, line)
         self.deliver(out)
+        if message.id is not None:
+            # on record that it ended: delivered again to a later process, it is no line cut short
+            self.desk.store.touch(f"{CHANNEL}:done:{message.id}")
 
     def _first(self, key: str) -> bool:
         """False when this id was acted on before. Remembers the last few thousand."""
@@ -516,6 +528,18 @@ class WhatsApp:
             if self.desk.store.touched(key) is not None:
                 return False
             self.desk.store.touch(key)
+            self._first(key)
+            return True
+
+    def _cut_short(self, line: str) -> bool:
+        """Whether a line of the team's that was acted on before was begun by a process before this one, with
+        nothing on record of its end: that process went down in the middle of it. True once, whichever
+        process is asked: the team is told, and what to do about it is theirs."""
+        with self._lock:
+            # one this process began is running still, or ended with the team told how
+            if self.desk.store.touched(f"{CHANNEL}:done:{line}") is not None or not self._first(f"{CHANNEL}:line:{line}"):
+                return False
+            self.desk.store.touch(f"{CHANNEL}:done:{line}")
             return True
 
     # --- to people
