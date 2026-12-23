@@ -263,6 +263,20 @@ def test_a_person_the_version_before_kept_twice_under_a_form_it_did_not_read_is_
         assert store.seen()["A1"]["address"] == ADA and store.stopped("whatsapp", typed)
 
 
+def test_a_stop_said_under_both_rows_of_a_person_keeps_the_day_it_has_under_the_number(tmp_path, clock):
+    """The row the desk finds from here on had its own stop, said a month before the other's: that day stays."""
+    path = tmp_path / "desk.db"
+    Store(path, clock).close()  # the tables
+    first = contact(ADA, opted_out=True).replace("2026-03-01T10:00", "2026-02-01T10:00")
+    as_before(path, first, contact("+1 (207) 555-0100", opted_out=True))
+    with Store(path, clock) as store:
+        assert store.contact("whatsapp", "+1 (207) 555-0100").id == 1 and store.contact("whatsapp", ADA).opted_out
+        assert [r["opted_out_at"][:10] for r in store._db.execute("SELECT opted_out_at FROM contacts ORDER BY id")] == [
+            "2026-02-01",
+            "2026-03-01",
+        ]
+
+
 def test_nobody_is_stopped_by_a_file_with_no_stop_in_it(tmp_path, clock):
     path = tmp_path / "desk.db"
     Store(path, clock).close()  # the tables

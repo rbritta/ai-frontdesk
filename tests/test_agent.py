@@ -516,11 +516,11 @@ def test_the_dollars_of_a_day_are_those_of_the_last_24_hours(desk_of, config, cl
     )  # fmt: skip
     for number in ("+1", "+2"):
         assert texts(desk.receive(Inbound(number, "hours?")))[-1] == ANSWER
-    for number, later in (("+3", 2), ("+4", 21)):
+    for number, later in (("+3", 2), ("+4", 21.5)):
         clock.advance(hours=later)
         desk.receive(Inbound(number, "hours?"))
-        assert desk.store.turns()[-1]["outcome"] == "limited", "2 and 23 hours later it is the same day's money"
-    clock.advance(hours=1, seconds=1)
+        assert desk.store.turns()[-1]["outcome"] == "limited", "2 hours and 23 and a half later it is the same day's money"
+    clock.advance(minutes=30, seconds=1)
     assert texts(desk.receive(Inbound("+5", "hours?")))[-1] == ANSWER, "24 hours after it was spent"
 
 
