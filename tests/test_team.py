@@ -204,7 +204,8 @@ def test_guidance_reaches_the_agent_after_route_once_per_conversation_and_again_
     desk.receive(Inbound("+2", "ok"))
     assert last(desk)[-1]["content"].endswith("- (2026-03-02) One line is enough.\n- (2026-03-02) Offer to book a visit at the end.")
     assert [g["id"] for g in desk.guidance()] == [1, 2] and desk.guidance("other") == []
-    assert desk.forget(1) and desk.forget(2) and not desk.forget(2)
+    assert desk.withdraw(1) and desk.withdraw(2) and not desk.withdraw(2)
+    assert not hasattr(desk, "forget"), "the store's `forget` deletes a person: the desk has no method of that name"
     desk.receive(Inbound("+2", "thanks"))
     assert last(desk)[-1]["content"] == "The team's guidance for the `information` subject was withdrawn: none is in force now."
 
@@ -233,7 +234,7 @@ def test_guidance_is_short_few_and_only_for_what_the_agent_answers(desk_of, conf
         with pytest.raises(ValueError, match=why):
             desk.guide(subject, text)
     desk.guide("information", "One line is enough.")
-    with pytest.raises(ValueError, match="already has 1 pieces of guidance, which is the limit: forget one first"):
+    with pytest.raises(ValueError, match="already has 1 pieces of guidance, which is the limit: withdraw one first"):
         desk.guide("information", "Another.")
 
 

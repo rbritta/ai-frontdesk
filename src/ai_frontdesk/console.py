@@ -9,7 +9,7 @@ leaving the person out means the one typing here.
     /drop 12 reason   do not send draft 12: the agent is told why and writes the reply again
     /keep 12 [text]   make the reason draft 12 was dropped (or this text) guidance for its subject
     /guide [subject text]  the guidance in force, or a new piece of it for a subject
-    /forget 3         withdraw guidance 3
+    /withdraw 3       withdraw guidance 3
     /say [#5] text    a person from the team writes to the person
     /back [#5]        the team gives the conversation back to the agent
     /clear [#5]       the person's notes and files were read

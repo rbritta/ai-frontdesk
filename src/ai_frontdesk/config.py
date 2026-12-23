@@ -42,7 +42,7 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # told, or the agent is not asked at all
 UPSET = ("person", "note", "off")
 # the team's commands, by their own names: [team.commands] gives them others
-COMMANDS = ("queue", "send", "drop", "keep", "guide", "forget", "say", "back", "clear", "who")
+COMMANDS = ("queue", "send", "drop", "keep", "guide", "withdraw", "say", "back", "clear", "who")
 # what the team reads, by key, with the fields each may use: [team.messages] replaces any of them
 TEAM_TEXTS = {
     "desk": "the desk",
@@ -103,7 +103,7 @@ TEAM_TEXTS = {
         "    {keep} 12 [text]   make that reason (or this text) guidance for the draft's subject\n"
         "    {guide}   the guidance in force\n"
         "    {guide} subject text   a new piece of it\n"
-        "    {forget} 3   withdraw guidance 3\n"
+        "    {withdraw} 3   withdraw guidance 3\n"
         "    {say} #5 text   write to person 5 yourself\n"
         "    {back} #5   give person 5's conversation back to the agent\n"
         "    {clear} [#5]   the notes and files of person 5 (or about the desk itself) were read\n"

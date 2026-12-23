@@ -145,7 +145,7 @@ What a team number writes to the desk's number is a command:
 | `keep 12 [text]` | Makes that reason (or this text) guidance for the draft's subject. |
 | `guide` | The guidance in force. |
 | `guide subject text` | A new piece of it. |
-| `forget 3` | Withdraws guidance 3. |
+| `withdraw 3` | Withdraws guidance 3. |
 | `say #5 text` | Writes to person 5 as the team. |
 | `back #5` | Gives person 5's conversation back to the agent. |
 | `clear [#5]` | The notes and files of person 5, or about the desk itself, were read. |
@@ -168,7 +168,7 @@ enviar = "send"
 descartar = "drop"
 guardar = "keep"
 orientar = "guide"
-retirar = "forget"
+retirar = "withdraw"
 dizer = "say"
 devolver = "back"
 lido = "clear"
@@ -232,7 +232,7 @@ help = """
     {keep} 12 [texto]   faz desse motivo (ou deste texto) uma orientação para o assunto do rascunho
     {guide}   as orientações em vigor
     {guide} assunto texto   uma orientação nova
-    {forget} 3   retira a orientação 3
+    {withdraw} 3   retira a orientação 3
     {say} #5 texto   escreve você mesmo para a pessoa 5
     {back} #5   devolve ao agente a conversa da pessoa 5
     {clear} [#5]   as notas e os arquivos da pessoa 5 (ou da própria recepção) foram lidos

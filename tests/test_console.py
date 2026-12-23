@@ -107,7 +107,7 @@ def test_the_teams_side_of_a_draft(typed, config):
     assert type_("/send 3") == ["team: Not done: draft 3 was already discarded"]
     assert type_("/keep 3", "/guide") == ["team: Guidance 1 for `information` (2026-03-02): Shorter, please."] * 2
     assert type_("/guide other Always greet by name.") == ["team: Guidance 2 for `other` (2026-03-02): Always greet by name."]
-    assert type_("/forget 1", "/forget 1", "/forget 2", "/guide") == [
+    assert type_("/withdraw 1", "/withdraw 1", "/withdraw 2", "/guide") == [
         "team: Guidance 1 withdrawn.",
         "team: No guidance 1 in force.",
         "team: Guidance 2 withdrawn.",
@@ -124,7 +124,7 @@ def test_the_console_reads_the_teams_lines_as_the_teams_chat_does(typed, config)
     )
     type_ = typed(config=own)
     assert type_("/line", "/queue") == ["team: All clear."] * 2
-    assert type_("/forget x") == ["team: Not done: a piece of guidance goes by its number, and 'x' is not one"]
+    assert type_("/withdraw x") == ["team: Not done: a piece of guidance goes by its number, and 'x' is not one"]
 
 
 def test_anything_else_with_a_slash_shows_the_commands(typed):

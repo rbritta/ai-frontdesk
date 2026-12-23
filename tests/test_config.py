@@ -435,6 +435,7 @@ def test_the_team_reads_its_own_words_and_writes_its_own_commands(tmp_path):
     refuses("no text is called 'sennt' \\(did you mean 'sent'\\?\\)", team__messages={"sennt": "x"})
     refuses("`sent` can use \\{person\\}, and it uses \\{name\\}", team__messages={"sent": "Enviado para {name}."})
     refuses("`enviar` stands for 'mandar', and the commands are", team__commands={"enviar": "mandar"})
+    refuses("`retirar` stands for 'forget', and the commands are .* withdraw, ", team__commands={"retirar": "forget"})
     refuses("`drop` is already the name of a command", team__commands={"drop": "send"})
     refuses("`Enviar` must be one word in lowercase", team__commands={"Enviar": "send"})
 

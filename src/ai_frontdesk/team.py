@@ -11,7 +11,7 @@ that follows everybody from one place.
     keep 12 [text]         make that reason (or this text) guidance for the draft's subject
     guide                  the guidance in force
     guide subject text     a new piece of it
-    forget 3               withdraw guidance 3
+    withdraw 3             withdraw guidance 3
     say #5 text            write to person 5 yourself
     back #5                give person 5's conversation back to the agent
     clear [#5]             the notes and files of person 5 (or about the desk itself) were read
@@ -209,9 +209,9 @@ class TeamDesk:
                 return [guidance(desk.guide(first, more), words)], []
             listed = [guidance(g, words) for g in desk.guidance()]
             return ["\n".join(listed) if listed else words.text("no_guidance")], []
-        if command == "forget" and first:
+        if command == "withdraw" and first:
             gone = number(first, "a piece of guidance")
-            return [words.text("withdrawn" if desk.forget(gone) else "not_in_force", number=gone)], []
+            return [words.text("withdrawn" if desk.withdraw(gone) else "not_in_force", number=gone)], []
         if command == "say" and first and more:
             contact = self._person(first)
             return [], [desk.say(contact, more)]

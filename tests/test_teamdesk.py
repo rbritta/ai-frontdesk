@@ -189,7 +189,9 @@ def test_a_draft_is_dropped_with_a_reason_that_can_become_guidance(desk_of, draf
         "Guidance 2 for `information` (2026-03-02): Never more than two lines.\n"
         "Guidance 3 for `other` (2026-03-02): Greet people by their name."
     ]
-    assert team.handle("forget 2") == (["Guidance 2 withdrawn."], []) and team.handle("forget 2") == (["No guidance 2 in force."], [])
+    assert team.handle("withdraw 2") == (["Guidance 2 withdrawn."], []) and team.handle("withdraw 2") == (["No guidance 2 in force."], [])
+    # `forget` is the shell's word for deleting a person: on the team's chat it is no command, and does nothing
+    assert team.handle("forget 1") == ([HELP], []) and [g["id"] for g in desk.guidance()] == [1, 3] and desk.person(1)
     assert team.handle("guide weather Talk about it.") == (["Not done: there is no subject 'weather'"], [])
     assert team.handle("guide prices Say it depends.") == (["Not done: the agent does not answer `prices`: a person does"], [])
     assert team.handle("keep 9") == (["Not done: no draft 9"], [])
@@ -263,7 +265,7 @@ def test_a_persons_notes_and_files_are_cleared_by_their_number(desk_of, drafting
 
 def test_anything_else_shows_what_can_be_written(desk_of):
     team = TeamDesk(desk_of())
-    for line in ("", "hello", "send", "drop", "keep", "forget", "back", "who", "what is waiting?"):
+    for line in ("", "hello", "send", "drop", "keep", "withdraw", "back", "who", "what is waiting?"):
         assert team.handle(line) == ([HELP], [])
     assert HELP.splitlines()[0].startswith("    queue") and "clear [#5]" in HELP and len(HELP.splitlines()) == 13
 

@@ -427,7 +427,7 @@ class Frontdesk:
 
     def guide(self, subject: str, text: str, draft_id: int | None = None) -> dict:
         """Tell the agent what to do in a subject from now on. It reaches a conversation the next time the
-        agent routes to that subject in it, and stays until the team forgets it."""
+        agent routes to that subject in it, and stays until the team withdraws it."""
         known = self.config.subjects.get(subject)
         if known is None:
             raise ValueError(f"there is no subject {subject!r}")
@@ -440,7 +440,7 @@ class Frontdesk:
             raise ValueError(f"guidance is a sentence or two: this has {len(text)} characters, and the limit is {GUIDANCE_LENGTH}")
         limit = self.config.limits.guidance
         if len(self.store.guidance(subject)) >= limit:
-            raise ValueError(f"`{subject}` already has {limit} pieces of guidance, which is the limit: forget one first")
+            raise ValueError(f"`{subject}` already has {limit} pieces of guidance, which is the limit: withdraw one first")
         number = self.store.add_guidance(subject, text, draft_id)
         return next(g for g in self.store.guidance(subject) if g["id"] == number)
 
@@ -448,8 +448,9 @@ class Frontdesk:
         """The guidance in force, oldest first."""
         return self.store.guidance(subject)
 
-    def forget(self, guidance_id: int) -> bool:
-        """Withdraw a piece of guidance. The agent is told the list changed the next time it routes to the subject."""
+    def withdraw(self, guidance_id: int) -> bool:
+        """Withdraw a piece of guidance. The agent is told the list changed the next time it routes to the subject.
+        (To forget is the store's word, and the command's, for deleting a person.)"""
         return self.store.remove_guidance(guidance_id)
 
     def messages_on(self, person: Contact | int) -> None:
