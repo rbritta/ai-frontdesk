@@ -841,6 +841,46 @@ def test_a_conversation_cut_in_the_middle_of_a_tool_call_is_not_continued(desk_o
     assert out[-1].text == ANSWER and desk.store.conversation(1).id == 2
 
 
+def test_a_conversation_cut_while_a_tool_ran_is_not_continued(desk_of):
+    """The process stops with a call written down and its result not yet: nothing but that result can follow
+    an open call, so the message, when it comes back, starts a new conversation."""
+
+    class Dying:
+        """A search the process dies in, the first time."""
+
+        died = False
+
+        def search(self, query, k=4):
+            if not self.died:
+                self.died = True
+                raise Died()
+            return [HOURS]
+
+    desk = desk_of(lookup(), lookup(), [say(ANSWER)], knowledge=Dying())
+    with pytest.raises(Died):
+        desk.receive(Inbound("+1", "hours?", id="wamid.1"))
+    cut = desk.store.transcript(1)[-1]
+    assert cut["role"] == "assistant" and [b["type"] for b in cut["content"]] == ["tool_use", "tool_use"], "it ended on the calls"
+    out = desk.receive(Inbound("+1", "hours?", id="wamid.1"))
+    assert out[-1].text == ANSWER and desk.store.conversation(1).id == 2
+    assert desk.store.transcript(1)[-1] == cut, "the cut conversation is left as it was"
+
+
+def test_a_message_read_again_is_the_one_the_turn_answers_and_not_one_from_before_it(desk_of):
+    """Kept before the process died, the message is already in the store when the turn runs again: the turn
+    still counts it as its own, so the new conversation is not told it as something said earlier."""
+    desk = desk_of(lookup(), [say(ANSWER)], Died(), lookup(), [say("Yes, until 13:00.")])
+    desk.receive(Inbound("+1", "What time do you open?", id="wamid.1"))
+    with pytest.raises(Died):
+        desk.receive(Inbound("+1", "and on Saturday?", id="wamid.2"))
+    out = desk.receive(Inbound("+1", "and on Saturday?", id="wamid.2"))
+    assert texts(out) == ["Yes, until 13:00."]
+    about, words = desk.model.requests[-2]["messages"][0]["content"]
+    assert words["text"] == "and on Saturday?"
+    assert "What time do you open?" in about["text"] and ANSWER in about["text"], "the conversation before, as it was"
+    assert "and on Saturday?" not in about["text"], "what was said before it ends at the reply before it"
+
+
 def test_the_scripted_model_refuses_what_the_api_refuses():
     from ai_frontdesk.testing import Malformed, well_formed
 
