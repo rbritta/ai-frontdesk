@@ -384,8 +384,11 @@ def words(text: str) -> str:
 
 # a refusal, however it is typed: "can't", "cant", "can t", "cannot" and "can not" are one
 NOT = re.compile(r"\b(ca|do|does|did|is|are|was|were|wo|would|could|should|have|has|had)n ?t\b")
-# where one sentence may end and the next begin. An ellipsis ends none: "I can't... breathe"
-STOP = re.compile(r"(?<![.!?…])[.!?]\s+")
+# where one sentence may end and the next begin, at one mark or a run of them ("?!", ".."). An ellipsis ends
+# none: "I can't... breathe"
+STOP = re.compile(r"(?<![.!?…])(?!\.{3})[.!?]+\s+")
+# a refusal as `spoken` writes it, among the words of a signal
+REFUSAL = re.compile(r"\b(?:not|no|nao)\b")  # pt-BR
 
 
 def spoken(text: str) -> str:
@@ -408,12 +411,15 @@ def sentences(text: str) -> list[str]:
 
 def signal(text: str, subjects: dict[str, Subject]) -> tuple[Subject, str] | None:
     """The first subject one of whose signal phrases the text contains, as whole words, and the phrase. The
-    phrase's words are in one sentence: "It got knocked. Out of nowhere it hurt." is no "knocked out"."""
+    phrase's words are in one sentence: "It got knocked. Out of nowhere it hurt." is no "knocked out". A phrase
+    with a refusal in it is read across them too: "It won't. Stop. Bleeding." is a cry typed in pieces, and not
+    calling costs more than calling for nothing."""
     said = " " + " \n ".join(spoken(sentence) for sentence in sentences(text)) + " "
+    across = f" {spoken(text)} "
     for subject in subjects.values():
         for phrase in subject.signals:
             wanted = spoken(phrase)
-            if wanted and f" {wanted} " in said:
+            if wanted and f" {wanted} " in (across if REFUSAL.search(wanted) else said):
                 return subject, phrase
     return None
 

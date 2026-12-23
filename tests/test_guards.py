@@ -237,20 +237,44 @@ def test_a_signal_is_not_read_across_the_end_of_a_sentence():
     table = subjects(emergency=["knocked out", "can't breathe", "severe pain"])
     for text in (
         "It got knocked. Out of nowhere it hurt.",
+        "It got knocked?! Out of nowhere it hurt.",
+        "It got knocked.. Out of nowhere it hurt.",
+        "It got knocked!!! Out of nowhere it hurt.",
         "The cold was severe. Pain is gone now, though!",
-        "I can't! Breathe in, they said?",
+        "Severe. Pain since Monday? No.",
     ):
         assert signal(text, table) is None, text
     for text in (
         "My tooth got knocked out. Out of nowhere.",
         "I can't... breathe",
         "I CAN'T. BREATHE.",
+        "My tooth got knocked... Out, I think.",
         "can't\nbreathe",
         "it is a severe, severe pain",
         "Help! I can't breathe. please",
         "my tooth was knocked.out",
     ):
         assert signal(text, table) is not None, text
+
+
+def test_a_refusal_is_read_across_the_end_of_a_sentence_where_a_cry_breaks_off():
+    """Not calling costs more than calling for nothing: what may be a cry typed in pieces calls."""
+    table = subjects(emergency=["knocked out", "can't breathe", "won't stop bleeding", "is not breathing"])
+    for text in (
+        "I can't. Breathe.",
+        "I can not. Breathe!",
+        "It won't. Stop. Bleeding.",
+        "It will not. Stop?! Bleeding.",
+        "He isn't. Breathing.",
+        "I can't! Breathe in, they said?",
+    ):
+        assert signal(text, table) is not None, text
+    for text in ("I can. Breathe in, they said.", "It stopped. Bleeding is over, and nobody got knocked. Out we went."):
+        assert signal(text, table) is None, text
+    table = subjects(emergency=["no puedo respirar", "não consigo respirar", "um acidente"])  # pt-BR
+    assert signal("No puedo. Respirar.", table) is not None
+    assert signal("Não consigo! Respirar!", table) is not None  # pt-BR
+    assert signal("Quebrei um. Acidente, foi.", table) is None  # pt-BR
 
 
 # --- the forms a price, an hour and a date take in a chat
