@@ -418,6 +418,18 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
         ("A crown is 1.2k.", ["1.2k"]),
         ("O implante sai por 3 mil.", ["sai por 3 mil"]),  # pt-BR
         ("An implant is $3k, or 3 mil reais.", ["$3k", "3 mil reais"]),
+        # after a word that places an hour, the second number of a range is an hour too, at ten or less as well
+        ("We are open from 8-20.", ["20"]),
+        ("Aberto das 8-20.", ["20"]),  # pt-BR
+        ("We are open at 8-20.", ["20"]),
+        ("We are open from 8-5.", ["5"]),
+        ("Aberto das 8-11h.", ["11h"]),  # pt-BR
+        ("Open from 8h-5, or from eight-7.", ["5", "7"]),
+        ("We are open from 8-20:30.", ["20:30"]),
+        # and where it is no hour, or its first was read as a price or a time, it is the plain number it was
+        ("We are open from 8-25.", ["25"]),
+        ("A cleaning costs 80-120.", ["120"]),
+        ("We are open 8:00-20.", ["20"]),
     ],
 )
 def test_a_number_is_read_with_what_is_written_onto_it(reply, held):
@@ -454,6 +466,10 @@ def test_and_it_passes_where_a_source_writes_the_same_number_in_its_own_way(repl
         # after the dash of a range a discount is a discount, and no plain number too small to be asked about
         ("Members get 10-20 off.", "Members get 10 off.", ["20 off"]),
         ("Sócios têm 10-20 de desconto.", "Sócios têm 10 de desconto.", ["20 de desconto"]),  # pt-BR
+        # after a word that places an hour, it is an hour: the same number of minutes in a source is not it
+        ("We are open from 8-20.", "The first visit takes 20 minutes.", ["20"]),
+        ("We are open from 8–20.", "The first visit takes 20 minutes.", ["20"]),
+        ("We are open from 8 - 20.", "The first visit takes 20 minutes.", ["20"]),
     ],
 )
 def test_each_end_of_a_range_is_read_as_what_it_is(reply, source, held):
@@ -506,6 +522,12 @@ def test_the_first_number_of_a_range_is_what_its_second_is(reply, source, held):
         ("Take 400 mg 2-3 times a day.", "Ibuprofen: 400 mg two to three times a day."),
         ("Take 400 mg once or twice a day.", "Ibuprofen: 400 mg 1-2 times a day."),
         ("On Fridays we are open 8-20h.", "Fridays: 8:00 to 20:00."),
+        ("On Fridays we are open from 8-20.", "Fridays: 8:00 to 20:00."),
+        ("On Fridays we close at 21:00.", "Fridays: from 7-21."),
+        # what follows the second number says it is no hour, and the first of the two is none either
+        ("We see from 8-20 people a day.", "Up to 20 people a day."),
+        ("The tank holds from 8-20,000 litres.", "The tank holds 20,000 litres."),
+        ("Sizes go from 30-14.", "Sizes: 30 and 14."),
     ],
 )
 def test_and_each_end_passes_where_a_source_gives_it_as_that(reply, source):

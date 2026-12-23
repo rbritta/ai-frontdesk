@@ -18,7 +18,8 @@ The prompt asks for the right behavior; these make three of the failures impossi
   somewhere in what the business or a tool wrote: "is it 150 for me too?" is how a price is fished for, so
   the person's own number is repeated only where the reply says it counts time or people ("a 12-year-old"),
   or is a day or a year ("the 24th", "in 2019"). A number is read with what is written onto it: both ends
-  of a range ("$80-120", "open 8-20"), "3k" and "3 mil" as 3000, "12x" as 12. And in words with no currency:  # pt-BR
+  of a range ("$80-120", "open 8-20", and "from 8-20", whose end is an hour as its start is), "3k" and
+  "3 mil" as 3000, "12x" as 12. And in words with no currency:  # pt-BR
   a price after a word that prices ("costs sixty"), and any number from a hundred up ("three hundred",
   "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has).  # pt-BR
   A link needs its site in what the business or a tool wrote, and an e-mail address its whole self there or
@@ -45,8 +46,9 @@ DIGITS = r"\d(?:[\d.,]*\d)?"
 # thousands as a chat writes them, on a price or a plain number: "3k", "1.2k", "3 mil"
 THOUSANDS = r"(?:k|\s?mil)(?!\w)"
 # where a plain number starts: after nothing that makes it part of something else, or after the dash of a range,
-# whose second number is as much a fact as its first ("open 8-20", "30-45 minutes")
-ALONE = r"(?:(?<![\w.,/:+$€£-])|(?<=\d[-–—]))"
+# whose second number is as much a fact as its first ("open 8-20", "30-45 minutes"). The first may have been
+# read by then, and be a blank: "costs 80-120", "from 8-25"
+ALONE = r"(?:(?<![\w.,/:+$€£-])|(?<=[\d ][-–—]))"
 # what joins the two ends of a range: a dash, or the word for one ("10 to 20%", "de 10 a 20%", "5 ou 10 reais")  # pt-BR
 RANGE = r"(?:\s?[-–—]\s?|\s+(?:to|or|a|até|ate|ou|hasta|o)\s+)"  # pt-BR
 
@@ -126,6 +128,11 @@ SAYS_HOUR = r"\s?(?:h|hs|hrs?|horas?|o['’]?clock)(?!\w)"  # pt-BR
 AND_A_HALF = r"\s+(?:e\s+meia|y\s+media)(?!\w)"  # pt-BR
 AT_HOUR = re.compile(
     rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{HOUR_WORD})(?:(?:{SAYS_HOUR})?({AND_A_HALF})|{SAYS_HOUR}{FOLLOWS}?|{FOLLOWS})", re.I
+)
+# the end of a range that began as an hour is an hour, at ten or less too: "from 8-20", "at 9–5", "das 8-11h".  # pt-BR
+# What may follow it is what follows a time: "from 8-20 people" is a count
+HOUR_TO = re.compile(
+    rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{HOUR_WORD})(?:{SAYS_HOUR})?\s?[-–—]\s?((\d{{1,2}})(?:{SAYS_HOUR})?)(?![.,]\d){FOLLOWS}", re.I
 )
 # and with no word that places it, which the half does: "abrimos 8 e meia", "meio-dia e meia"  # pt-BR
 HALF_HOUR = re.compile(rf"(?<![\w:.,/$])(\d{{1,2}}|{HOUR_WORD})(?:\s?h)?{AND_A_HALF}", re.I)
@@ -500,6 +507,8 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(PAST, "time", past)
     # the hours written with an "h" that are the clock's, found before the words that place some of them are read
     clocks = set() if lenient else clock_hours(text)
+    # before the hour it follows is read, and after the times written whole: "from 8-20:30" is no 20:00
+    take(HOUR_TO, "time", lambda m: hour_of(m.group(3)) if hour_of(m.group(1)) else None, part=2)
     if not lenient:
         take(AT_HOUR, "floor", floor)
     take(AT_HOUR, "time", lambda m: hour_at(m, lenient))
