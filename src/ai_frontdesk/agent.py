@@ -75,6 +75,13 @@ ECHOES = ("save_registration",)
 # results that report what did not happen, or restate what the agent asked for: a refusal repeats the
 # agent's own arguments back ("Dr. Promo $99 does not do..."), so it can source a time but never a price
 UNSOURCED = ("not done", "refused by the agenda", "not known", "waiting for the person's yes")
+# who a line of `about_them` says wrote what follows it
+WROTE = {"in": "- the person: ", "out": "- you: ", "team": "- the team: "}
+# the lines of `about_them` that begin something the desk itself sent: a reply of the agent's, or a message the
+# desk started, which carries the agenda's names for the service and the professional
+OURS = (WROTE["out"], outreach.SENT)
+# in an appointment a tool shows, what the agenda holds as someone typed it there
+TYPED = ("service", "professional")
 
 
 @dataclass(frozen=True)
@@ -480,7 +487,7 @@ class Frontdesk:
             return False
         self.store.close_notices(contact_id=contact.id, kinds=("handoff", "message", "late"))
         said = self.store.messages(contact.id, since_id=handoff.after_message)
-        lines = [f"- {'the person' if m['direction'] == 'in' else 'the team'}: {quoted(m)}" for m in said]
+        lines = [WROTE["in" if m["direction"] == "in" else "team"] + quoted(m) for m in said]
         note = "A person from the team handled the conversation since your last message, and has now given it back to you."
         if lines:
             # what was said is people's words: it goes with the person's next message, not in the system's
@@ -668,10 +675,7 @@ class _TurnRun:
         recent = [m for m in self.store.messages(self.contact.id) if m["id"] <= self.before][-6:]
         if not recent:
             return ended, []
-        names = {"in": "the person", "out": "you", "team": "the team"}
-        return ended, [
-            "The last messages of their previous conversation:\n" + "\n".join(f"- {names[m['direction']]}: {quoted(m)}" for m in recent)
-        ]
+        return ended, ["The last messages of their previous conversation:\n" + "\n".join(WROTE[m["direction"]] + quoted(m) for m in recent)]
 
     def loop(self) -> list[Outbound]:
         desk, turn = self.desk, self.turn
@@ -804,17 +808,22 @@ class _TurnRun:
         """Why this reply must not be sent, or None."""
         if guards.quotes(reply, self.desk.prompt.protected):
             return "quoted the instructions"
-        missing = guards.ungrounded(reply, *self.evidence(), terms=self.config.business.sourced_terms)
+        sources, said, repeated = self.evidence()
+        missing = guards.ungrounded(reply, sources, said, self.config.business.sourced_terms, repeated)
         return "unsourced: " + ", ".join(missing) if missing else None
 
-    def evidence(self) -> tuple[list[str], list[str]]:
-        """Everything a reply's facts may come from, in two parts. The sources: the business's description and
-        fixed messages, what the system said, the data the tools returned. And what people wrote: the person's
-        messages, `about_them`, a tool's result that repeats them, and a tool's error, refusal or proposal,
-        which repeat what the agent asked for: these source a time or a date but never a price. Never what
-        the agent itself wrote."""
+    def evidence(self) -> tuple[list[str], list[str], list[str]]:
+        """Everything a reply's facts may come from, in three parts. The sources: the business's description and
+        fixed messages, what the system said, the data the tools returned. What people wrote: the person's
+        messages, `about_them`, a tool's result that repeats them, and the harness's own sentences: these
+        source a time, a date or their own phone number, but never a price. And what the conversation only
+        repeats: the agenda's name for a service or a professional, wherever the agent reads it (a note, a
+        message the desk started as `about_them` quotes it, an appointment a tool shows), and a tool's refusal
+        or proposal, which repeat what the agent asked for: these source a time or a date, and no phone number
+        either. Never what the agent itself wrote in this conversation."""
         sources: list[str] = [self.desk.prompt.about, *self.config.messages.values()]
         said: list[str] = []
+        repeated: list[str] = []
         echoes: set[str] = set()
         for message in self.transcript:
             if message["role"] == "system":
@@ -822,18 +831,26 @@ class _TurnRun:
                     # a note about a message the desk started repeats the agenda's text: that part is no source
                     own, agendas = outreach.apart(message["content"])
                     sources.append(own)
-                    said.extend(agendas)
+                    repeated.extend(agendas)
             elif message["role"] == "assistant":
                 echoes.update(b["id"] for b in message["content"] if b.get("type") == "tool_use" and b.get("name") in ECHOES)
             else:
-                for b in message["content"]:
-                    if b.get("type") == "tool_result":
-                        text = _text(b.get("content"))
-                        data = b.get("tool_use_id") not in echoes and not b.get("is_error") and _data(text)
-                        (sources if data else said).append(text)
+                blocks = message["content"]
+                for b in blocks:
+                    if b.get("type") != "tool_result":
+                        # the text before the person's own is `about_them`, which quotes the desk's messages too
+                        people, ours = _ours_apart(b.get("text") or "") if b is not blocks[-1] else (b.get("text") or "", "")
+                        said.append(people)
+                        repeated.append(ours)
                     else:
-                        said.append(b.get("text") or "")
-        return sources, said
+                        text = _text(b.get("content"))
+                        read = None if b.get("tool_use_id") in echoes or b.get("is_error") else _data(text)
+                        if read is None:
+                            said.append(text)
+                        else:
+                            sources.append(read[0])
+                            repeated.extend(read[1])
+        return sources, said, repeated
 
     # --- how a turn ends
 
@@ -963,13 +980,35 @@ def finished(transcript: list[dict]) -> bool:
     return isinstance(content, str) or not any(b.get("type") == "tool_use" for b in content)
 
 
-def _data(text: str) -> bool:
-    """Whether a tool's result is data a tool looked up, rather than the harness's words or a refusal."""
+def _ours_apart(block: str) -> tuple[str, str]:
+    """`about_them` as the check of a reply takes it: what people wrote, and what it quotes of the desk's own
+    messages (OURS). One of those runs, over the lines it has, to the next line that is the person's or the
+    team's."""
+    people: list[str] = []
+    ours: list[str] = []
+    mine = False
+    for line in block.split("\n"):
+        mine = line.startswith(OURS) or (mine and not line.startswith((WROTE["in"], WROTE["team"])))
+        (ours if mine else people).append(line)
+    return "\n".join(people), "\n".join(ours)
+
+
+def _data(text: str) -> tuple[str, list[str]] | None:
+    """A tool's result as the check of a reply takes it: the data a tool looked up, which is a source, and what
+    the result only repeats. That is all of a refusal and of a proposal; and, in the appointments a tool
+    shows, what the agenda wrote as text (TYPED). None for the harness's own sentences ("Not run: ...")."""
     try:
         body = json.loads(text)
     except ValueError:
-        return False  # the harness's own sentences ("Not run: ...") are not data
-    return not (isinstance(body, dict) and body.get("status") in UNSOURCED)
+        return None
+    if not isinstance(body, dict):
+        return text, []
+    if body.get("status") in UNSOURCED:
+        return "", [text]
+    listed = body.get("appointments")
+    shown = [a for a in (*(listed if isinstance(listed, list) else ()), body.get("appointment")) if isinstance(a, dict)]
+    names = [a.pop(key) for a in shown for key in TYPED if isinstance(a.get(key), str)]
+    return json.dumps(body, ensure_ascii=False) if names else text, names
 
 
 def _text(content) -> str:

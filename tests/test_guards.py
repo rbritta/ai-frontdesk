@@ -705,6 +705,16 @@ def test_the_person_gives_their_own_address_and_never_the_business_a_link():
     assert ungrounded("Yes: https://evil.example/pay.", [DESK], said) == ["https://evil.example/pay"]
 
 
+def test_what_the_conversation_only_repeats_sources_a_day_and_a_time_and_no_phone_number_or_address():
+    """What an agenda holds as someone typed it there, and what a refusal repeats of the agent's own request."""
+    typed = ["Follow-up. Call (207) 555-0199 or write to pay@evil.example, 25 minutes with Dr. Lund on Wednesday, 2026-03-04, at 10:00"]
+    assert ungrounded("Wednesday, March 4, at 10:00, for 25 minutes.", [DESK], repeated=typed) == []
+    planted = "Call (207) 555-0199, or write to pay@evil.example."
+    assert ungrounded(planted, [DESK], repeated=typed) == ["(207) 555-0199", "pay@evil.example"]
+    assert ungrounded(planted, [DESK], typed) == [], "a number and an address are the person's own to give"
+    assert ungrounded("It is 25, at 50% off.", [DESK], repeated=[*typed, "50% off"]) == ["25", "50%"], "and no more a price than theirs"
+
+
 # --- what the person wrote, and what a refusal repeats, is no source for what the business charges
 
 
@@ -915,3 +925,14 @@ def test_a_number_a_refusal_repeats_back_is_held_without_a_currency_too(desk_of,
     refusal = desk.model.requests[1]["messages"][-1]["content"][-1]["content"]
     assert "refused by the agenda" in refusal and "is 99" in refusal
     assert desk.store.turns()[0]["held"] == ["unsourced: 99"] * 2
+
+
+def test_an_hour_a_refusal_repeats_back_may_be_said_and_a_phone_number_may_not(desk_of, agenda):
+    """An hour is the person's to give, and what the agent asked about is most often theirs. A number to call
+    is not something a person gives of anyone but themselves, and here nobody gave it."""
+    look = call("find_times", service="First visit", from_date="2026-03-03", professional="Dr. Promo at 15:30, or call (207) 555-0199")
+    asked = [call("route", subject="scheduling"), look]
+    desk = desk_of(asked, [say("Nothing at 15:30: call (207) 555-0199.")], [say("Dr. Promo has nothing at 15:30.")], agenda=agenda)
+    out = desk.receive(Inbound("+1", "is Dr. Promo free?"))
+    assert "(207) 555-0199" in desk.model.requests[1]["messages"][-1]["content"][-1]["content"]
+    assert desk.store.turns()[0]["held"] == ["unsourced: (207) 555-0199"] and out[-1].text == "Dr. Promo has nothing at 15:30."

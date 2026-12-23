@@ -53,6 +53,8 @@ GONE = "agenda_gone"
 MOST_TEXT = 80
 # where a note about a message goes from the system's own words to what the agenda wrote: `apart` reads it
 ABOUT = "What it was about: "
+# how `about_them` begins the message itself, which carries the agenda's names for the service and the professional
+SENT = "The message the system sent them on "
 # the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
 # until a pass outside those hours sends them
 WAITING = OUTREACH_WAITING
@@ -461,14 +463,14 @@ def told(desk, text: str, about: str) -> tuple[str, str]:
     note = (
         f"On {now:%A, %Y-%m-%d, at %H:%M} the system sent the person a message the team approved, quoted in `about_them`. {ABOUT}{about}."
     )
-    return note, f"The message the system sent them on {now:%Y-%m-%d, at %H:%M}: «{text}»"
+    return note, f"{SENT}{now:%Y-%m-%d, at %H:%M}: «{text}»"
 
 
 def apart(told: str) -> tuple[str, list[str]]:
     """A message of the system's as the check of a reply takes it: what the system says, which may source any
     fact, and what a note in it repeats of the agenda (a service's name, a professional's), which sources a
-    day or a time, as people's words do, and never a price. The agent reads them together; the check does
-    not."""
+    day or a time, as people's words do, and never a price, a phone number or an address. The agent reads
+    them together; the check does not."""
     system, agenda = [], []
     for line in told.split("\n"):
         own, _, theirs = line.partition(ABOUT)

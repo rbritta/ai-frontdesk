@@ -874,13 +874,22 @@ def in_words(text: str, lenient: bool) -> list[tuple[int, str, tuple[str, ...], 
     return found
 
 
-def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...] = (), terms: tuple[str, ...] = ()) -> list[str]:
+def ungrounded(
+    reply: str,
+    sources: list[str],
+    said: list[str] | tuple[str, ...] = (),
+    terms: tuple[str, ...] = (),
+    repeated: list[str] | tuple[str, ...] = (),
+) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
-    the business and the tools said. `said` is what the person wrote, and what a refusal or an error repeats
-    of what the agent asked for: it may source a time, a date, a phone number and a number that says it counts
-    time or people (theirs to give), never a price, a percentage, a discount, a dose or a number that stands
-    alone, which may be any of those. A time that may be either half of the day is stated when the evidence
-    has either."""
+    the business and the tools said. `said` is what the person wrote: it may source a time, a date, a phone
+    number, an e-mail address and a number that says it counts time or people (theirs to give), never a price,
+    a percentage, a discount, a dose or a number that stands alone, which may be any of those. `repeated` is
+    text the conversation carries that nobody vouches for: what an agenda holds as someone typed it there (a
+    service's name, a professional's), and what a refusal or an error repeats of what the agent asked for. It
+    sources what `said` does, less a phone number and an e-mail address: a person gives their own, and a line
+    typed into an agenda would give whoever typed it a number to be called at. A time that may be either half
+    of the day is stated when the evidence has either."""
     stated = readings(reply)
     phrases = spelled_out(fold(reply))
     used = [term for term in terms if words(term) and f" {words(term)} " in f" {words(reply)} "]
@@ -892,7 +901,7 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
     # "is it 150 for me too?" is how a price is fished for
     numbers: set[str] = set()
     theirs: set[str] = set()
-    for text, person in [*((s, False) for s in sources), *((s, True) for s in said)]:
+    for text, person in [*((s, False) for s in sources), *((s, True) for s in (*said, *repeated))]:
         read_there = readings(text, lenient=True)
         known.update(
             (kind, value)
