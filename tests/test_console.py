@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import dataclasses
+import io
+import os
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -225,6 +229,49 @@ def test_chat_with_a_script_tries_the_desk_with_no_model(tmp_path, monkeypatch, 
     (tmp_path / "none.py").write_text("x = 1\n", encoding="utf-8")
     assert main(["chat", "--config", str(clinic), "--scripted", str(tmp_path / "none.py")]) == 2
     assert "sets no `model`" in capsys.readouterr().err
+
+
+def piped(clinic, lines: bytes, address: str = "you") -> subprocess.CompletedProcess:
+    """`chat --scripted` as a process whose streams are in a code page, as on Windows, with `lines` piped in."""
+    environment = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    command = [sys.executable, "-m", "ai_frontdesk", "chat", "--config", str(clinic), "--scripted", str(clinic / "scripted.py")]
+    return subprocess.run([*command, "--as", address], input=lines, capture_output=True, env=environment)
+
+
+def test_chat_reads_the_lines_piped_to_it_as_utf8_whatever_the_code_page(tmp_path):
+    """A rehearsal piped in on Windows was read in the code page: a signal with an accent did not fire, and
+    the store kept other letters."""
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    toml = clinic / "frontdesk.toml"
+    text = toml.read_text(encoding="utf-8")
+    assert 'signals = ["bleeding"' in text
+    toml.write_text(text.replace('signals = ["bleeding"', 'signals = ["inchaço", "bleeding"'), encoding="utf-8")  # pt-BR
+    done = piped(clinic, "meu rosto está com inchaço\n/quit\n".encode())  # pt-BR
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    assert 'team: URGENT. #1 needs a person [emergency]: the person wrote "inchaço"' in done.stdout.decode("utf-8")  # pt-BR
+    with Store(ai_frontdesk.load_config(clinic).store) as store:
+        assert store.messages(1)[0]["text"] == "meu rosto está com inchaço"  # pt-BR
+    # the same line in a code page is not UTF-8: said in one line, and nothing of it reaches the desk
+    done = piped(clinic, "meu rosto está com inchaço\n/quit\n".encode("cp1252"), "another")  # pt-BR
+    err = done.stderr.decode("utf-8")
+    assert done.returncode == 2 and err.startswith("ai-frontdesk: what was piped to chat is not UTF-8") and len(err.splitlines()) == 1
+    with Store(ai_frontdesk.load_config(clinic).store) as store:
+        assert [c.address for c in store.find_contacts("")] == ["you"], "no one wrote from there"
+
+
+def test_chat_leaves_a_terminal_in_the_encoding_it_types_in(tmp_path, monkeypatch):
+    clinic = tmp_path / "clinic"
+    shutil.copytree(CLINIC, clinic, ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+
+    class Terminal(io.TextIOWrapper):
+        def isatty(self) -> bool:
+            return True
+
+    typed_at = Terminal(io.BytesIO("/quit\n".encode("cp1252")), encoding="cp1252")
+    monkeypatch.setattr("sys.stdin", typed_at)
+    assert main(["chat", "--config", str(clinic), "--scripted", str(clinic / "scripted.py")]) == 0
+    assert typed_at.encoding == "cp1252"
 
 
 def test_check_shows_the_appointments_part_when_an_agenda_is_configured(capsys):

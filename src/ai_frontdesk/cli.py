@@ -70,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
+    # and what is piped in is read as UTF-8: in the code page, a line with an accent would reach the desk as
+    # other letters, and a signal written with one would not fire. A terminal keeps the encoding it types in
+    if isinstance(sys.stdin, io.TextIOWrapper) and not sys.stdin.isatty():
+        sys.stdin.reconfigure(encoding="utf-8")
     try:
         config = load_config(args.config)
     except ConfigError as e:
@@ -317,7 +321,21 @@ def scripted(path: str):
 def talk(config, address: str, name: str | None, model=None) -> int:
     from .console import Console
 
-    return with_desk(config, lambda desk: Console(desk, address, name).run(), model=model)
+    unread = []
+
+    def typed(prompt: str) -> str:
+        try:
+            return input(prompt)
+        except UnicodeDecodeError:
+            # a line piped in from a file in a code page: the chat ends there, as if the lines were over
+            unread.append(prompt)
+            raise EOFError from None
+
+    code = with_desk(config, lambda desk: Console(desk, address, name).run(typed), model=model)
+    if unread:
+        print("ai-frontdesk: what was piped to chat is not UTF-8, and was not read from there on: save the lines as UTF-8", file=sys.stderr)
+        return 2
+    return code
 
 
 def serve(config, host: str, port: int) -> int:
