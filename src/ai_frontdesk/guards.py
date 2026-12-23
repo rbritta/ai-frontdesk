@@ -18,8 +18,8 @@ The prompt asks for the right behavior; these make three of the failures impossi
   somewhere in what the business or a tool wrote: "is it 150 for me too?" is how a price is fished for, so
   the person's own number is repeated only where the reply says it counts time or people ("a 12-year-old"),
   or is a day or a year ("the 24th", "in 2019"). A number is read with what is written onto it: both ends
-  of a range ("$80-120", "open 8-20", and "from 8-20", whose end is an hour as its start is), "3k" and
-  "3 mil" as 3000, "12x" as 12. And in words with no currency:  # pt-BR
+  of a range ("$80-120", "open 8-20", and "from 8-20", whose end is an hour as its start is), "3k",
+  "3 mil" and "3 thousand" as 3000, "12x" as 12, "150/visit" as 150. And in words with no currency:  # pt-BR
   a price after a word that prices ("costs sixty"), and any number from a hundred up ("three hundred",
   "cento e vinte", and "three fifty", which is 350, 3.50 or the hour 3:50, whichever the evidence has).  # pt-BR
   A link needs its site in what the business or a tool wrote, and an e-mail address its whole self there or
@@ -43,8 +43,13 @@ CURRENCY = r"(?:R\$|US\$|A\$|C\$|\$|€|£|\b(?:USD|BRL|EUR|GBP)\b)"
 CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|d[oó]lares|bucks|euros?|reais|reales|pounds?)"  # pt-BR
 # a number ends on a digit: the full stop after "$95." is the sentence's
 DIGITS = r"\d(?:[\d.,]*\d)?"
-# thousands as a chat writes them, on a price or a plain number: "3k", "1.2k", "3 mil"
-THOUSANDS = r"(?:k|\s?mil)(?!\w)"
+# and what it goes on with after that digit, where it is read alone: a letter, and a mark that is the number's
+# own before another digit ("1.5", "3/4", "20:1"). Before anything else the mark is the sentence's, and the
+# number is read: "150/visit", "is 150: cash only"
+MORE = r"\w|[.,/:]\d"
+# thousands as a chat writes them, on a price or a plain number: "3k", "1.2k", "3 mil", "3 thousand", "3 grand"
+THOUSANDS = r"(?:k|\s?(?:mil|thousand|grand))(?!\w)"
+IN_THOUSANDS = re.compile(rf"{THOUSANDS}$", re.I)
 # where a plain number starts: after nothing that makes it part of something else, or after the dash of a range,
 # whose second number is as much a fact as its first ("open 8-20", "30-45 minutes"). The first may have been
 # read by then, and be a blank: "costs 80-120", "from 8-25"
@@ -137,7 +142,7 @@ HOUR_TO = re.compile(
 # and with no word that places it, which the half does: "abrimos 8 e meia", "meio-dia e meia"  # pt-BR
 HALF_HOUR = re.compile(rf"(?<![\w:.,/$])(\d{{1,2}}|{HOUR_WORD})(?:\s?h)?{AND_A_HALF}", re.I)
 # "half past seven", "a quarter to eight"
-PAST = re.compile(rf"(?<!\w)(half|quarter)\s+(past|after|to)\s+(\d{{1,2}}|{HOUR_WORD})(?![\w:]|[.,]\d)", re.I)
+PAST = re.compile(rf"(?<!\w)(half|quarter)\s+(past|after|to)\s+(\d{{1,2}}|{HOUR_WORD})(?!{MORE})", re.I)
 # which half of the day a reply says the hour is in: "at 8 in the evening" is not the 8:00 the business opens at
 MORNING = re.compile(r"\s+(?:(?:in\s+the|this)\s+morning|da\s+manh[ãa]|de\s+la\s+ma[ñn]ana)(?!\w)", re.I)  # pt-BR
 EVENING = re.compile(
@@ -249,13 +254,13 @@ _MONTH = "|".join(MONTH_OF)
 MONTH_DATE = re.compile(
     rf"(?<!\w)(?:({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?!\w|[:.,]\d)|(\d{{1,2}})(?:st|nd|rd|th|º|ª)?\s+(?:de\s+|of\s+)?({_MONTH}))(?!\w)"
     # its year is part of it, and is not compared: "March 3, 2026", "3 de março de 2026"  # pt-BR
-    r"(?:,?\s+(?:de\s+|of\s+)?(?:19|20)\d{2}(?![\w/:]|[.,]\d))?",
+    rf"(?:,?\s+(?:de\s+|of\s+)?(?:19|20)\d{{2}}(?!{MORE}))?",
     re.I,
 )
 # a day of the month on its own, and a year: part of a date, and the person's to name as a date is
 ORDINAL = re.compile(rf"{ALONE}(\d{{1,2}})(?:st|nd|rd|th|º|ª)(?!\w)", re.I)
-DAY = re.compile(r"(?<!\w)(?:dia|día)\s+(\d{1,2})(?![\w/:]|[.,]\d)", re.I)  # pt-BR
-YEAR = re.compile(r"(?<!\w)(?:in|since|em|en)\s+((?:19|20)\d{2})(?![\w/:-]|[.,]\d)", re.I)
+DAY = re.compile(rf"(?<!\w)(?:dia|día)\s+(\d{{1,2}})(?!{MORE})", re.I)  # pt-BR
+YEAR = re.compile(rf"(?<!\w)(?:in|since|em|en)\s+((?:19|20)\d{{2}})(?!{MORE}|-)", re.I)
 # half off, half price: a percentage in words
 HALF_OFF = re.compile(
     r"(?<!\w)(?:half[- ]off|half[- ]price|half\s+the\s+price|pela\s+metade|metade\s+do\s+(?:pre[cç]o|valor)|a\s+mitad\s+de\s+precio)(?!\w)",  # pt-BR
@@ -276,7 +281,7 @@ TAKEN_OFF = r"\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # p
 OFF_FROM = first_of(TAKEN_OFF)
 OFF = re.compile(
     rf"{ALONE}({DIGITS}){TAKEN_OFF}"
-    rf"|(?<!\w)(?:discount\s+of|desconto\s+de|descuento\s+del?)\s+({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))",  # pt-BR
+    rf"|(?<!\w)(?:discount\s+of|desconto\s+de|descuento\s+del?)\s+({DIGITS})(?!{MORE}|%|\s?(?:{UNITS})(?!\w))",  # pt-BR
     re.I,
 )
 # a number after a word that prices: "costs 150", "is priced at 90", "fica 150", "sai por 80", "cuesta 40"  # pt-BR
@@ -291,17 +296,15 @@ FILLERS = (
 # the space before the number is read in one place: with "\s*" on both sides of an optional colon, a pricing
 # word and a long run of spaces took the square of the run to give up
 PRICED = re.compile(
-    rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({DIGITS}(?:{THOUSANDS})?)(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I
+    rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({DIGITS}(?:{THOUSANDS})?)(?!{MORE}|%|\s?(?:{UNITS})(?!\w))", re.I
 )
 # the end of a range that began as money is money: "$80-120", "R$ 80 a 120". One that says so itself is read  # pt-BR
 # as it is written ("$40 or 40 reais")
-MONEY_TO = re.compile(
-    rf"{CURRENCY}\s?{DIGITS}{RANGE}({DIGITS}(?:{THOUSANDS})?)(?![\w%:/-]|[.,]\d|\s?(?:{UNITS})(?!\w)|{AFTER_MONEY})", re.I
-)
+MONEY_TO = re.compile(rf"{CURRENCY}\s?{DIGITS}{RANGE}({DIGITS}(?:{THOUSANDS})?)(?!{MORE}|[%-]|\s?(?:{UNITS})(?!\w)|{AFTER_MONEY})", re.I)
 # any other number: above ten it is a fact as much as a price is ("a root canal is 450"); ten and below
 # counts things ("3 dentists", "2 appointments") too often to hold a reply for
 # "12x" is twelve payments, and the x is part of how it is written
-NUMBER = re.compile(rf"{ALONE}({DIGITS}(?:{THOUSANDS})?)(?:x(?!\w))?(?![\w/:]|[.,]\d)", re.I)
+NUMBER = re.compile(rf"{ALONE}({DIGITS}(?:{THOUSANDS})?)(?:x(?!\w))?(?!{MORE})", re.I)
 # the first number of a range that says nothing of what it counts ("open 7-20"): a fact when its second is one
 NUMBER_FROM = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?=\s?[-–—]\s?({DIGITS}))", re.I)
 # every number a text writes, for what a plain number in a reply is checked against
@@ -403,9 +406,9 @@ def amount(digits: str) -> str | None:
     s = digits.strip(".,")
     if not s or not s[0].isdigit():
         return None
-    # "3k" and "3 mil" are 3000
-    times = 1000 if s[-1] in "kKlL" else 1
-    s = s.rstrip("kKmMiIlL ")
+    # "3k", "3 mil" and "3 thousand" are 3000
+    thousands = IN_THOUSANDS.search(s)
+    times, s = (1000, s[: thousands.start()]) if thousands else (1, s)
     seps = {c for c in s if c in ".,"}
     whole, frac = s, ""
     if len(seps) == 2:
@@ -756,8 +759,8 @@ def runs(folded: str) -> list[tuple[int, int, int | None]]:
             continue
         if run is not None:
             found.append((run, last, None))
-        # "3 mil reais" is the digit's thousands, read with it  # pt-BR
-        run = m.start() if word in NUMBER_WORDS and not (word == "mil" and before.isdigit() and gap in ("", " ")) else None
+        # "3 mil reais" and "3 thousand dollars" are the digit's thousands, read with it  # pt-BR
+        run = m.start() if word in NUMBER_WORDS and not (word in ("mil", "thousand") and before.isdigit() and gap in ("", " ")) else None
         last = end
     if run is not None:
         found.append((run, last, None))

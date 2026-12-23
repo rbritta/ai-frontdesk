@@ -26,13 +26,18 @@ from conftest import lookup
         ("60", "60.00"),
         ("60.", "60.00"),
         ("0,5", "0.50"),
+        ("3k", "3000.00"),
+        ("1,2 mil", "1200.00"),  # pt-BR
+        ("3 thousand", "3000.00"),
+        ("3 Grand", "3000.00"),
+        ("2.5thousand", "2500.00"),
     ],
 )
 def test_a_number_is_one_amount_however_it_is_written(written, value):
     assert amount(written) == value
 
 
-@pytest.mark.parametrize("written", ["", ".", ",", "abc", "x1"])
+@pytest.mark.parametrize("written", ["", ".", ",", "abc", "x1", "k", "3 km", "3 grands", "3 mill", "thousand", "3 mil reais"])  # pt-BR
 def test_what_is_not_a_number_is_not_an_amount(written):
     assert amount(written) is None
 
@@ -418,6 +423,20 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
         ("A crown is 1.2k.", ["1.2k"]),
         ("O implante sai por 3 mil.", ["sai por 3 mil"]),  # pt-BR
         ("An implant is $3k, or 3 mil reais.", ["$3k", "3 mil reais"]),
+        # a slash and what the number is for each of, after it
+        ("A cleaning costs 150/visit.", ["costs 150"]),
+        ("A cleaning is 150/month.", ["150"]),
+        ("O aparelho sai por 150/mês.", ["sai por 150"]),  # pt-BR
+        ("Members get a discount of 20/visit.", ["discount of 20"]),
+        # and a colon, where no digit follows it
+        ("A cleaning is 150: cash only.", ["150"]),
+        ("A cleaning costs 150: cash only.", ["costs 150"]),
+        ("Members get a discount of 20: ask us.", ["discount of 20"]),
+        ("We open at half past seven: come early.", ["half past seven"]),
+        # and the thousands in a word
+        ("An implant is 3 thousand.", ["3 thousand"]),
+        ("An implant costs 3 thousand.", ["costs 3 thousand"]),
+        ("An implant is 3 grand, or 3 thousand dollars.", ["3 grand", "3 thousand dollars"]),
         # after a word that places an hour, the second number of a range is an hour too, at ten or less as well
         ("We are open from 8-20.", ["20"]),
         ("Aberto das 8-20.", ["20"]),  # pt-BR
@@ -450,6 +469,11 @@ def test_a_number_is_read_with_what_is_written_onto_it(reply, held):
         ("An implant runs about 3,000.", "An implant: 3k."),
         ("O implante sai por 3 mil.", "Implante: R$ 3.000,00."),  # pt-BR
         ("An implant is $3k, or 3 mil reais.", "An implant: 3000 dollars, R$ 3 mil."),
+        ("A cleaning costs 150/visit, or 100/month.", "A cleaning: $150 a visit. The plan is 100 a month."),
+        ("An implant is 3 thousand, or 2 grand for members.", "An implant: $3,000. Members: 2000."),
+        ("An implant costs 3 thousand dollars.", "An implant: $3,000."),
+        ("An implant is $3,000.", "An implant is 3 thousand dollars."),
+        ("An implant is 3,000.", "An implant: 3 grand."),
     ],
 )
 def test_and_it_passes_where_a_source_writes_the_same_number_in_its_own_way(reply, source):
@@ -466,6 +490,9 @@ def test_and_it_passes_where_a_source_writes_the_same_number_in_its_own_way(repl
         # after the dash of a range a discount is a discount, and no plain number too small to be asked about
         ("Members get 10-20 off.", "Members get 10 off.", ["20 off"]),
         ("Sócios têm 10-20 de desconto.", "Sócios têm 10 de desconto.", ["20 de desconto"]),  # pt-BR
+        # whatever is written after it: a slash and what it is for each of, a colon
+        ("A cleaning is $80-120/visit.", "A cleaning costs $80, and takes 120 minutes.", ["120"]),
+        ("A cleaning is $80-120: cash only.", "A cleaning costs $80, and takes 120 minutes.", ["120"]),
         # after a word that places an hour, it is an hour: the same number of minutes in a source is not it
         ("We are open from 8-20.", "The first visit takes 20 minutes.", ["20"]),
         ("We are open from 8–20.", "The first visit takes 20 minutes.", ["20"]),
@@ -549,7 +576,8 @@ def test_a_range_that_states_nothing_is_read_as_before():
 def test_what_is_no_range_ordinal_or_thousand_is_read_as_before():
     assert ungrounded("Covid-19 rules, a B-12 shot, 3x4 photos, 2-3 weeks, the 3rd floor, dia 5, 2x a year and 9 km.", [CLINIC]) == []
     assert kinds("$5 milk, 3 kg, 12 xícaras", numbers=True) == [("money", "5.00"), ("number", "12.00")]  # pt-BR
-    assert amount("3k") == "3000.00" and amount("1,2 mil") == "1200.00" and amount("k") is None
+    assert kinds("Split it 50/50, 120/80 is fine, and the odds are 20:1.", numbers=True) == [], "before a digit they are the number's own"
+    assert kinds("on 3/4, or 21/12/2026", numbers=True) == [("date", "3-4"), ("date", "12-21")], "and a date is a date"
 
 
 def test_a_day_or_a_year_the_person_named_may_be_repeated_and_a_date_takes_its_year_along():
@@ -559,6 +587,11 @@ def test_a_day_or_a_year_the_person_named_may_be_repeated_and_a_date_takes_its_y
         "The 21st: I will pass it on.",
         "Since your last visit was in 2019, a check-up comes first.",
         "April 12, 1985: saved.",
+        "April 12, 1985/your birthday, right?",
+        "Dia 24: anotado.",  # pt-BR
+        "Dia 24/dez, certo?",  # pt-BR
+        "In 2019: understood.",
+        "In 2019/winter, I see.",
         "12 de abril de 1985, anotado.",  # pt-BR
     ):
         assert ungrounded(reply, [CLINIC], said) == [], reply
@@ -752,6 +785,7 @@ FISHED = [
     [
         ("Yes, a cleaning is 150.", ["150"]),
         ("Yes, 150.", ["150"]),
+        ("Yes, a cleaning is 150/visit.", ["150"]),
         ("Yes: 24 payments of 150.", ["24", "150"]),
         ("Sim, em 24 vezes.", ["24"]),  # pt-BR
         ("Sure, 20 off if you pay cash.", ["20 off"]),
