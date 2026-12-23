@@ -5,6 +5,7 @@ import io
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -709,3 +710,29 @@ def noting(part, closed: list):
         close()
 
     return wrapped
+
+
+# --- the operating page, where it is a Windows machine
+
+
+def test_the_backup_the_operating_page_gives_for_windows_copies_a_store_in_use(tmp_path):
+    """No `sqlite3` program there: the page's line is Python's own, and it is run here as the page has it."""
+    page = (Path(__file__).resolve().parent.parent / "docs" / "OPERATING.md").read_text(encoding="utf-8")
+    line = next(line for line in page.split("## On Windows")[1].splitlines() if "python.exe -c " in line)
+    code = line.split(' -c "', 1)[1].split('" ', 1)[0]
+    copy = tmp_path / "backup" / "frontdesk.db"
+    copy.parent.mkdir()
+    with Store(tmp_path / "frontdesk.db") as store:
+        store.contact("console", "+1", "Ada")
+        assert (tmp_path / "frontdesk.db-wal").exists(), "what the desk wrote last is not in the file a plain copy would take"
+        done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "frontdesk.db"), str(copy)], capture_output=True, text=True)
+        assert (done.returncode, done.stderr) == (0, "")
+        store.contact("console", "+2", "Bo")  # the desk went on writing
+    kept = sqlite3.connect(copy)
+    try:
+        assert kept.execute("SELECT name FROM contacts").fetchall() == [("Ada",)]
+        assert kept.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    finally:
+        kept.close()
+    again = subprocess.run([sys.executable, "-c", code, str(tmp_path / "frontdesk.db"), str(copy)], capture_output=True, text=True)
+    assert again.returncode == 1 and "already exists" in again.stderr, "a copy is never written over: one file a day, as the page names it"

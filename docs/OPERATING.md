@@ -1,6 +1,6 @@
 # Running a deployment
 
-What a deployment needs around the process: a service, TLS, backups, who can read its folder, and what a restart keeps. [WHATSAPP.md](WHATSAPP.md) covers the channel itself and [CONFIG.md](CONFIG.md) every key.
+What a deployment needs around the process: a service, TLS, backups, who can read its folder, and what a restart keeps. [WHATSAPP.md](WHATSAPP.md) covers the channel itself and [CONFIG.md](CONFIG.md) every key. The commands here are a Linux machine's: [On Windows](#on-windows) has what changes there.
 
 ## The process
 
@@ -119,6 +119,50 @@ The store and the files people send are temporary ones, made for the rehearsal a
 `serve --scripted script.py` rehearses the channel the same way, with no model's credentials: the webhook, Meta's signature, the answers and the team's notices run as they will, on the script's replies and a temporary store. It still needs `[whatsapp]` and its secrets, and what it sends is sent: through Meta, to whoever writes to the number and to the team's numbers, or to a stand-in of the Graph API on the machine when `[whatsapp] api` names one (`http://127.0.0.1:...`).
 
 Without `--scripted`, `chat` is the deployment itself, with whoever types as one more person on a channel called `console`. What is typed is kept in the store as anyone's, a call it causes waits on the team's queue, and its turns count in `report`, among them the share of drafts sent as written that decides when a subject moves to `autonomous`. Try the model in a copy of the folder, or delete the person afterwards (`ai-frontdesk forget 5 --yes`, with the number `/who` shows).
+
+## On Windows
+
+The desk is the same program there, and it keeps the same things in the same places under the deployment's folder: `.frontdesk\frontdesk.db`, `.frontdesk\files`, `.recall\index.db`. What changes is around it: Windows has no systemd and no SIGTERM, and neither `sqlite3` nor `rsync` on a machine as it comes.
+
+A script does what the unit does. It reads the secrets from the same `clinic.env`, one `NAME=value` a line, keeps the log in a file, and starts the desk again when it ends by itself. Here it is in one folder with the deployment (`clinic`), `clinic.env` and the venv:
+
+```bat
+@echo off
+rem run.cmd: the secrets, the desk, and a new start when it ends by itself
+cd /d "%~dp0"
+for /f "usebackq delims=" %%L in ("clinic.env") do set "%%L"
+:start
+venv\Scripts\ai-frontdesk.exe serve --config clinic 2>> frontdesk.log
+rem 0 is the stop someone asked for, and 2 a configuration it refuses: a new start changes neither
+if %errorlevel% equ 0 exit /b 0
+if %errorlevel% equ 2 exit /b 2
+rem five seconds
+ping -n 6 127.0.0.1 > nul
+goto start
+```
+
+What starts `run.cmd` when the machine starts is the Task Scheduler's part, and this page does not cover it.
+
+Ctrl+C in the window the script runs in is the stop [Restarts and upgrades](#restarts-and-upgrades) describes, and the only one there is. The desk ends with 0, cmd asks `Terminate batch job (Y/N)?`, and either answer ends the script with no new start. Nothing else stops it that way:
+
+- `taskkill /PID` without `/F` is refused (`This process can only be terminated forcefully`), and the desk keeps running.
+- `taskkill /F /PID`, with the number of the `ai-frontdesk.exe` the script started, ends the desk and the processes it started at once. That is the process dying, and the same section says what it keeps. The script starts the desk again after its five seconds.
+- Ctrl+C is heard only where the console delivers it. A desk started by a program that had Ctrl+C turned off, which is what Windows does to a new process group, inherits that and keeps running.
+
+`icacls` stands for `chown` and `chmod`, with the account the desk runs as. It leaves that account as the only entry on the folder and on what is made inside it:
+
+```bat
+icacls clinic\.frontdesk /inheritance:r /grant:r "frontdesk:(OI)(CI)F"
+```
+
+For the backup, the Python the desk runs on makes the consistent copy while the desk keeps running, and `robocopy` copies the files. In PowerShell, from the same folder, with `backup` standing for where the copies go (a folder that exists, on another disk):
+
+```powershell
+venv\Scripts\python.exe -c "import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute('VACUUM INTO ?', sys.argv[2:])" clinic\.frontdesk\frontdesk.db "backup\frontdesk-$(Get-Date -Format yyyy-MM-dd).db"
+robocopy clinic\.frontdesk\files backup\files /E
+```
+
+`robocopy` ends with 1 when it copied something, which is not a failure, and with 0 when nothing was new. A second copy of the store on the same day is refused, because `VACUUM INTO` never writes over a file.
 
 ## Numbers and traces
 
