@@ -128,6 +128,17 @@ class Agenda(Base):
         )
         return cur.rowcount == 1
 
+    def taken_back(self, appointment: str, occasion: str, key: str) -> None:
+        """What was said of an appointment no longer holds, and may have to be said again: its record stays, under
+        a key with when that was seen, and the occasion is no longer one that was handled."""
+        self._run(
+            "UPDATE outreach SET key = key || ? WHERE appointment = ? AND occasion = ? AND key = ?",
+            f", taken back {self._now()}",
+            appointment,
+            occasion,
+            key,
+        )
+
     def reached(self, appointment: str, occasion: str, key: str) -> str | None:
         """What became of an occasion, if it was handled: sent, drafted, team, or why it was skipped."""
         row = self._one("SELECT status FROM outreach WHERE appointment = ? AND occasion = ? AND key = ?", appointment, occasion, key)

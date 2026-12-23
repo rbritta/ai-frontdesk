@@ -701,7 +701,114 @@ def test_a_cancellation_of_the_teams_taken_back_in_the_quiet_hours_is_not_told_i
     assert week.tick() == [], "22:10: kept for the morning"
     agenda._db.execute("UPDATE appointments SET status = 'booked' WHERE id = 12")
     clock.advance(hours=10)
-    assert cancellations(week.tick()) == []
+    assert cancellations(week.tick()) == [] and week.operator.take() == [], "nobody heard of it"
+
+
+def test_those_that_left_in_the_quiet_hours_are_not_told_in_the_morning_once_more_have(week, agenda, clock, monkeypatch):
+    """Three wait for the morning as cancelled, and before it comes the list has lost nine more: by then the desk
+    knows better than to tell anyone, and the team gets all twelve."""
+    shown = showing(agenda, monkeypatch)
+    clock.advance(hours=13)
+    assert week.tick() == []
+    shown["n"] = 9
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == [], "22:10: kept for the morning"
+    shown["n"] = 8
+    clock.advance(minutes=5)
+    assert week.tick() == [] and named(week) == [GONE.format(4, 4, "s") + people(week, 9, 10, 11, 8)]
+    clock.advance(hours=10)
+    assert cancellations(week.tick()) == [] and week.operator.take() == []
+
+
+def test_the_teams_own_cancellation_that_waits_for_the_morning_is_told_whatever_left_the_list(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    clock.advance(hours=13)
+    week.tick()
+    agenda.cancel(Person("console", "+10"), "A001")
+    clock.advance(minutes=5)
+    assert week.tick() == [], "22:10: kept for the morning"
+    shown["n"] = 0
+    clock.advance(minutes=5)
+    assert week.tick() == [] and [r.count("Person") for r in named(week)] == [5, 5, 1]
+    clock.advance(hours=10)
+    assert cancellations(week.tick()) == ["+10"], "the agenda said this one was cancelled, before it lost it too"
+
+
+def test_the_first_pass_tells_nobody_of_what_the_agenda_does_not_have(desk_of, agenda, clock):
+    """The desk remembers what the agent booked before any pass looked at the agenda."""
+    desk = desk_of(agenda=agenda)
+    desk.store.see("console", "+21", "Ada", agenda.book(Person("console", "+21", "Ada"), CLEANING, "2026-03-04", "10:00", THEO))
+    agenda._db.execute("DELETE FROM appointments")
+    assert desk.tick() == [] and desk.operator.take() == []
+
+
+def test_one_that_left_was_told_came_back_and_is_then_cancelled_is_told_again(week, agenda, clock, monkeypatch):
+    """Its record said the person had been told: the real cancellation reached neither them nor the team."""
+    shown = showing(agenda, monkeypatch)
+    shown["n"] = 11
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    shown["n"] = 12
+    clock.advance(minutes=5)
+    week.tick()
+    assert "is still to be told so" in week.operator.take()[0].reason
+    agenda.cancel(Person("console", "+21"), "A012")
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    clock.advance(minutes=5)
+    assert week.tick() == [], "once"
+    assert [o["key"][:16] for o in week.store.outreach()] == ["2026-03-04 10:30"] * 2, "and both are on record"
+
+
+def test_a_cancellation_of_the_teams_taken_back_after_the_person_was_told_is_said_to_the_team(week, agenda, clock):
+    """The person was told it is cancelled, and the agenda has it standing: nobody heard."""
+    agenda.cancel(Person("console", "+21"), "A012")
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"]
+    agenda._db.execute("UPDATE appointments SET status = 'booked' WHERE id = 12")
+    clock.advance(minutes=5)
+    assert week.tick() == []
+    (notice,) = week.operator.take()
+    assert notice.contact.name == "Person 11" and notice.reason == (
+        "an appointment the agenda had cancelled (on record: sent) is no longer cancelled in it: it stands, and the person is still to be "
+        "told so (booked: appointment A012, Follow-up with Dr. Theo Lund on Wednesday, 2026-03-04, at 10:30)"
+    )
+    agenda.cancel(Person("console", "+21"), "A012")
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == ["+21"], "and cancelled again, they are told again"
+
+
+def test_three_gone_and_back_count_in_their_day_with_three_more(week, agenda, clock, monkeypatch):
+    between, out = agenda.between, set()
+    monkeypatch.setattr(agenda, "between", lambda *args: [b for b in between(*args) if b.appointment.id not in out])
+    out.update({"A010", "A011", "A012"})
+    clock.advance(minutes=5)
+    assert len(cancellations(week.tick())) == 3
+    out.clear()
+    clock.advance(minutes=5)
+    assert week.tick() == [] and len(week.operator.take()) == 3
+    out.update({"A007", "A008", "A009"})
+    clock.advance(minutes=5)
+    assert week.tick() == [] and named(week) == [GONE.format(3, 6, "s") + people(week, 6, 7, 8)]
+
+
+def test_a_visit_that_is_over_and_leaves_the_list_was_not_cancelled(week, agenda, clock, monkeypatch):
+    clock.advance(days=2, hours=1)
+    week.tick()
+    week.operator.take()
+    between = agenda.between
+    monkeypatch.setattr(agenda, "between", lambda *args: [b for b in between(*args) if b.appointment.id != "A001"])
+    clock.advance(minutes=5)
+    assert cancellations(week.tick()) == [] and week.operator.take() == []
+
+
+def test_one_moved_back_to_a_time_it_was_moved_to_before_is_told(week, agenda, clock):
+    told = []
+    for at in ("11:00", "11:30", "11:00", "11:30"):
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = 12", (at,))
+        clock.advance(minutes=5)
+        told += [(o.address, at in o.text) for o in week.tick() if o.template == "moved"]
+    assert told == [("+21", True)] * 4
 
 
 def test_one_that_left_was_told_and_comes_back_at_another_time_is_said_with_the_person_too(week, agenda, clock, monkeypatch):
