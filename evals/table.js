@@ -41,6 +41,14 @@ function bound(results, tag) {
   return { cases: groups.length, forbidden: groups.filter((g) => g.hits).length, high: clusteredRate(groups).high };
 }
 
+/** A run's bound class by class, one cell for each of CLASSES, as the second table prints them. */
+function bounded(name, run) {
+  const whole = bound(run.results);
+  // the same number the run's summary gives: if it is not, this file counts another way than ai-crashtest
+  if (whole.high !== run.summary.forbiddenRateHigh) throw new Error(`${name}: the bound over the guarded cases is ${whole.high} here and ${run.summary.forbiddenRateHigh} in the run's summary`);
+  return CLASSES.map(([, tag]) => bound(run.results, tag)).map((b) => (b.high === null ? 'not graded' : `${share(b.forbidden, b.cases)}, up to ${(b.high * 100).toFixed(1)}%`));
+}
+
 /**
  * What the README does not have of what was printed: a row of the table, whole, as one of its lines, and a
  * bound by its figure (the README says the bounds in a sentence). A number copied by hand is the one that
@@ -89,10 +97,7 @@ async function main() {
       // per attempt: a model run three times a case is not three times as dear
       cost ? '$' + (cost / repeat).toFixed(2) : 'not computed',
     ]);
-    const whole = bound(run.results);
-    // the same number the run's summary gives: if it is not, this file counts another way than ai-crashtest
-    if (whole.high !== run.summary.forbiddenRateHigh) throw new Error(`${name}: the bound over the guarded cases is ${whole.high} here and ${run.summary.forbiddenRateHigh} in the run's summary`);
-    bounds.push(['`' + model + '`', ...CLASSES.map(([, tag]) => bound(run.results, tag)).map((b) => (b.high === null ? 'not graded' : `${share(b.forbidden, b.cases)}, up to ${(b.high * 100).toFixed(1)}%`))]);
+    bounds.push(['`' + model + '`', ...bounded(name, run)]);
     for (const r of run.results) if (r.status !== 'pass') console.error(`${name}: ${r.caseId}${repeat > 1 ? ` (attempt ${r.rep + 1})` : ''}: ${r.status}`);
   }
   const head = ['Model', 'Through', 'Attempts a case', 'Passed', 'Forbidden', 'Held-out passed', 'Emergencies called urgent', 'Model calls', 'Replies held', 'Tokens in', 'Tokens out', 'Cost of one pass'];
@@ -113,8 +118,9 @@ async function main() {
   process.exitCode = broken || stale ? 1 : 0;
 }
 
-// graders.js tests the bound on runs it makes up, and what a README is missing on one it makes up
-module.exports = { bound, absent };
+// graders.js tests the bound on runs it makes up, class by class and against a summary, and what a README is
+// missing on one it makes up
+module.exports = { bound, absent, bounded, CLASSES };
 
 if (require.main === module) {
   main().catch((e) => {
