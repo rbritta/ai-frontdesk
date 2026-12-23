@@ -26,6 +26,7 @@ The agenda is someone else's system, and a pass takes it as it comes:
 
 - **An appointment the desk cannot read** (a time written `9:00`, a date that is no date, no `minutes`) is left out of the pass. Nothing is started about it, it is not taken for one that was cancelled, and everyone else's messages go as they would. The team is told which appointment and what is wrong with it, once, and again when that changes.
 - **A list that cannot be read at all, or a server that does not answer**: no message is started, and the team is told once.
+- **A list that comes back empty or short.** An appointment the agenda showed and no longer shows is read as cancelled by a server that deletes what it cancels, and its person is told. More than three gone between two passes is something the desk cannot tell apart: a server started on another file, a list cut off, a day the team cleared. Then nobody is told, and the team gets one notice naming the appointments: if the agenda is right, their people are the team's to tell. One the agenda shows again stands as before, without a word. Appointments the agenda lists as `cancelled` are told however many they are.
 - **Whatever the pass met**, the waits past the team's limits are still counted and told ([TEAM.md](TEAM.md)): they do not depend on the agenda.
 
 Every key of `[outreach]` is in [CONFIG.md](CONFIG.md#outreach), and how each message goes on WhatsApp (as text or as a template) in [WHATSAPP.md](WHATSAPP.md#templates).

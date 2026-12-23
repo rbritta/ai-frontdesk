@@ -40,6 +40,10 @@ DOWN = "agenda_down"
 UNREAD = "agenda_unread"
 # how many of them one notice names: the team reads it on a phone
 MOST_NAMED = 5
+# how many appointments may leave the agenda's list between two passes and be told as cancelled. More at once
+# is an answer that came back empty or short (a server on another file, a list cut off) or a day the team
+# cleared, and nothing in the answer tells one from the other: a person reads it before anyone is told
+MOST_GONE = 3
 # the team's changes seen in the quiet hours: the agenda no longer shows them as changes, so they are kept
 # until a pass outside those hours sends them
 WAITING = OUTREACH_WAITING
@@ -83,7 +87,7 @@ def tick(desk) -> list:
     held, left_out = legible(desk, held, getattr(agenda, "unread", ()))
     out = []
     later: list[Occasion] = []
-    for occasion in [*waiting(store, held), *changes(store, held, first, last, now, left_out), *due(config, held, now)]:
+    for occasion in [*waiting(store, held), *changes(desk, held, first, last, now, left_out), *due(config, held, now)]:
         rule = rule_for(config, occasion.when, occasion.appointment.service)
         if rule is not None:
             with desk._lock_for((occasion.person.channel, occasion.person.address)):
@@ -165,11 +169,12 @@ def rule_for(config: OutreachConfig, when: str, service: str) -> OutreachRule | 
 
 
 def changes(
-    store, held: list[Booked], first: date, last: date, now: datetime, unread: set[str] | frozenset[str] = frozenset()
+    desk, held: list[Booked], first: date, last: date, now: datetime, unread: set[str] | frozenset[str] = frozenset()
 ) -> list[Occasion]:
     """What happened in the agenda since the last pass that the desk did not do itself. The desk records its
     own bookings as it makes them, so whatever differs here came from the team. `unread` are the appointments
     the agenda holds and the desk could not read: there, and not gone."""
+    store = desk.store
     before = store.seen()
     until = store.meta(UNTIL)
     # the first pass only looks: everything in the agenda is news to the desk, and none of it is news
@@ -189,6 +194,7 @@ def changes(
             found.append(Occasion("cancelled", b.person, a))
         elif a.status in STANDING and (was["date"], was["time"], was["professional"]) != (a.date, a.time, a.professional):
             found.append(Occasion("moved", b.person, a, old=_remembered(was)))
+    vanished: list[Occasion] = []
     for was in before.values():
         # one the agenda no longer shows at all, inside the dates asked for: a server that deletes what it cancels
         gone = was["appointment"] not in current and first.isoformat() <= was["date"] <= last.isoformat() and was["status"] in STANDING
@@ -200,7 +206,23 @@ def changes(
             person = Person(was["channel"], was["address"], was["name"])
             store.see(person.channel, person.address, person.name, a)
             if not baseline and a.starts > now:
-                found.append(Occasion("cancelled", person, a))
+                vanished.append(Occasion("cancelled", person, a))
+    if len(vanished) > MOST_GONE:
+        # remembered as cancelled all the same, and with nothing on record as told: one the agenda shows again
+        # stands again without a word, and one the team cancels later is told then
+        named = ", ".join(f"{o.appointment.id} ({o.appointment.date} {o.appointment.time})" for o in vanished[:MOST_NAMED])
+        more = len(vanished) - MOST_NAMED
+        desk.notify(
+            Notice(
+                "alert",
+                None,
+                reason=f"{len(vanished)} appointments the agenda showed at the last pass are not in it now, more than the desk takes for "
+                f"cancelled at once ({MOST_GONE}): nobody was told. If the agenda is right, their people are still to be told; if it is "
+                f"not, nothing was sent: {named}" + (f", and {more} more" if more > 0 else ""),
+            )
+        )
+    else:
+        found += vanished
     store.set_meta(UNTIL, last.isoformat())
     return found
 

@@ -395,6 +395,92 @@ def test_an_agenda_out_of_reach_is_said_once(desk, agenda, wednesday, clock, mon
     assert len(desk.operator.take()) == 1, "down again is news again"
 
 
+# --- an agenda that answers with less than it holds
+
+
+@pytest.fixture
+def week(agenda, config, desk_of, clock):
+    """Twelve follow-ups the team booked for twelve people, from Wednesday on, in a deployment that tells a
+    cancellation without the team reading it first: the desk, after its first two passes."""
+    sending = dataclasses.replace(
+        config,
+        outreach=dataclasses.replace(
+            config.outreach,
+            rules=tuple(dataclasses.replace(r, mode="autonomous") if r.when == "cancelled" else r for r in config.outreach.rules),
+        ),
+    )
+    for i, slot in enumerate(agenda.slots("Follow-up", "2026-03-04", "2026-03-06")):
+        agenda.book(Person("console", f"+{i + 10}", f"Person {i}"), "Follow-up", slot.date, slot.time, slot.professional)
+    desk = desk_of(config=sending, agenda=agenda)
+    assert desk.tick() == [] and len(desk.store.seen()) == 12
+    clock.advance(minutes=5)
+    assert desk.tick() == [] and desk.operator.take() == []
+    return desk
+
+
+def losing(agenda, monkeypatch, lost: int):
+    """The agenda's list without its last `lost` appointments, which are still in the agenda."""
+    between = agenda.between
+    monkeypatch.setattr(agenda, "between", lambda *args: between(*args)[: 12 - lost])
+    return between
+
+
+@pytest.mark.parametrize("lost", [12, 4])
+def test_an_answer_that_comes_back_empty_or_short_cancels_nobody(week, agenda, clock, monkeypatch, lost):
+    """A server started again on an empty file, or a list cut short: every appointment that was not in the
+    answer was told as cancelled, a week of them in one pass."""
+    between = losing(agenda, monkeypatch, lost)
+    clock.advance(minutes=5)
+    assert week.tick() == [], "nobody is told"
+    (notice,) = week.operator.take()
+    assert notice.kind == "alert" and notice.contact is None
+    assert notice.reason.startswith(
+        f"{lost} appointments the agenda showed at the last pass are not in it now, more than the desk takes for cancelled at once (3): "
+        "nobody was told. If the agenda is right, their people are still to be told; if it is not, nothing was sent: "
+    )
+    assert notice.reason.count("A0") == min(lost, 5) and notice.reason.endswith(", and 7 more") == (lost == 12)
+    assert week.store.outreach() == []
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == [], "said once"
+
+    monkeypatch.setattr(agenda, "between", between)
+    clock.advance(minutes=5)
+    assert week.tick() == [] and week.operator.take() == [], "the agenda shows them again: they stand, and nobody hears of it"
+    assert {a["status"] for a in week.store.seen().values()} == {"booked"}
+    clock.advance(hours=24)
+    reminded = week.tick()
+    assert len(reminded) == 6 and {o.template for o in reminded} == {"reminder"}, "and reminded a day before, as they would have been"
+
+
+def test_a_few_gone_at_once_are_the_cancellations_of_a_server_that_deletes(week, agenda, clock, monkeypatch):
+    losing(agenda, monkeypatch, 3)
+    clock.advance(minutes=5)
+    out = week.tick()
+    assert len(out) == 3 and all("we had to cancel your Follow-up" in o.text for o in out)
+    assert week.operator.take() == []
+
+
+def test_appointments_the_agenda_shows_cancelled_are_told_however_many(week, agenda, clock):
+    for i, booked in enumerate(agenda.between("2026-03-04", "2026-03-06")):
+        agenda.cancel(Person("console", f"+{i + 10}"), booked.appointment.id)
+    clock.advance(minutes=5)
+    assert len(week.tick()) == 12, "the agenda said so of each: a day the team cleared"
+
+
+def test_one_told_too_many_and_cancelled_later_is_still_told(week, agenda, clock, monkeypatch):
+    between = losing(agenda, monkeypatch, 12)
+    clock.advance(minutes=5)
+    week.tick()
+    monkeypatch.setattr(agenda, "between", between)
+    clock.advance(minutes=5)
+    week.tick()
+    week.operator.take()
+    agenda.cancel(Person("console", "+10"), "A001")
+    clock.advance(minutes=5)
+    (sent,) = week.tick()
+    assert sent.address == "+10" and "we had to cancel your Follow-up" in sent.text
+
+
 # --- an appointment the desk cannot read
 
 
