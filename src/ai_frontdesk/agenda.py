@@ -20,6 +20,7 @@ from datetime import date, datetime, time as clock_time, timedelta
 from pathlib import Path
 from typing import Callable, Protocol
 
+from .addresses import WHATSAPP, canonical
 from .config import AgendaConfig
 from .mcp import McpClient, McpError
 
@@ -52,6 +53,11 @@ class Person:
     name: str | None = None
     # the record's fields the business asked to have with a booking (`agenda = true` on the field)
     details: dict = field(default_factory=dict, compare=False)
+
+    def __post_init__(self) -> None:
+        # in the one form the desk keeps people under: whoever names this person, an agenda's list or the
+        # desk's own store, names the same one
+        object.__setattr__(self, "address", canonical(self.channel, self.address))
 
 
 # the statuses the front desk reads. A server may have more; these are the ones that mean something here:
@@ -194,7 +200,7 @@ class McpAgenda:
                 problems.append(f'{tool}: the answer has no list "{key}"')
                 continue
             for i, item in enumerate(items):
-                problems += [f"{tool}: {key}[{i}]{wrong}" for wrong in _unlike(item, shape)]
+                problems += [f"{tool}: {key}[{i}]{wrong}" for wrong in _unlike(item, shape) or _typed(item)]
             if tool == "list_services" and not items:
                 problems.append("list_services: no service, so nothing can be booked")
         return problems
@@ -420,6 +426,17 @@ def _unlike(item: object, shape: dict, where: str = "") -> list[str]:
         elif kind in (str, ID) and (isinstance(value, bool) or not isinstance(value, kind)):
             problems.append(f"{where}: `{key}` is {shown}, not text")
     return problems
+
+
+def _typed(item: dict) -> list[str]:
+    """A WhatsApp address written otherwise than the contract writes it, in an item of the right shape. The
+    desk reads the number in it all the same; what it sends is the digits, and a server that matches a
+    person by the phone as someone typed it finds nobody. So `check` says it, and a pass does not."""
+    who = item.get("person")
+    if not who or who["channel"] != WHATSAPP or who["address"].isdigit():
+        return []
+    read = canonical(WHATSAPP, who["address"])
+    return [f".person: `address` is {who['address']!r}, not the number's digits" + (f" ({read})" if read != who["address"] else "")]
 
 
 def _real(kind: re.Pattern, value: str) -> bool:

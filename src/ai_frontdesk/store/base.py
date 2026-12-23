@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Self, TypeVar
 
+from ..addresses import canonical
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS contacts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -359,6 +361,24 @@ class Base:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         for table in NEVER_REUSED:
             self._never_reuse(table)
+        self._one_form()
+
+    def _one_form(self) -> None:
+        """Put the addresses of a file from an earlier version in the one form people are looked up by
+        (addresses.canonical): a WhatsApp number was kept as it came, with whatever was typed around it.
+        Someone the file has twice, under the number and under another writing of it, is the first from here
+        on; the other row is left as it is, and a "stop" said under it holds for them."""
+        self._db.create_function("canonical", 2, canonical, deterministic=True)
+        old = "SELECT id, channel, address, opted_out_at FROM contacts WHERE canonical(channel, address) != address ORDER BY id"
+        for row in self._db.execute(old).fetchall():
+            who = (row["channel"], canonical(row["channel"], row["address"]))
+            moved = self._db.execute("UPDATE OR IGNORE contacts SET address = ? WHERE id = ?", (who[1], row["id"])).rowcount
+            if not moved and row["opted_out_at"]:
+                self._db.execute(
+                    "UPDATE contacts SET opted_out_at = ? WHERE channel = ? AND address = ? AND opted_out_at IS NULL",
+                    (row["opted_out_at"], *who),
+                )
+        self._db.execute("UPDATE agenda_seen SET address = canonical(channel, address) WHERE canonical(channel, address) != address")
 
     def _never_reuse(self, table: str) -> None:
         """Give a table from an earlier version AUTOINCREMENT ids: the team names people, drafts and notices

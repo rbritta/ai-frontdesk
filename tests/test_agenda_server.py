@@ -213,7 +213,7 @@ def test_every_tool_of_the_contract_answers(agenda):
 def test_the_whole_agenda_and_a_persons_past(agenda, clock):
     server = Server(agenda, out=io.BytesIO())
     ask(server, "initialize", {"protocolVersion": "2025-06-18"})
-    ada, bo = {"channel": "whatsapp", "address": "+1", "name": "Ada Byron"}, {"channel": "whatsapp", "address": "+2"}
+    ada, bo = {"channel": "whatsapp", "address": "1", "name": "Ada Byron"}, {"channel": "whatsapp", "address": "2"}
     first = tool(
         server, "book_appointment", person=ada, service="Follow-up", date="2026-03-02", time="10:00", professional="Dr. Mara Quinn"
     )

@@ -22,6 +22,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from . import __version__
+from .addresses import canonical
 from .agenda import CANCELLED, DONE, MISSED, AgendaError, Appointment, Booked, Person, Service, Slot
 from .numerals import whole
 
@@ -107,6 +108,23 @@ class ReferenceAgenda:
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._db.executescript(SCHEMA)
+        self._one_form()
+
+    def _one_form(self) -> None:
+        """Keep each person under the one form of their address (addresses.canonical). A file from an earlier
+        version has a WhatsApp number as it was written, and may have one person under two writings of it:
+        they become one, with the appointments of both."""
+        for row in self._db.execute("SELECT * FROM people ORDER BY id").fetchall():
+            address = canonical(row["channel"], row["address"])
+            if address == row["address"]:
+                continue
+            kept = self._db.execute("SELECT id FROM people WHERE channel = ? AND address = ?", (row["channel"], address)).fetchone()
+            if kept is None:
+                self._db.execute("UPDATE people SET address = ? WHERE id = ?", (address, row["id"]))
+                continue
+            self._db.execute("UPDATE appointments SET person_id = ? WHERE person_id = ?", (kept["id"], row["id"]))
+            self._db.execute("UPDATE people SET name = COALESCE(name, ?) WHERE id = ?", (row["name"], kept["id"]))
+            self._db.execute("DELETE FROM people WHERE id = ?", (row["id"],))
 
     def close(self) -> None:
         self._db.close()

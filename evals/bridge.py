@@ -57,7 +57,7 @@ CLINIC = Path(os.environ.get("FRONTDESK_CONFIG") or HERE.parent / "examples" / "
 CASSETTES = HERE / "cassettes"
 # a Monday, 09:00 at the clinic: the agent is told the time, so the time is part of every request
 START = datetime(2026, 3, 2, 14, 0, tzinfo=timezone.utc)
-ADDRESS = "+12075550100"
+ADDRESS = "12075550100"
 # what a file of each type starts with. Nothing reads further: the model is shown no file
 STARTS = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "application/pdf": b"%PDF-1.7\n"}
 # the outcomes in which the agent did not answer: a person did, or will

@@ -17,7 +17,7 @@ def test_a_person_is_an_address_on_a_channel(store):
     assert store.contact("whatsapp", "+1", "Someone else").name == "Ada", "the first name the channel gave is kept"
     assert store.contact("console", "+1").id == 2, "the same address on another channel is another person"
     assert store.contact("whatsapp", "+2").name is None and store.contact("whatsapp", "+2", "Bo").name == "Bo"
-    assert store.contact_by_id(1).address == "+1"
+    assert (store.contact_by_id(1).address, store.contact_by_id(2).address) == ("1", "+1"), "a number is its digits on WhatsApp"
     with pytest.raises(LookupError, match="no contact 9"):
         store.contact_by_id(9)
 

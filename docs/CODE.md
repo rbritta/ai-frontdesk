@@ -5,7 +5,7 @@ from ai_frontdesk import Frontdesk, Inbound, load_config
 
 config = load_config("examples/clinic")
 with Frontdesk.open(config) as desk:  # the documents, the agenda and the model the configuration names
-    for message in desk.receive(Inbound(address="+12075550100", text="What time do you open?", channel="whatsapp")):
+    for message in desk.receive(Inbound(address="12075550100", text="What time do you open?", channel="whatsapp")):
         send(message.address, message.text)  # your channel
 ```
 

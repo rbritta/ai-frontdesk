@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 import time
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -562,3 +563,19 @@ def test_a_server_at_a_url_that_answers_a_byte_at_a_time_has_the_same_time(http)
     with pytest.raises(McpError, match="did not answer tools/list in 0.5 s"):
         client.tools()
     assert time.monotonic() - start < 3
+
+
+def test_check_says_a_whatsapp_number_the_server_writes_as_it_was_typed():
+    """The desk reads the number in it. What it sends is the digits, which a server that matches the phone
+    as typed does not find: that shows here before it shows as a person with no appointments."""
+    people = [("whatsapp", "+1 (207) 555-0100"), ("whatsapp", "12075550100"), ("console", "+1 (207)"), ("whatsapp", "ada")]
+    listed = [{**GOOD, "person": {"channel": channel, "address": address}} for channel, address in people]
+    agenda = answering(
+        list_services={"services": [{"name": "Cut", "minutes": 30}]}, find_slots={"slots": []}, list_agenda={"appointments": listed}
+    )
+    assert agenda.conformance(date(2026, 3, 2)) == [
+        "list_agenda: appointments[0].person: `address` is '+1 (207) 555-0100', not the number's digits (12075550100)",
+        "list_agenda: appointments[3].person: `address` is 'ada', not the number's digits",
+    ]
+    assert [b.person.address for b in agenda.between("2026-03-02", "2026-03-06")] == ["12075550100", "12075550100", "+1 (207)", "ada"]
+    assert agenda.unread == (), "none of them is an appointment the desk cannot read"
