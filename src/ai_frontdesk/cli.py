@@ -352,15 +352,25 @@ def forget(config, contact_id: int, yes: bool) -> int:
     return 0
 
 
+class _Unscripted(Exception):
+    """`--scripted` named no script that sets a model: why, in a line."""
+
+
 def scripted(path: str):
     """The model a script sets, as `model`."""
     import runpy
 
     if not path.strip():
-        raise LookupError("no file was named: its value is empty")
-    found = runpy.run_path(path).get("model")
+        raise _Unscripted("no file was named: its value is empty")
+    try:
+        found = runpy.run_path(path).get("model")
+    except Exception as e:
+        # the file is its user's code, and anything may come out of running it: an import left out, a name
+        # with a typo, a file that is not there. Its kind and its words, in the one line the refusal has
+        said = " ".join(str(e).split())
+        raise _Unscripted(f"{type(e).__name__}: {said}" if said else type(e).__name__) from e
     if not hasattr(found, "respond"):
-        raise LookupError(f"{path} sets no `model` (a ScriptedModel, or anything with `respond`)")
+        raise _Unscripted(f"{path} sets no `model` (a ScriptedModel, or anything with `respond`)")
     return found
 
 
@@ -374,7 +384,7 @@ def rehearse(config, script: str, run) -> int:
 
     try:
         model = scripted(script)
-    except (OSError, LookupError, SyntaxError) as e:
+    except _Unscripted as e:
         print(f"ai-frontdesk: --scripted: {e}", file=sys.stderr)
         return 2
     with tempfile.TemporaryDirectory(prefix="ai-frontdesk-", ignore_cleanup_errors=True) as folder:

@@ -243,6 +243,45 @@ def test_chat_with_a_script_tries_the_desk_with_no_model(tmp_path, monkeypatch, 
     assert not (clinic / ".frontdesk" / "frontdesk.db").exists(), "the deployment's store was not opened"
 
 
+@pytest.mark.parametrize(
+    "script, said",
+    [
+        pytest.param("model = ScriptedModel()\n", "NameError: name 'ScriptedModel' is not defined", id="it forgot its import"),
+        pytest.param(
+            "import no_such_module_anywhere\n",
+            "ModuleNotFoundError: No module named 'no_such_module_anywhere'",
+            id="it imports what is not installed",
+        ),
+        pytest.param(
+            "raise RuntimeError('no replies:\\n   the file they are in is empty')\n",
+            "RuntimeError: no replies: the file they are in is empty",
+            id="what it raises takes two lines",
+        ),
+        pytest.param("raise RuntimeError\n", "RuntimeError", id="what it raises says nothing"),
+        pytest.param("raise KeyError('replies')\n", "KeyError: 'replies'", id="what it raises is a kind the command raises too"),
+    ],
+)
+def test_a_script_that_raises_is_said_in_a_line_with_what_it_raised(tmp_path, capsys, script, said):
+    """`--scripted` runs a file its user wrote. Leaving out the import of ScriptedModel is the first mistake made
+    in one, and it ended in a traceback: only a file that was not there, or was not Python, had the line."""
+    (tmp_path / "script.py").write_text(script, encoding="utf-8")
+    for command in (["chat"], ["serve", "--port", "0"]):
+        assert main([*command, "--config", str(CLINIC), "--scripted", str(tmp_path / "script.py")]) == 2
+        assert capsys.readouterr().err == f"ai-frontdesk: --scripted: {said}\n"
+
+
+def test_a_script_that_cannot_be_run_is_said_the_same_way(tmp_path, capsys):
+    (tmp_path / "broken.py").write_text("model = [\n", encoding="utf-8")
+    for wrong, said in (
+        (tmp_path / "broken.py", "SyntaxError: "),
+        (tmp_path / "nowhere.py", "FileNotFoundError: "),
+        (tmp_path, "ImportError: can't find '__main__' module in "),
+    ):
+        assert main(["chat", "--config", str(CLINIC), "--scripted", str(wrong)]) == 2
+        err = capsys.readouterr().err
+        assert err.startswith(f"ai-frontdesk: --scripted: {said}") and wrong.name in err and err.count("\n") == 1
+
+
 def test_a_rehearsal_with_a_script_keeps_nothing_in_the_deployment(tmp_path, monkeypatch, capsys, clock):
     """Tried with a script in the deployment's own folder, the desk left a person, their file and an urgent call
     in the store the team and the report read, and the next try began with the team holding the conversation."""
