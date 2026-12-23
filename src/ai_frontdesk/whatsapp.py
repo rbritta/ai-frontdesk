@@ -324,7 +324,7 @@ class WhatsApp:
         self._workers: list[threading.Thread] = []
         # the last messages that went out, by WhatsApp's id
         self._sent: dict[str, Sent] = {}
-        # what was already acted on: a command of the team's, a failure reported
+        # the failures already told to the team (a line of the team's is remembered in the store: `_first_ever`)
         self._seen: dict[str, None] = {}
         self._stop = threading.Event()
         self._ticker: threading.Thread | None = None
@@ -358,7 +358,7 @@ class WhatsApp:
         if message.sender in self.config.team:
             # for the next day, a plain message reaches this number
             self.desk.store.touch(f"{CHANNEL}:team:{message.sender}")
-            if message.id is None or self._first(message.id):
+            if message.id is None or self._first_ever(message.id):
                 self._do(self._command, message)
             return
         if self.config.wait_seconds <= 0:
@@ -494,6 +494,17 @@ class WhatsApp:
             self._seen[key] = None
             while len(self._seen) > REMEMBERED:
                 del self._seen[next(iter(self._seen))]
+            return True
+
+    def _first_ever(self, line: str) -> bool:
+        """False when this line of the team's was acted on before, by this process or by one before it. Meta
+        delivers again what it is not sure arrived, and a process going down is when it is not sure: so the
+        id is kept in the store, as a person's message is, and a `say` or a `guide` is done once."""
+        key = f"{CHANNEL}:line:{line}"
+        with self._lock:
+            if self.desk.store.touched(key) is not None:
+                return False
+            self.desk.store.touch(key)
             return True
 
     # --- to people

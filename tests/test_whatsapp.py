@@ -784,6 +784,28 @@ def test_a_command_delivered_twice_is_done_once(channel_of, graph):
     assert graph.texts(BO).count("It depends on an evaluation: can you come by on Tuesday?") == 1
 
 
+def test_a_command_delivered_again_after_a_restart_is_still_done_once(channel_of, graph, clock):
+    """Meta delivers again what it is not sure arrived, and a process going down is when it is not sure."""
+    store = Store(":memory:", clock)
+    first = channel_of([call("route", subject="prices")], store=store)
+    asked = delivery(wrote("how much is an implant?", BO, id="wamid.bo1"), names={BO: "Bo Li"})
+    said = delivery(wrote("say #1 It depends on an evaluation.", TEAM, id="wamid.team1"))
+    guided = delivery(wrote("guide information Always mention the parking.", TEAM, id="wamid.team2"))
+    assert [post(first, d) for d in (asked, said, guided)] == [200, 200, 200]
+    first.close()
+    again = channel_of(store=store)
+    graph.sent.clear()
+    assert [post(again, d) for d in (asked, said, guided)] == [200, 200, 200]
+    assert graph.sent == [], "nobody is written to a second time: not the person, and not the team with what the line did"
+    assert len(again.desk.guidance()) == 1 and again.desk.model.requests == []
+    post(again, delivery(wrote("say #1 It depends on an evaluation.", TEAM, id="wamid.team3")))
+    assert graph.texts(BO) == ["It depends on an evaluation."], "the same words under another id are the team saying them again"
+    unnamed = {**wrote("guide other Greet people by their name.", TEAM), "id": ""}
+    post(again, delivery(unnamed))
+    post(again, delivery(unnamed))
+    assert len(again.desk.guidance("other")) == 2, "a line that came with no id cannot be told from a new one, and is done"
+
+
 def test_the_team_takes_a_conversation_and_gives_it_back(channel_of, graph, config):
     channel = channel_of([call("route", subject="prices")], lookup(), [say(ANSWER)])
     post(channel, delivery(wrote("how much is an implant?")))
