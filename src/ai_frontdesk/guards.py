@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import Iterable
 
 from .config import Subject
 
@@ -48,13 +49,15 @@ DIGITS = r"\d(?:[\d.,]*\d)?"
 # own before another digit ("1.5", "3/4", "20:1"). Before anything else the mark is the sentence's, and the
 # number is read: "150/visit", "is 150: cash only"
 MORE = r"\w|[.,/:]\d"
-# thousands as a chat writes them, on a price or a plain number: "3k", "1.2k", "3 mil", "3 thousand", "3 grand"
-THOUSANDS = r"(?:k|\s?(?:mil|thousand|grand))(?!\w)"
+# thousands as a chat writes them, on a price or a plain number: "3k", "1.2k", "3 k", "3 mil", "3 thousand", "3 grand"
+THOUSANDS = r"\s?(?:k|mil|thousand|grand)(?!\w)"
 IN_THOUSANDS = re.compile(rf"{THOUSANDS}$", re.I)
 # where a plain number starts: after nothing that makes it part of something else, or after the dash of a range,
 # whose second number is as much a fact as its first ("open 8-20", "30-45 minutes"). The first may have been
-# read by then, and be a blank: "costs 80-120", "from 8-25"
-ALONE = r"(?:(?<![\w.,/:+$€£-])|(?<=[\d ][-–—]))"
+# read by then, and be a blank: "costs 80-120", "from 8-25". Or after the colon of a label: "Whitening:350"
+ALONE = r"(?:(?<![\w.,/:+$€£-])|(?<=[\d ][-–—])|(?<=[^\W\d_]:))"
+# two prices with a slash between them ("350/400") are read as the range they are: a date has no part of three digits
+SLASHED = re.compile(r"(?<![\w.,/])(\d{3})/(?=\d{3}(?![\w/]))")
 # what joins the two ends of a range: a dash, or the word for one ("10 to 20%", "de 10 a 20%", "5 ou 10 reais")  # pt-BR
 RANGE = r"(?:\s?[-–—]\s?|\s+(?:to|or|a|até|ate|ou|hasta|o)\s+)"  # pt-BR
 
@@ -67,6 +70,8 @@ def first_of(tail: str, number: str = DIGITS) -> re.Pattern:
     return re.compile(rf"(?<![\w.,/:+$€£-])({number})(?={RANGE}({number}{tail}))", re.I)
 
 
+# what follows the first number of "3-4 thousand": thousands too
+TO_THOUSANDS = re.compile(rf"{RANGE}({DIGITS}){THOUSANDS}", re.I)
 AFTER_MONEY = rf"(?:(?:{THOUSANDS})?\s?{CURRENCY_WORD}\b|\s?(?:€|£|\$)(?![\w$]))"
 MONEY = re.compile(
     rf"{CURRENCY}\s?({DIGITS}(?:{THOUSANDS})?)|(?<![\w.,])({DIGITS}(?:{THOUSANDS})?)\s?{CURRENCY_WORD}\b"
@@ -74,7 +79,7 @@ MONEY = re.compile(
     re.I,
 )
 MONEY_FROM = first_of(AFTER_MONEY)
-PER_CENT = r"(?:\s?%|\s(?:percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w))"  # pt-BR
+PER_CENT = r"(?:\s?%|\s(?:per\s?cent|por\s?cento|por\s?ciento)(?!\w))"  # pt-BR
 PERCENT = re.compile(rf"(?<![\w.,])({DIGITS}){PER_CENT}", re.I)
 PERCENT_FROM = first_of(PER_CENT)
 ISO_DATE = re.compile(r"(?<![\w.,-])\d{4}-(\d{2})-(\d{2})(?![\w-])")
@@ -93,9 +98,16 @@ PLACES = (
     r"at|by|until|till|til|to|from|after|before|às|as|das|até|ate|desde|a\s+partir\s+das?|depois\s+das?|antes\s+das?|"  # pt-BR
     r"entre|a\s+las|de\s+las|hasta(?:\s+las?)?|desde\s+las?"  # pt-BR
 )
+# the days an hour is of: "from 8-5 Monday to Friday", "at 7 daily"
+DAYS = (
+    r"(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|daily|weekdays?|weekends?|"
+    r"(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)s?|seg|ter|qua|qui|sex|s[aá]b|dom|diariamente|"  # pt-BR
+    r"lunes|martes|mi[eé]rcoles|jueves|viernes|diario"  # pt-BR
+)
 AFTER = (
-    r"\s*(?:$|[.,;:!?)\]–—-]|(?:and|or|on|to|until|till|with|for|sharp|tomorrow|today|tonight|this|next|in\s+the|every|"
-    r"e|ou|no|na|nos|nas|aos?|com|para|pra|até|às|as|hoje|amanhã|amanha|em\s+ponto|da|de|do|"  # pt-BR
+    rf"\s*(?:$|[.,;:!?()\]–—-]|(?:{DAYS}|"
+    r"and|or|on|to|until|till|til|with|for|only|each|sharp|tomorrow|today|tonight|this|next|in\s+the|every|"
+    r"e|ou|no|na|nos|nas|aos?|com|para|pra|até|ate|a(?=\s+\d)|às|as|hoje|amanhã|amanha|em\s+ponto|da|de|do|"  # pt-BR
     r"y|o|con|hasta|mañana|manana|hoy)(?!\w))"
 )
 FOLLOWS = rf"(?={AFTER})"
@@ -139,6 +151,11 @@ AT_HOUR = re.compile(
 # What may follow it is what follows a time: "from 8-20 people" is a count
 HOUR_TO = re.compile(
     rf"(?<!\w)(?:{PLACES})\s+(\d{{1,2}}|{HOUR_WORD})(?:{SAYS_HOUR})?\s?[-–—]\s?((\d{{1,2}})(?:{SAYS_HOUR})?)(?![.,]\d){FOLLOWS}", re.I
+)
+# the end of a range that began as a time, with no word that places it: "8:00-18", "8am-5"
+CLOCK_TO = re.compile(
+    rf"(?<![\w:.,])(?:\d{{1,2}}[:h]\d{{2}}|\d{{1,2}}\s?(?:am|pm|a\.m\.|p\.m\.))\s?[-–—]\s?((\d{{1,2}})(?:{SAYS_HOUR})?)(?![.,]\d){FOLLOWS}",
+    re.I,
 )
 # and with no word that places it, which the half does: "abrimos 8 e meia", "meio-dia e meia"  # pt-BR
 HALF_HOUR = re.compile(rf"(?<![\w:.,/$])(\d{{1,2}}|{HOUR_WORD})(?:\s?h)?{AND_A_HALF}", re.I)
@@ -184,12 +201,14 @@ _SHARED = "|".join(re.escape(site) for site in SHARED)
 # a link and an e-mail address: where a payment goes and a record is sent, and as easy to make up as a price.
 # The full stop after one is the sentence's. One of those sites is a link with no "http" before it too, as
 # a chat writes it and WhatsApp shows it: "wa.me/12075550142"
-LINK = re.compile(rf"(?<![\w@.])(?:https?://|www\.|(?<!-)(?:{_SHARED})(?=/))[^\s<>\"'()\[\]{{}}]*[^\s<>\"'()\[\]{{}}.,;:!?]", re.I)
+# What a chat or a document writes around one is not its own: brackets, quotes, the marks of bold, italics and code
+_AROUND = r"\s<>\"'()\[\]{}|*`“”‘’«»"
+LINK = re.compile(rf"(?<![^\W_])(?<![@.])(?:https?://|www\.|(?<!-)(?:{_SHARED})(?=/))[^{_AROUND}]*[^{_AROUND}.,;:!?]", re.I)
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
 # where a host or an address ends in the evidence: "harbor.example" is not written in "harbor.example.evil.example"
 ENDS = r"(?![\w-]|\.\w)"
 # one of those sites wherever the evidence writes it, and what follows it there
-SHARED_LINK = re.compile(rf"(?<![\w.-])(?:www\.)?({_SHARED})([^\s<>\"'()\[\]{{}}]*)", re.I)
+SHARED_LINK = re.compile(rf"(?<![^\W_])(?<![.-])(?:www\.)?({_SHARED})([^{_AROUND}]*)", re.I)
 # the number a link that starts a WhatsApp chat is to: "api.whatsapp.com/send?phone=12075550142"
 CHAT = "api.whatsapp.com"
 CHAT_WITH = re.compile(r"phone=(?:\+|%2B)?(\d+)")
@@ -285,7 +304,7 @@ SPANS = (
     r"d[ií]as|años|personas"  # pt-BR
 )
 # and a percentage or payments, which only the business says
-UNITS = rf"%|percent|per\s?cent|por\s?cento|instal+ments?|payments?|x|parcelas?|vezes|cuotas|{SPANS}"  # pt-BR
+UNITS = rf"%|per\s?cent|por\s?cento|instal+ments?|payments?|x|parcelas?|vezes|cuotas|{SPANS}"  # pt-BR
 # a discount that does not say what it is of: "20 off", "desconto de 20". Money or a percentage, and whichever  # pt-BR
 # it is, a source has to say it
 TAKEN_OFF = r"\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # pt-BR
@@ -327,11 +346,16 @@ COUNTS = 10
 TO = r"(?:\s?[-–—]\s?\d[\d.,]*)?[\s-]"
 COUNT = re.compile(rf"{ALONE}({DIGITS})(?={TO}(?:{SPANS})(?!\w))", re.I)
 # "within 24 hours" is within a day, and "in 48 hours" is two: a count of ten or less, said in hours. After a
-# word that says how long something takes, and nowhere else: "open 24 hours" is when, and that is checked
-HOW_LONG = r"within|in|up\s+to|em(?:\s+at[ée])?|dentro\s+de|en"  # pt-BR
+# word that says how long something takes, and nowhere else: "open 24 hours" is when, and that is checked, and so
+# is "in 24 hours a day"
+HOW_LONG = (
+    r"(?:within|in|takes?|lasts?)(?:\s+(?:about|around|less\s+than|under|the\s+next))?|up\s+to|"
+    r"(?:em|dentro\s+de|leva|demora|dura)(?:\s+(?:at[ée]|cerca\s+de|menos\s+de))?|(?:n?as|en\s+las)\s+pr[oó]ximas|"  # pt-BR
+    r"en(?:\s+menos\s+de)?|tarda"
+)
 DAYS_IN_HOURS = re.compile(
     rf"(?<!\w)(?:{HOW_LONG})\s+(\d{{2,3}})(?:{RANGE}(\d{{2,3}}))?"
-    r"(?=\s(?:hours?|hrs?|horas?)(?!\w))",  # pt-BR
+    rf"(?=\s(?:hours?|hrs?|horas?)(?!\w)(?!{DAILY}))",  # pt-BR
     re.I,
 )
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
@@ -350,7 +374,7 @@ NUMBER_WORDS = frozenset(
 JOINS = frozenset(("and", "e", "y"))
 WORD = re.compile(r"\w+")
 BETWEEN = re.compile(r"[\s-]+")
-SPELLED_UNITS = r"(?:dollars?|bucks|euros?|reais|real|pounds?|pesos?|percent|per\s?cent|por\s?cento|por\s?ciento)"
+SPELLED_UNITS = r"(?:dollars?|bucks|euros?|reais|real|pounds?|pesos?|per\s?cent|por\s?cento|por\s?ciento)"
 SPELLED_UNIT = re.compile(rf"{SPELLED_UNITS}(?!\w)")
 UNIT_LAST = re.compile(rf"{SPELLED_UNITS}$")
 # a number in words with no currency after it. After a word that prices, above ten, it is a price ("costs
@@ -465,7 +489,15 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     first. Each stretch of text is read once, as the first thing it can be, so a date is not also read as
     a phone number."""
     found: list[tuple[int, str, tuple[str, ...], str]] = []
+    text = SLASHED.sub(r"\1-", text)
     whole = text  # as it was written: `text` loses what is read
+
+    def much(m: re.Match, part: int = 1) -> str | None:
+        """An amount, and in thousands when it is the first of "3-4 thousand"."""
+        value, second = amount(m.group(part)), TO_THOUSANDS.match(whole, m.end(part))
+        if value and second and float(value) < float(amount(second.group(1)) or 0):
+            return f"{float(value) * 1000:.2f}"
+        return value
 
     def first(pattern: re.Pattern, kind: str, value) -> None:
         """Read the first number of each range whose second was just read as `kind`, where nothing else has
@@ -518,8 +550,8 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(A_DAY, "dose", a_day)
         first(A_DAY_FROM, "dose", times_a_day)
     take(MONEY_TO, "money", lambda m: amount(m.group(1)), part=1)
-    take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
-    first(MONEY_FROM, "money", lambda m: amount(m.group(1)))
+    take(MONEY, "money", lambda m: much(m, m.lastindex or 0))
+    first(MONEY_FROM, "money", much)
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
     first(PERCENT_FROM, "percent", lambda m: amount(m.group(1)))
     take(HALF_OFF, "percent", lambda m: "50.00")
@@ -529,6 +561,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(DATE, "date", lambda m: day_key(m.group(1), m.group(2) or m.group(3)))
     take(MONTH_DATE, "date", month_date)
     twelve = any(m.group(3) or m.group(5) for m in CLOCK.finditer(text) if clock_of(m))
+    take(CLOCK_TO, "time", lambda m: hour_of(m.group(2)), part=1)
     take(CLOCK, "time", either_half if twelve else clock_of)
     take(PAST, "time", past)
     # the hours written with an "h" that are the clock's, found before the words that place some of them are read
@@ -550,15 +583,16 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
         take(BARE_HOUR, "time", lambda m: hour_of(m.group(1)) if m.start() in clocks else None)
     first(HOUR_FROM, "time", lambda m: hour_of(m.group(1)))
     take(PHONE, "phone", lambda m: phone_key(m.group(0)))
-    take(PRICED, "money", lambda m: amount(m.group(1)))
+    take(PRICED, "money", much)
     found.extend(in_words(text, lenient))
     text = DAYS_IN_HOURS.sub(whole_days, text)
     # in the evidence a plain number is read whatever its size: it is what "from 3" may be the floor of
     plain = (lambda m: amount(m.group(1))) if lenient else counted
+    number = much if lenient else lambda m: above_ten(much(m))
     for dated, part in ((ORDINAL, 0), (DAY, 1), (YEAR, 1)):
         take(dated, "count", plain, part)
     take(COUNT, "count", plain)
-    take(NUMBER, "number", plain)
+    take(NUMBER, "number", number)
     first(NUMBER_FROM, "number", lambda m: amount(m.group(1)))
     return [fact[1:] for fact in sorted(found)]
 
@@ -620,24 +654,32 @@ def goes_to(m: re.Match) -> str | None:
     reached, rest = re.match(r"([^/?#]*)(.*)", re.sub(r"^https?://", "", m.group(0), flags=re.I)).groups()  # type: ignore[union-attr]
     host = reached.rsplit("@", 1)[-1].split(":")[0].lower().removeprefix("www.").strip(".")
     if host in SHARED:
-        return f"{host}/{account_of(host, rest)}"
+        account = account_of(host, rest)
+        # "_wa.me/12075550142_" is in italics, and an account may end in that mark
+        return f"{host}/{account.rstrip('_') if m.string[: m.start()].endswith('_') else account}"
     return host if "." in host else None
 
 
 def account_of(host: str, rest: str) -> str:
     """Whose page a link on a site of many accounts is, by what follows the host: the first step of the path,
-    and on the link that starts a WhatsApp chat every number it names."""
+    and on the link that starts a WhatsApp chat every number it names. A number is the same with its "+"."""
     path, _, query = rest.partition("#")[0].partition("?")
-    return "&".join(CHAT_WITH.findall(query)) if host == CHAT else path.strip("/").split("/")[0].lower()
+    if host == CHAT:
+        return "&".join(CHAT_WITH.findall(query))
+    return path.strip("/").split("/")[0].lower().removeprefix("+").removeprefix("%2b")
 
 
 def writes_link(text: str, goes: str) -> bool:
     """Whether a text names where a link goes: the site, and on a site of many accounts a link to that account."""
     if "/" not in goes:
         return bool(re.search(rf"(?<![\w-]){re.escape(goes)}{ENDS}", text, re.I))
-    return any(
-        goes == f"{m.group(1).lower()}/{account_of(m.group(1).lower(), m.group(2).rstrip('.,;:!?'))}" for m in SHARED_LINK.finditer(text)
-    )
+    for m in SHARED_LINK.finditer(text):
+        host = m.group(1).lower()
+        named = f"{host}/{account_of(host, m.group(2).rstrip('.,;:!?'))}"
+        # as it is written, or in italics
+        if goes in (named, named.rstrip("_")):
+            return True
+    return False
 
 
 def month_date(m: re.Match) -> str | None:
@@ -706,7 +748,10 @@ def hour_of(written: str) -> tuple[str, ...] | None:
 
 
 def counted(m: re.Match) -> str | None:
-    value = amount(m.group(1))
+    return above_ten(amount(m.group(1)))
+
+
+def above_ten(value: str | None) -> str | None:
     return value if value is not None and float(value) > COUNTS else None
 
 
@@ -944,6 +989,7 @@ def ungrounded(
     said: list[str] | tuple[str, ...] = (),
     terms: tuple[str, ...] = (),
     repeated: list[str] | tuple[str, ...] = (),
+    names: Iterable[str] = (),
 ) -> list[str]:
     """The facts in a reply that nothing in the evidence states, as the reply wrote them. `sources` are what
     the business and the tools said. `said` is what the person wrote: it may source a time, a date, a phone
@@ -953,10 +999,14 @@ def ungrounded(
     service's name, a professional's), and what a refusal or an error repeats of what the agent asked for. It
     sources what `said` does, less a phone number and an e-mail address: a person gives their own, and a line
     typed into an agenda would give whoever typed it a number to be called at. A time that may be either half
-    of the day is stated when the evidence has either."""
+    of the day is stated when the evidence has either. `names` are what the business calls its services: one of
+    the `terms` in such a name is the name's ("your cavity filling is at 10:00"), and is asked about anywhere else."""
     stated = readings(reply)
     phrases = spelled_out(fold(reply))
-    used = [term for term in terms if words(term) and f" {words(term)} " in f" {words(reply)} "]
+    bare = f" {words(reply)} "
+    for name in sorted(filter(None, map(words, names)), key=len, reverse=True):
+        bare = re.sub(rf"(?<= ){re.escape(name)}(?= )", "/", bare)
+    used = [term for term in terms if words(term) and f" {words(term)} " in bare]
     if not stated and not phrases and not used:
         return []
     known: set[tuple[str, str]] = set()

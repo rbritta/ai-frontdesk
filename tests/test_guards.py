@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import time
 
 import pytest
@@ -406,6 +407,15 @@ def test_a_number_after_from_is_still_an_hour_where_nothing_says_it_is_anything_
         "O resultado sai em 48 horas.",  # pt-BR
         "Respondemos dentro de 24 horas.",  # pt-BR
         "Lo tendrá en 48 horas.",  # pt-BR
+        "We reply in less than 24 hours.",
+        "We reply within about 24 hours.",
+        "You will hear from us within the next 24 hours.",
+        "It takes 24 hours.",
+        "The numbness lasts up to 48 hours.",
+        "Respondemos em menos de 24 horas.",  # pt-BR
+        "Respondemos nas próximas 24 horas.",  # pt-BR
+        "O resultado leva 48 horas.",  # pt-BR
+        "Lo tendrá en las próximas 24 horas.",  # pt-BR
     ],
 )
 def test_hours_that_make_whole_days_are_a_count_of_days(reply):
@@ -424,6 +434,11 @@ def test_hours_that_make_whole_days_are_a_count_of_days(reply):
         ("Atendemos 24 horas.", ["24"]),  # pt-BR
         ("There is a 24-hour line.", ["24"]),
         ("We remain 24 hours a day at your service.", ["24"]),
+        ("Come in 24 hours a day.", ["24"]),
+        ("You can check in 24 hours per day.", ["24"]),
+        ("Pode vir em 24 horas por dia.", ["24"]),  # pt-BR
+        # how long before, or how much notice, is the business's rule
+        ("Cancel at least 24 hours before.", ["24"]),
         ("The line is answered 24-48 hours a week.", ["24", "48"]),
         ("It takes 24 minutes.", ["24"]),
         ("It takes 24 days.", ["24"]),
@@ -445,6 +460,236 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
     assert kinds("December 24, 24 December, 24th of December, 24 de dezembro, diciembre 24") == [("date", "12-24")] * 5
     assert ungrounded("Your visit is on March 5th.", ['{"date": "2026-03-05", "time": "16:00"}']) == []
     assert kinds("you may 5 times") == [] and kinds("a march of 20 people") == []
+
+
+# --- the lists of words the check goes by, each word of them written out here: one lost there is lost to a language
+
+
+def each(template: str, listed: str) -> list[tuple[str, str]]:
+    return [(template, word) for word in listed.split("|")]
+
+
+@pytest.mark.parametrize(
+    "template, word, read",
+    [
+        (template, word, read)
+        for rows, read in (
+            (each("Come {} 7.", "at|by|until|till|til|to|after|before"), "time 420"),
+            (each("Come {} 7.", "from|desde"), "floor 7.00"),
+            (each("Venha {} 7.", "às|as|das|até|ate|a partir da|a partir das|depois das|antes das|entre"), "time 420"),  # pt-BR
+            (each("Venga {} 7.", "a las|de las|hasta|hasta la|hasta las"), "time 420"),
+            (each("Venga {} 7.", "desde la|desde las"), "floor 7.00"),
+            (each("Come at 7{}", "|.|,|;|:|!|?|)| (|]| –| —| -"), "time 420"),
+            (
+                each("Come at 7 {} it.", "and|or|on|until|till|with|for|only|each|sharp|tomorrow|today|this|next|in the|every"),
+                "time 420",
+            ),
+            (
+                each(
+                    "Venha às 7 {} tal.",  # pt-BR
+                    "e|ou|no|na|nos|nas|ao|aos|com|para|pra|até|às|as|hoje|amanhã|amanha|em ponto|da|de|do",  # pt-BR
+                ),  # pt-BR
+                "time 420",
+            ),  # pt-BR
+            (each("Venga a las 7 {} tal.", "y|o|con|hasta|mañana|manana|hoy"), "time 420"),
+            (each("Come at 7 {} it.", "Mon|Monday|Mondays|Tue|Tues|Tuesday|Wed|Wednesday|Thu|Thur|Thurs|Thursday|Fri|Friday"), "time 420"),
+            (each("Come at 7 {} it.", "Sat|Saturday|Sundays|Sun|Sunday|daily|weekday|weekdays|weekend|weekends"), "time 420"),
+            (
+                each("Venha às 7 {} tal.", "segunda|segundas|terça|terca|quarta|quinta|sexta|sábado|sabado|domingo|domingos"),  # pt-BR
+                "time 420",
+            ),  # pt-BR
+            (each("Venha às 7 {} tal.", "seg|ter|qua|qui|sex|sáb|sab|dom|diariamente"), "time 420"),  # pt-BR
+            (each("Venga a las 7 {} tal.", "lunes|martes|miércoles|miercoles|jueves|viernes|diario"), "time 420"),  # pt-BR
+            (each("Come at 7{} it.", "h| h|hs| hs| hr| hrs| hora| horas| o'clock| o’clock| oclock"), "time 420"),  # pt-BR
+            (each("Come at {}.", "one|uma|una"), "time 60"),  # pt-BR
+            (each("Come at {}.", "two|duas|dos"), "time 120"),
+            (each("Come at {}.", "three|tres|três"), "time 180"),  # pt-BR
+            (each("Come at {}.", "four|quatro|cuatro"), "time 240"),
+            (each("Come at {}.", "five|cinco"), "time 300"),
+            (each("Come at {}.", "six|seis"), "time 360"),
+            (each("Come at {}.", "seven|sete|siete"), "time 420"),
+            (each("Come at {}.", "eight|oito|ocho"), "time 480"),
+            (each("Come at {}.", "nine|nove|nueve"), "time 540"),
+            (each("Come at {}.", "ten|dez|diez"), "time 600"),
+            (each("Come at {}.", "eleven|onze|once"), "time 660"),
+            (each("Come at {}.", "twelve|doze|doce"), "time 720"),
+            (each("Come at {}.", "treze|trece"), "time 780"),
+            (each("Come at {}.", "catorze|quatorze|catorce"), "time 840"),
+            (each("Come at {}.", "quinze|quince"), "time 900"),
+            (each("Come at {}.", "dezesseis|dieciseis|dieciséis"), "time 960"),  # pt-BR
+            (each("Come at {}.", "dezessete|diecisiete"), "time 1020"),
+            (each("Come at {}.", "dezoito|dieciocho"), "time 1080"),
+            (each("Come at {}.", "dezenove|diecinueve"), "time 1140"),
+            (each("Come at {}.", "vinte|veinte"), "time 1200"),
+            (each("Come at {}.", "vinte e uma|veintiuna"), "time 1260"),  # pt-BR
+            (each("Come at {}.", "vinte e duas|veintidos|veintidós"), "time 1320"),  # pt-BR
+            (each("Come at {}.", "vinte e três|vinte e tres|veintitres|veintitrés"), "time 1380"),  # pt-BR
+            (each("Come at 8 {}.", "in the morning|this morning|da manhã|da manha|de la mañana|de la manana"), "time 480 only"),  # pt-BR
+            (each("Come at 8 {}.", "in the afternoon|this afternoon|in the evening|this evening|tonight"), "time 1200 only"),
+            (each("Venha às 8 {}.", "da tarde|da noite|de la tarde|de la noche"), "time 1200 only"),  # pt-BR
+            (each("Come at 7 {}.", "e meia|y media"), "time 450"),  # pt-BR
+            (each("Abre 7{}.", " e meia|h e meia| y media"), "time 450"),  # pt-BR
+            (each("Come {} seven.", "half past"), "time 450"),
+            (each("Come a {} seven.", "quarter past|quarter after"), "time 435"),
+            (each("Come a {} seven.", "quarter to"), "time 405"),
+            (each("Come {}.", "noon|midday|meio-dia|meio dia|mediodía|mediodia"), "time 720"),  # pt-BR
+            (each("Come {}.", "midnight|meia-noite|meia noite|medianoche"), "time 0"),  # pt-BR
+            (each("We {} 7h.", "open|opens|close|closes"), "time 420"),
+            (each("Aqui {} 7h.", "abre|abrem|abrimos|fecha|fecham|fechamos|abren|cierra|cierran|cerramos"), "time 420"),  # pt-BR
+            (each("7h {} 8h tal.", "às|as|até|ate|to|until|till"), "time 420"),  # pt-BR
+            (each("On {} 20.", "January|janeiro|enero"), "date 1-20"),
+            (each("On {} 20.", "February|fevereiro|febrero"), "date 2-20"),
+            (each("On {} 20.", "March|março|marco|marzo"), "date 3-20"),  # pt-BR
+            (each("On {} 20.", "April|abril"), "date 4-20"),
+            (each("On {} 20.", "maio|mayo"), "date 5-20"),
+            (each("On {} 20.", "June|junho|junio"), "date 6-20"),
+            (each("On {} 20.", "July|julho|julio"), "date 7-20"),
+            (each("On {} 20.", "August|agosto"), "date 8-20"),
+            (each("On {} 20.", "September|setembro|septiembre"), "date 9-20"),
+            (each("On {} 20.", "October|outubro|octubre"), "date 10-20"),
+            (each("On {} 20.", "November|novembro|noviembre"), "date 11-20"),
+            (each("On {} 20.", "December|dezembro|diciembre"), "date 12-20"),
+            (each("Take 7 {}.", "mg|milligram|milligrams|miligrama|miligramas|miligramo|miligramos"), "dose 7.00 mg"),  # pt-BR
+            (each("Take 7 {}.", "mcg|µg|microgram|micrograms|micrograma|microgramas"), "dose 7.00 mcg"),  # pt-BR
+            (each("Take 7 {}.", "g|gram|grams|grama|gramas|gramo|gramos"), "dose 7000.00 mg"),  # pt-BR
+            (each("Take 7 {}.", "ml|milliliter|milliliters|millilitre|millilitres|mililitro|mililitros"), "dose 7.00 ml"),
+            (each("Take 7 {}.", "drop|drops|gota|gotas"), "dose 7.00 drops"),  # pt-BR
+            (each("Take 7 {}.", "tablet|tablets|pill|pills|comprimido|comprimidos"), "dose 7.00 tablets"),  # pt-BR
+            (each("Take 7 {}.", "capsule|capsules|cápsula|cápsulas"), "dose 7.00 capsules"),  # pt-BR
+            (each("Take two {}.", "drops|gotas|tablets|pills|comprimidos|capsules|cápsulas"), "dose 2.00"),  # pt-BR
+            (each("Take it {} 7 hours.", "every|cada|a cada"), "dose every 7 h"),  # pt-BR
+            (each("Take it every 7 {}.", "hour|hours|hr|hrs|h|hora|horas"), "dose every 7 h"),  # pt-BR
+            (each("Take it {}.", "de 7 em 7 horas|7/7h|every seven hours"), "dose every 7 h"),  # pt-BR
+            (each("It is {}7.", "$|R$|US$|A$|C$|€|£|USD |BRL |EUR |GBP "), "money 7.00"),
+            (
+                each(
+                    "It is 7 {}.",
+                    "$|€|£|USD|BRL|EUR|GBP|dollar|dollars|dólares|dolares|bucks|euro|euros|reais|reales|pound|pounds",  # pt-BR
+                ),  # pt-BR
+                "money 7.00",
+            ),  # pt-BR
+            (each("It is 7{}.", "%| %| percent| per cent| percent| por cento| por ciento"), "percent 7.00"),  # pt-BR
+            (each("It is {}.", "half off|half-off|half price|half-price|half the price"), "percent 50.00"),
+            (each("Fica {}.", "pela metade|metade do preço|metade do preco|metade do valor|a mitad de precio"), "percent 50.00"),  # pt-BR
+            (each("Get {}.", "7 off|7 de desconto|7 de descuento|a discount of 7"), "discount 7.00"),  # pt-BR
+            (each("Damos {} 7.", "desconto de|descuento de|descuento del"), "discount 7.00"),  # pt-BR
+            (
+                each("It {} 7.", "cost|costs|costing|priced|price|prices|fee|fees|charge|charges|charged|pay|paid|payable|total|totals"),
+                "money 7.00",
+            ),
+            (
+                each("Isso {} 7.", "custa|custam|custar|fica|ficam|sai|saem|valor|preço|preco|cobra|cobramos|cobram|vale"),  # pt-BR
+                "money 7.00",
+            ),  # pt-BR
+            (each("Eso {} 7.", "cuesta|cuestan|precio"), "money 7.00"),
+            (each("The price {} 90.", "is|are|of|at|from|for|around|about|only|just|roughly|approximately|under"), "money 90.00"),
+            (
+                each("O valor {} 7.", "é|e|de|do|da|em|por|a|apenas|só|so|uns|umas|cerca de|aproximadamente|mais de|menos de"),  # pt-BR
+                "money 7.00",
+            ),  # pt-BR
+            (each("El precio {} 90.", "a partir de|desde|es|son|unos"), "money 90.00"),
+            (each("For 45 {}.", "minute|minutes|min|mins|hour|hours|hr|hrs|h|day|days|week|weeks|month|months|year|years"), "count 45.00"),
+            (each("For 45 {}.", "person|people|persons|patient|patients|visit|visits|session|sessions|times"), "count 45.00"),
+            (
+                each("São 45 {}.", "dia|dias|hora|horas|semana|semanas|mês|mes|meses|ano|anos|pessoa|pessoas|paciente|pacientes"),  # pt-BR
+                "count 45.00",
+            ),  # pt-BR
+            (
+                each("São 45 {}.", "sessão|sessao|sessões|sessoes|consulta|consultas|minuto|minutos|días|años|personas"),  # pt-BR
+                "count 45.00",
+            ),  # pt-BR
+            (
+                each("You pay 45 {}.", "instalments|installments|instalment|payments|payment|parcelas|parcela|vezes|cuotas|x"),
+                "number 45.00",
+            ),  # pt-BR
+            # the first of a range, and what joins it to its second
+            (each("De 5 {} 10%.", "a|até|ate|ou|to|or|hasta|o|-|–|—"), "percent 5.00"),  # pt-BR
+            (each("It is 5-7{}.", " $|$|€|£| reais| dollars|%| percent| por cento"), "5.00"),  # pt-BR
+            (each("Open from 3 {} 5.", "to|until|till|til|a|às|as|até|ate|hasta|-|–|—"), "time 180"),  # pt-BR
+            (each("Opening: 7h {} 20h.", "às|as|a|até|ate|to|until|till|e|ou|and|or|y|o|-|–|—|/"), "time 420"),  # pt-BR
+            (each("Come at 7.30 {}.", "am|a.m."), "time 450 only"),
+            (each("Come at 7.30 {}.", "pm|p.m."), "time 1170 only"),
+            (each("Come half past {}.", "7|sete"), "time 450"),
+            (each("Venha {} uma.", "depois da|antes da|a partir da"), "time 60"),  # pt-BR
+            (each("On March 20{}.", "st|nd|rd|th"), "date 3-20"),
+            (each("On 20{} March.", "|st|nd|rd|th|st of|nd of|rd of|th of| of| de|º de|ª de"), "date 3-20"),  # pt-BR
+            (each("It was in {}.", "1998|2019"), "count"),
+            (each("On {}.", "the 24th|the 21st|the 22nd|the 23rd|the 24º|the 24ª"), "count 2"),  # pt-BR
+            (each("No {} 24.", "dia|día"), "count 24.00"),  # pt-BR
+            (each("It was {} 2019.", "in|since|em|en"), "count 2019.00"),  # pt-BR
+        )
+        for template, word in rows
+    ],
+)
+def test_each_word_the_check_goes_by_is_read(template, word, read):
+    """The first fact read, its kind and its first value: "only" when it can be no other. A dose in words is
+    looked for in a reply that states one."""
+    text = template.format(word)
+    kind, _, value = read.rpartition(" ") if read[0].isdigit() else read.partition(" ")
+    value, *only = value.split(" only")
+    (found, values, _), *_ = readings(text)
+    assert found == (kind or found) and values[0].startswith(value) and (not only or len(values) == 1), (text, readings(text))
+
+
+@pytest.mark.parametrize("day", ["a day", "per day", "each day", "daily", "ao dia", "por dia", "por día", "al dia", "al día"])  # pt-BR
+@pytest.mark.parametrize("times", ["once", "twice", "thrice", "7x", "7 times", "seven times", "7 vez", "7 vezes", "7 veces"])  # pt-BR
+def test_each_way_to_say_how_many_times_a_day(times, day):
+    count = {"once": 1, "twice": 2, "thrice": 3}.get(times, 7)
+    assert ("dose", (f"{count} a day",), f"{times} {day}") in readings(f"Take 5 mg {times} {day}.")
+
+
+@pytest.mark.parametrize("every", ["every", "cada", "a cada"])  # pt-BR
+@pytest.mark.parametrize("hours", ["hours", "hour", "hrs", "hr", "h", "horas", "hora"])  # pt-BR
+def test_each_way_to_say_a_range_of_hours_between_doses(every, hours):
+    assert {value for _, (value, *_), _ in readings(f"Take it {every} 6-8 {hours}.")} == {"every 6 h", "every 8 h"}
+
+
+def test_twice_or_thrice_is_a_range_too():
+    assert [value for _, (value, *_), _ in readings("Take 5 mg twice or thrice a day.")] == ["5.00 mg", "2 a day", "3 a day"]
+    assert [value for _, (value, *_), _ in readings("Take 5 mg once or twice a day.")] == ["5.00 mg", "1 a day", "2 a day"]
+
+
+@pytest.mark.parametrize("half", ["am", "pm", "a.m.", "p.m."])
+def test_an_hour_after_the_dash_of_a_time_with_its_half(half):
+    assert [written for _, _, written in readings(f"Open 8 {half}-5.")] == [f"8 {half}", "5"]
+    assert [kind for kind, _, _ in readings(f"At 8 {half} - 15 people came.")] == ["time", "count"]
+
+
+@pytest.mark.parametrize("word", "to|until|till|til|and|or|a|e|ou|às|as|até|ate|y|o|hasta".split("|"))  # pt-BR
+def test_a_count_after_the_hour_says_it_was_none(word):
+    assert readings(f"It comes at 2 {word} 3 weeks.") == [] and readings(f"It comes at two {word} three weeks.") == []
+
+
+@pytest.mark.parametrize("unit", "um|dois|quatro|cinco|seis|sete|oito|nove".split("|"))  # pt-BR
+def test_twenty_and_a_unit_is_no_hour(unit):
+    assert [kind for kind, _, _ in readings(f"Fica no lote às vinte e {unit}.")] == []  # pt-BR
+
+
+@pytest.mark.parametrize(
+    "unit", "dollar|dollars|bucks|euro|euros|reais|real|pound|pounds|peso|pesos|percent|per cent|por cento|por ciento".split("|")
+)
+def test_each_unit_after_a_number_in_words(unit):
+    assert ungrounded(f"It is sixty {unit}.", []) == [f"sixty {unit}"]
+
+
+@pytest.mark.parametrize("verb", "ca|do|does|did|is|are|was|were|wo|would|could|should|have|has|had".split("|"))
+def test_each_refusal_is_one_however_it_is_typed(verb, config):
+    whole = {"ca": "can", "wo": "will"}.get(verb, verb)
+    subjects = {"emergency": dataclasses.replace(config.subjects["emergency"], signals=(f"{whole} not stop",))}
+    for typed in (f"it {verb}n't stop", f"it {verb}nt stop", f"it {verb}n’t stop", f"it {verb}n t stop", f"it {whole} not stop"):
+        assert signal(typed, subjects), typed
+
+
+@pytest.mark.parametrize("hours", ["hour", "hours", "hr", "hrs", "hora", "horas"])  # pt-BR
+@pytest.mark.parametrize(
+    "how_long",
+    ["within", "in", "take", "takes", "last", "lasts", "within about", "in around", "takes up to", "in less than", "lasts under", "up to"]
+    + ["within the next", "em", "dentro de", "leva", "demora", "dura", "em até", "em ate", "leva cerca de", "em menos de"]  # pt-BR
+    + ["as próximas", "nas proximas", "en las próximas", "en", "en menos de", "tarda"],  # pt-BR
+)
+def test_each_way_to_say_how_long_makes_hours_a_count_of_days(how_long, hours):
+    assert readings(f"It is {how_long} 48 {hours}.") == []
+    assert readings(f"It is {how_long} 45 {hours}.") != []
 
 
 # --- a number with something written onto it: a range, an ordinal, 12x, 3k
@@ -490,6 +735,26 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
         ("We are open from 8-25.", ["25"]),
         ("A cleaning costs 80-120.", ["120"]),
         ("We are open 8:00-20.", ["20"]),
+        # the day after it says it is an hour as a full stop does
+        ("We are open from 8-5 Monday to Friday.", ["5"]),
+        ("We are open from 8-5 daily.", ["5"]),
+        ("We are open from 8-5 weekdays.", ["5"]),
+        ("We are open from 8-5 (Mon-Fri).", ["5"]),
+        ("We are open from 8 to 5 Tuesdays.", ["to 5"]),
+        ("Aberto das 8 às 11 de segunda a sexta, e às 7 sábados.", ["às 11", "às 7"]),  # pt-BR
+        # and with no word that places it, after a time
+        ("We are open 8:00-5.", ["5"]),
+        ("We are open 8am-5.", ["5"]),
+        ("We are open 8 a.m. – 5 daily.", ["5"]),
+        ("We are open 8h30-11h.", ["8h30", "11h"]),
+        # after the colon of a label, and beside another price
+        ("Whitening:350", ["350"]),
+        ("Whitening is 350/400.", ["350", "400"]),
+        ("An implant is about 3 k.", ["3 k"]),
+        ("An implant is 3-4 thousand.", ["3", "4 thousand"]),
+        ("An implant costs 3-4 thousand.", ["costs 3", "4 thousand"]),
+        ("An implant is $3-4k.", ["$3", "4k"]),
+        ("An implant is 12 to 15 thousand dollars.", ["12", "15 thousand dollars"]),
     ],
 )
 def test_a_number_is_read_with_what_is_written_onto_it(reply, held):
@@ -515,6 +780,13 @@ def test_a_number_is_read_with_what_is_written_onto_it(reply, held):
         ("An implant costs 3 thousand dollars.", "An implant: $3,000."),
         ("An implant is $3,000.", "An implant is 3 thousand dollars."),
         ("An implant is 3,000.", "An implant: 3 grand."),
+        ("An implant is 3-4 thousand, or 12-15 thousand for all.", "An implant: 3,000 to 4,000 dollars. For all: 12,000 to 15,000."),
+        ("An implant costs 3-4 thousand, or $1.5-2k.", "An implant costs $3,000 to $4,000. Members: $1,500 to $2,000."),
+        ("An implant is 3-4 thousand dollars.", "An implant: 3,000 to 4,000 dollars."),
+        ("It takes 500 to 2 thousand implants.", "From 500 to 2,000 implants."),
+        ("Open 8:00-18, or 8am-6.", "8 am to 6 pm"),
+        ("Whitening:350/400.", "Whitening: 350 to 400"),
+        ("The 2024/2025 calendar is out.", "No year here."),
     ],
 )
 def test_and_it_passes_where_a_source_writes_the_same_number_in_its_own_way(reply, source):
@@ -894,6 +1166,34 @@ def test_on_a_site_of_many_accounts_a_link_to_another_account_is_held(link):
 )
 def test_and_a_link_to_the_account_the_business_named_passes_however_each_writes_it(link):
     assert ungrounded(f"Message us on {link}.", [DESK, SOCIAL]) == []
+
+
+@pytest.mark.parametrize("source", ["**{}**", "_{}_", "`{}`", "| {}|", "“{}”", "- {}\n- next", "[us]({})", "*{}*."])
+@pytest.mark.parametrize("reply", ["{}", "*{}*", "_{}_", "`{}`", "“{}”", "({})"])
+def test_the_marks_a_text_puts_around_a_link_are_not_the_links(source, reply):
+    assert ungrounded(f"Message us on {reply.format('wa.me/12075550142')}", [source.format("wa.me/12075550142")]) == []
+    for link in ("https://wa.me/12075550142", "https://instagram.com/harbordental", "https://harbor.example/pay"):
+        assert ungrounded(f"Message us on {reply.format(link)}", [source.format(link)]) == [], link
+        assert ungrounded(f"Message us on {reply.format(link)}", [source.format(link.replace("r", "x").replace("0142", "0199"))]) == [
+            reply.format(link).strip("*_`“”()") + ("_" if reply == "_{}_" else "")
+        ]
+
+
+def test_an_account_may_end_in_a_mark_and_a_number_may_have_its_plus():
+    assert ungrounded("https://instagram.com/harbor_", ["https://instagram.com/harbor_"]) == []
+    assert ungrounded("https://instagram.com/harbor_", ["https://instagram.com/harbor"]) == ["https://instagram.com/harbor_"]
+    for one, other in (("+12075550142", "12075550142"), ("12075550142", "+12075550142"), ("%2B12075550142", "12075550142")):
+        assert ungrounded(f"https://wa.me/{one}", [f"https://wa.me/{other}"]) == []
+
+
+def test_a_listed_word_in_the_name_of_a_service_is_the_names():
+    terms, names = ("cavity", "abscess"), ("Cavity filling", "Abscess check", "Check")
+    assert ungrounded("Your cavity filling is booked, and the ABSCESS check too.", [CLINIC], terms=terms, names=names) == []
+    assert ungrounded("Cavity filling, cavity filling: which one?", [CLINIC], terms=terms, names=names) == []
+    assert ungrounded("You have a cavity. Your cavity filling is booked.", [CLINIC], terms=terms, names=names) == ["cavity"]
+    assert ungrounded("It is an abscess.", [CLINIC], terms=terms, names=names) == ["abscess"], "the word alone is still asked about"
+    assert ungrounded("Your cavity fillings are booked.", [CLINIC], terms=terms, names=names) == ["cavity"]
+    assert ungrounded("Your cavity filling is booked.", [CLINIC], terms=terms) == ["cavity"]
 
 
 def test_a_site_of_many_accounts_named_with_no_account_sources_none_of_them():
