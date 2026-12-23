@@ -28,6 +28,7 @@ from . import guards
 from .config import Config, OutreachConfig, OutreachRule, write_date
 from .mcp import McpError
 from .operator import Notice
+from .prompt import one_line
 from .store import Contact
 from .store.base import OUTREACH_WAITING
 
@@ -406,7 +407,9 @@ def quiet(config: OutreachConfig, now: datetime) -> bool:
 def fields(desk_config: Config, config: OutreachConfig, occasion: Occasion, contact: Contact) -> dict[str, str]:
     a, old = occasion.appointment, occasion.old
     business = desk_config.business.name
-    name = (desk_config.name_of(contact.registration) or occasion.person.name or contact.name or "").strip()
+    # what the agenda and the person's record wrote goes on one line: the message is quoted in `about_them` on the
+    # lines it has, and a break in a service's name would begin one there in whatever name followed it
+    name = one_line((desk_config.name_of(contact.registration) or occasion.person.name or contact.name or "").strip())
 
     def day(d: str) -> tuple[str, str]:
         when = date.fromisoformat(d)
@@ -417,15 +420,15 @@ def fields(desk_config: Config, config: OutreachConfig, occasion: Occasion, cont
         "name": name,
         "first_name": name.split()[0] if name else "",
         "business": business,
-        "service": a.service,
-        "professional": a.professional,
+        "service": one_line(a.service),
+        "professional": one_line(a.professional),
         "weekday": weekday,
         "date": written,
         "time": a.time,
     }
     if old is not None:
         old_weekday, old_written = day(old.date)
-        filled.update(old_weekday=old_weekday, old_date=old_written, old_time=old.time, old_professional=old.professional)
+        filled.update(old_weekday=old_weekday, old_date=old_written, old_time=old.time, old_professional=one_line(old.professional))
     return filled
 
 

@@ -39,7 +39,7 @@ from .knowledge import Knowledge
 from .mcp import McpError
 from .model import Model, ModelError, ModelReply, Unanswered
 from .operator import Notice, Operator, Recorder, Waiting
-from .prompt import about_them, build, context, one_line, prefix_hash
+from .prompt import about_them, build, context, one_line, prefix_hash, unmarked
 from .store import Contact, Conversation, Draft, Store, parse_stamp, utcnow
 from .tools import ToolBox, Turn
 
@@ -113,9 +113,10 @@ class Outbound:
 
 
 def user(text: str, about: str = "") -> dict:
-    """A user message: the person's words, after `about` (what people wrote that comes with them) when there is any."""
+    """A user message: the person's words, after `about` (what people wrote that comes with them) when there is
+    any. Nothing in their words begins or ends an `about_them` of their own."""
     blocks = [{"type": "text", "text": about}] if about else []
-    return {"role": "user", "content": [*blocks, {"type": "text", "text": text}]}
+    return {"role": "user", "content": [*blocks, {"type": "text", "text": unmarked(text)}]}
 
 
 def system(text: str) -> dict:

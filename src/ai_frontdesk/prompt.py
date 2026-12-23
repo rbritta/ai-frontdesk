@@ -161,6 +161,8 @@ def context(
 BREAK = re.compile(r"\s*[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]\s*")
 # the mark that ends `about_them`, however it is cased and spaced
 CLOSING = re.compile(r"<(?=\s*/\s*about_them\s*>)", re.IGNORECASE)
+# and either of its marks, the one that begins it too
+MARK = re.compile(r"<(?=\s*/?\s*about_them\s*>)", re.IGNORECASE)
 
 
 def one_line(text: str) -> str:
@@ -168,6 +170,13 @@ def one_line(text: str) -> str:
     what follows: a break inside a message would begin one more, in whatever name the person chose. A text
     with no break in it is returned as it is."""
     return " ".join(part for part in BREAK.split(text) if part)
+
+
+def unmarked(text: str) -> str:
+    """What the person writes now, as the model is shown it: with the marks of `about_them` escaped. Their
+    message keeps the lines it has, so a block written in it would stand beside the real one, with lines of
+    its own in whatever name it chose."""
+    return MARK.sub("&lt;", text)
 
 
 def about_them(config: Config, contact: Contact | None = None, said: list[str] | tuple[str, ...] = ()) -> str:
