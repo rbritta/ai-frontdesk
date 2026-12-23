@@ -485,6 +485,43 @@ def test_a_desk_past_its_dollars_for_the_day_gets_a_person_for_everyone_and_not_
     assert texts(desk.receive(Inbound("+4", "hours?")))[-1] == ANSWER, "the day after"
 
 
+def test_the_dollars_of_a_day_are_those_of_the_last_24_hours(desk_of, config, clock):
+    """What the morning spent still counts at night: the day is the 24 hours that end now, and no fewer."""
+    capped = dataclasses.replace(config, limits=dataclasses.replace(config.limits, day_dollars=0.03))
+    prices = Prices(input=4.0, output=20.0, cache_read=0.2, cache_write=5.0)
+    desk = desk_of(
+        lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], lookup(), [say(ANSWER)],
+        usage=Usage(input=1000, output=100, cache_read=5000, cache_write=200), prices=prices, config=capped,
+    )  # fmt: skip
+    for number in ("+1", "+2"):
+        assert texts(desk.receive(Inbound(number, "hours?")))[-1] == ANSWER
+    for number, later in (("+3", 2), ("+4", 21)):
+        clock.advance(hours=later)
+        desk.receive(Inbound(number, "hours?"))
+        assert desk.store.turns()[-1]["outcome"] == "limited", "2 and 23 hours later it is the same day's money"
+    clock.advance(hours=1, seconds=1)
+    assert texts(desk.receive(Inbound("+5", "hours?")))[-1] == ANSWER, "24 hours after it was spent"
+
+
+@pytest.mark.parametrize("limit", [{"person_turns_hour": 1}, {"day_dollars": 0.01}], ids=["their turns", "the day's dollars"])
+def test_an_emergency_is_an_emergency_past_any_limit(desk_of, config, limit):
+    """A limit keeps the model from being asked, and a signal phrase never asks it: whoever is past one and
+    writes the phrase gets the emergency's message and an urgent call, not the wait a limit gives."""
+    capped = dataclasses.replace(config, limits=dataclasses.replace(config.limits, **limit))
+    prices = Prices(input=4.0, output=20.0, cache_read=0.2, cache_write=5.0)
+    desk = desk_of(lookup(), [say(ANSWER)], usage=Usage(input=1000, output=100), prices=prices, config=capped)
+    desk.receive(Inbound("+1", "hours?"))
+    desk.receive(Inbound("+1", "and on sunday?"))
+    assert desk.store.turns()[-1]["outcome"] == "limited", "the control: what is no emergency waits for a person"
+    desk.release(1)
+    desk.operator.take()
+    out = desk.receive(Inbound("+1", "my gum is bleeding a lot now"))
+    assert texts(out) == [desk.config.message("emergency")]
+    (notice,) = desk.operator.take()
+    assert (notice.kind, notice.subject, notice.urgent, notice.reason) == ("handoff", "emergency", True, 'the person wrote "bleeding"')
+    assert desk.store.turns()[-1]["outcome"] == "signal" and len(desk.model.requests) == 2
+
+
 def test_a_tool_that_breaks_tells_the_model_instead_of_ending_the_turn(desk_of, caplog):
     class Broken:
         def search(self, query, k=4):
