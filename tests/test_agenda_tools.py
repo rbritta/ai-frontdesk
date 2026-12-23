@@ -498,6 +498,59 @@ def test_an_ask_in_the_words_of_a_chat_is_an_ask(ada, agenda, config, asked):
     assert result["status"] == "booked", asked
 
 
+def answering_only(ada, config):
+    """A desk that starts no message: its configuration has no `[outreach]`, where the weekdays' names are."""
+    only = dataclasses.replace(config, outreach=None)
+    return lambda *steps, **options: ada(*steps, config=only, **options)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Posso marcar terça-feira às 16:00?",  # pt-BR
+        "Confirma terça às 16h com a Dra. Mara?",  # pt-BR
+        "¿Le reservo el martes a las 16:00?",  # pt-BR
+        "Shall I book Tuesday at 16:00?",
+    ],
+)
+def test_a_weekday_is_read_in_a_deployment_that_starts_no_message(ada, agenda, config, asked):
+    """The names came from `[outreach]` alone, and English where there was none: the yes to a question that
+    named the weekday in Portuguese booked nothing, however many times it was asked."""
+    _, result = proposed_then(answering_only(ada, config), asked, "sim")
+    assert result["status"] == "booked", asked
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Posso marcar segunda ou terça às 16:00?",  # pt-BR
+        "Posso marcar quarta-feira às 16:00?",  # pt-BR
+        "¿Le reservo el miércoles a las 16:00?",  # pt-BR
+        "¿El lunes o el martes a las 16:00?",  # pt-BR
+    ],
+)
+def test_another_weekday_is_read_there_too(ada, agenda, config, asked):
+    _, result = proposed_then(answering_only(ada, config), asked, "sim")
+    assert result["status"] == "waiting for the person's yes", asked
+    assert agenda.appointments(ADA) == []
+
+
+@pytest.mark.parametrize(
+    "asked, status",
+    [
+        ("Dienstag um 16:00?", "booked"),
+        ("Montag oder Dienstag um 16:00?", "waiting for the person's yes"),
+        ("Tuesday at 16:00?", "booked"),
+        ("Terça ou quarta às 16:00?", "waiting for the person's yes"),  # pt-BR
+    ],
+)
+def test_the_names_a_business_gives_its_weekdays_are_read_beside_the_ones_the_desk_knows(ada, agenda, config, asked, status):
+    german = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+    theirs = dataclasses.replace(config, outreach=dataclasses.replace(config.outreach, weekdays=german))
+    _, result = proposed_then(lambda *steps, **options: ada(*steps, config=theirs, **options), asked, "ja")
+    assert result["status"] == status, asked
+
+
 @pytest.mark.parametrize(
     "asked",
     [

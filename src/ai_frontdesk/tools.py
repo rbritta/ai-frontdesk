@@ -40,6 +40,16 @@ MONTHS = (
     ("november", "novembro", "noviembre"),
     ("december", "dezembro", "diciembre"),
 )
+# what else a weekday is called, from Monday, in the languages the months above are read in
+WEEKDAYS_TOO = (
+    ("segunda-feira", "lunes"),  # pt-BR
+    ("terca-feira", "martes"),  # pt-BR
+    ("quarta-feira", "miercoles"),  # pt-BR
+    ("quinta-feira", "jueves"),  # pt-BR
+    ("sexta-feira", "viernes"),  # pt-BR
+    ("sabado",),  # pt-BR
+    ("domingo",),  # pt-BR
+)
 # where a sentence ends: not after a.m. or p.m., which end a time
 SENTENCE = re.compile(r"(?<![ap]\.m\.)(?<=[.?!])\s+|\n+", re.I)
 # an hour said with no word that places it, as a chat writes it: "terça 16h", "16hs", "4 o'clock"  # pt-BR
@@ -547,13 +557,14 @@ class ToolBox:
         return any(_names(text, day, at, turn.today, self._weekdays(), also) for text in sent)
 
     def _weekdays(self) -> tuple[tuple[str, ...], ...]:
-        """Each weekday's names, from Monday: in English, as the business writes them, and the first word of
-        a name of two joined by a hyphen, which is how a chat writes it."""
+        """Each weekday's names, from Monday: in English, Portuguese and Spanish, whatever the configuration
+        has (a desk that starts no message has no `[outreach]` to name them in); as the business writes them
+        there; and the first word of a name of two joined by a hyphen, which is how a chat writes it."""
         own = self.config.outreach.weekdays if self.config.outreach else WEEKDAYS
         names = []
-        for english, theirs in zip(WEEKDAYS, own):
-            folded = (guards.fold(english), guards.fold(theirs))
-            names.append(tuple(dict.fromkeys((*folded, re.split(r"[-\s]+", folded[1])[0]))))
+        for english, too, theirs in zip(WEEKDAYS, WEEKDAYS_TOO, own):
+            folded = (guards.fold(english), *too, guards.fold(theirs))
+            names.append(tuple(dict.fromkeys((*folded, *(re.split(r"[-\s]+", name)[0] for name in folded)))))
         return tuple(names)
 
     def _find_times(self) -> Tool:
