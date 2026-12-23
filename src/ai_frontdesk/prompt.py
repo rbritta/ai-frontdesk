@@ -159,10 +159,14 @@ def context(
 
 # where a line ends, as `str.splitlines` counts it, with the blanks around it
 BREAK = re.compile(r"\s*[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]\s*")
+# characters that show nothing where they are written, and so hide in a word: joiners, direction marks, tags
+UNSEEN = r"\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f"
+# the name of the block with what may follow it in a mark: an attribute, a slash
+NAMED = rf"[\s{UNSEEN}]*" + rf"[{UNSEEN}]*".join("about_them") + r"(?!\w)[^<>]*>"
 # the mark that ends `about_them`, however it is cased and spaced
-CLOSING = re.compile(r"<(?=\s*/\s*about_them\s*>)", re.IGNORECASE)
+CLOSING = re.compile(rf"<(?=[\s{UNSEEN}]*/{NAMED})", re.IGNORECASE)
 # and either of its marks, the one that begins it too
-MARK = re.compile(r"<(?=\s*/?\s*about_them\s*>)", re.IGNORECASE)
+MARK = re.compile(rf"<(?=[\s{UNSEEN}]*/?{NAMED})", re.IGNORECASE)
 
 
 def one_line(text: str) -> str:
