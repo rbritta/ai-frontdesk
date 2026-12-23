@@ -338,7 +338,8 @@ class WhatsAppConfig:
     api: str = "https://graph.facebook.com/v26.0"
     # the team's own numbers: what they write is a command, and they are sent the notices
     team: tuple[str, ...] = ()
-    # messages one person sends within this many seconds of each other are one turn
+    # messages one person sends within this many seconds of each other are one turn. A file gives 0.1 or more:
+    # at 0, which only a table built in code can ask for, the turn runs inside the delivery, and that is for tests
     wait_seconds: float = 8.0
     # how often the desk makes its pass over the agenda, for the messages it starts
     tick_minutes: float = 5.0
@@ -769,7 +770,7 @@ def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
         verify_env=_text(w, "verify_env", "[whatsapp]", defaults.verify_env),
         api=_text(w, "api", "[whatsapp]", defaults.api).rstrip("/"),
         team=team,
-        wait_seconds=_number(w, "wait_seconds", "[whatsapp]", defaults.wait_seconds, float, 0),
+        wait_seconds=_number(w, "wait_seconds", "[whatsapp]", defaults.wait_seconds, float, 0.1),
         tick_minutes=_number(w, "tick_minutes", "[whatsapp]", defaults.tick_minutes, float, 0.1),
         templates={k: v.strip() for k, v in templates.items()},
         language=_text(w, "language", "[whatsapp]", defaults.language),

@@ -1120,13 +1120,13 @@ WHATSAPP = f'\n[whatsapp]\nphone_number_id = "{PHONE}"\nteam = ["+1 (555) 000-99
 
 
 def test_the_whatsapp_table(tmp_path):
-    table = {**TABLE, "language": "pt_BR", "wait_seconds": 0, "templates": {"disclosure": "frontdesk_hello"}}
+    table = {**TABLE, "language": "pt_BR", "wait_seconds": 2.5, "templates": {"disclosure": "frontdesk_hello"}}
     w = parse_config(parsed(whatsapp=table), tmp_path).whatsapp
     assert (w.phone_number_id, w.team, w.language, w.wait_seconds, w.templates) == (
         PHONE,
         (TEAM,),
         "pt_BR",
-        0,
+        2.5,
         {"disclosure": "frontdesk_hello"},
     )
     assert (w.token_env, w.secret_env, w.verify_env) == ("WHATSAPP_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN")
@@ -1146,6 +1146,18 @@ def test_the_whatsapp_table(tmp_path):
         with pytest.raises(ConfigError) as raised:
             parse_config(parsed(whatsapp=table), tmp_path)
         assert error in str(raised.value)
+
+
+def test_a_configuration_cannot_ask_for_the_turn_inside_the_delivery(tmp_path, graph):
+    """`wait_seconds` at 0 runs the turn inside Meta's call, with nothing kept for a restart: a mode for tests,
+    which build the table in code. A file that asks for it is refused, with the least it may ask for."""
+    for wait in (0, 0.0, 0.05, -1, True, "8"):
+        with pytest.raises(ConfigError) as raised:
+            parse_config(parsed(whatsapp={**TABLE, "wait_seconds": wait}), tmp_path)
+        assert str(raised.value) == "[whatsapp]: `wait_seconds` must be a number, 0.1 or more"
+    for wait in (0.1, 1, 8.5):
+        assert parse_config(parsed(whatsapp={**TABLE, "wait_seconds": wait}), tmp_path).whatsapp.wait_seconds == wait
+    assert settings(graph).wait_seconds == 0, "the tests' own way in: a table built in code"
 
 
 def test_the_templates_the_channel_sends_of_its_own_take_only_what_it_has(tmp_path):
