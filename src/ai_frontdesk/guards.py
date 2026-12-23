@@ -303,12 +303,37 @@ def words(text: str) -> str:
     return fold(re.sub(r"[\W_]+", " ", text)).strip()
 
 
+# a refusal, however it is typed: "can't", "cant", "can t", "cannot" and "can not" are one
+NOT = re.compile(r"\b(ca|do|does|did|is|are|was|were|wo|would|could|should|have|has|had)n ?t\b")
+# where one sentence may end and the next begin. An ellipsis ends none: "I can't... breathe"
+STOP = re.compile(r"(?<![.!?…])[.!?]\s+")
+
+
+def spoken(text: str) -> str:
+    """A text as the words a signal is looked for in: `words`, with every way of typing a refusal as one."""
+    said = re.sub(r"\bcannot\b", "can not", words(text))
+    return NOT.sub(lambda m: {"ca": "can", "wo": "will"}.get(m.group(1), m.group(1)) + " not", said)
+
+
+def sentences(text: str) -> list[str]:
+    """A text cut where a sentence ends and the next begins with a capital, as written prose does. A text all
+    in capitals is not cut: "I CAN'T. BREATHE." is one cry."""
+    parts, start = [], 0
+    for m in STOP.finditer(text):
+        after = text[m.end() : m.end() + 2]
+        if after[:1].isupper() and not after[1:].isupper():
+            parts.append(text[start : m.start()])
+            start = m.end()
+    return [*parts, text[start:]]
+
+
 def signal(text: str, subjects: dict[str, Subject]) -> tuple[Subject, str] | None:
-    """The first subject one of whose signal phrases the text contains, as whole words, and the phrase."""
-    said = f" {words(text)} "
+    """The first subject one of whose signal phrases the text contains, as whole words, and the phrase. The
+    phrase's words are in one sentence: "It got knocked. Out of nowhere it hurt." is no "knocked out"."""
+    said = " " + " \n ".join(spoken(sentence) for sentence in sentences(text)) + " "
     for subject in subjects.values():
         for phrase in subject.signals:
-            wanted = words(phrase)
+            wanted = spoken(phrase)
             if wanted and f" {wanted} " in said:
                 return subject, phrase
     return None

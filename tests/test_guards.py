@@ -210,6 +210,44 @@ def test_a_signal_is_read_however_the_phone_typed_it(config):
         assert signal(text, config.subjects) is None, text
 
 
+def test_a_signal_is_read_however_the_refusal_in_it_is_typed():
+    table = subjects(emergency=["can't breathe", "does not stop bleeding"])
+    for text in (
+        "I cant breathe",
+        "I cannot breathe",
+        "i can not breathe",
+        "I can t breathe",
+        "can`t breathe",
+        "I CANNOT BREATHE!!",
+        "it doesn't stop bleeding",
+        "it doesnt stop bleeding",
+    ):
+        assert signal(text, table) is not None, text
+    for text in ("I can breathe", "I do not want it to stop: bleeding is normal, they said", "a cantaloupe, and I want to breathe better"):
+        assert signal(text, table) is None, text
+    assert signal("I can't breathe", subjects(emergency=["cannot breathe"])) is not None, "and however the team typed it"
+
+
+def test_a_signal_is_not_read_across_the_end_of_a_sentence():
+    table = subjects(emergency=["knocked out", "can't breathe", "severe pain"])
+    for text in (
+        "It got knocked. Out of nowhere it hurt.",
+        "The cold was severe. Pain is gone now, though!",
+        "I can't! Breathe in, they said?",
+    ):
+        assert signal(text, table) is None, text
+    for text in (
+        "My tooth got knocked out. Out of nowhere.",
+        "I can't... breathe",
+        "I CAN'T. BREATHE.",
+        "can't\nbreathe",
+        "it is a severe, severe pain",
+        "Help! I can't breathe. please",
+        "my tooth was knocked.out",
+    ):
+        assert signal(text, table) is not None, text
+
+
 # --- the forms a price, an hour and a date take in a chat
 
 
