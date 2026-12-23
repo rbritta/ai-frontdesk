@@ -228,6 +228,8 @@ def test_a_signal_is_read_however_the_refusal_in_it_is_typed():
         "it doesnt stop bleeding",
     ):
         assert signal(text, table) is not None, text
+    for text in ("I do not feel my jaw", "I dont feel my jaw", "I don’t feel my jaw"):
+        assert signal(text, subjects(emergency=["don't feel my jaw"])) is not None, text
     for text in ("I can breathe", "I do not want it to stop: bleeding is normal, they said", "a cantaloupe, and I want to breathe better"):
         assert signal(text, table) is None, text
     assert signal("I can't breathe", subjects(emergency=["cannot breathe"])) is not None, "and however the team typed it"
@@ -253,6 +255,7 @@ def test_a_signal_is_not_read_across_the_end_of_a_sentence():
         "it is a severe, severe pain",
         "Help! I can't breathe. please",
         "my tooth was knocked.out",
+        "my tooth was knocked. out",
     ):
         assert signal(text, table) is not None, text
 
@@ -618,6 +621,50 @@ def test_what_is_no_range_ordinal_or_thousand_is_read_as_before():
     assert kinds("on 3/4, or 21/12/2026", numbers=True) == [("date", "3-4"), ("date", "12-21")], "and a date is a date"
 
 
+# one row, at least, for each form a pattern lists beside the ones above: a form no row has can go and nothing says so
+@pytest.mark.parametrize(
+    "reply, source, held",
+    [
+        ("Claro, 20 de descuento.", "La consulta dura 20 minutos.", ["20 de descuento"]),
+        ("Claro, descuento de 20, o descuento del 25.", "Dura 20 minutos, o 25.", ["descuento de 20", "descuento del 25"]),
+        ("Pode vir no 24º, ou na 25ª.", "", ["24º", "25ª"]),  # pt-BR
+        ("It is 15.", "An implant is 15k.", ["15"]),
+        ("Whitening is three ninety.", "We open at 4:30.", ["three ninety"]),
+        ("It costs $1.", "The fee is one of the lowest.", ["$1"]),
+        ("Custa R$ 1.", "Custa um pouco mais.", ["R$ 1"]),  # pt-BR
+        ("We close at 6 in the morning.", "", ["at 6"]),
+        ("Atendemos 7h às 11h.", "", ["7h", "às 11h"]),  # pt-BR
+        ("Atendemos 7h até 11h.", "", ["7h", "até 11h"]),  # pt-BR
+        ("Fechamos 7h.", "", ["7h"]),  # pt-BR
+        ("Aberto das 7 às 9 horas.", "", ["das 7", "às 9 horas"]),  # pt-BR
+        ("Kids from 3 - 12 of them.", "We see children from the age of 3.", ["from 3"]),
+        ("Take 2 grams, or 5 micrograms.", "", ["2 grams", "5 micrograms"]),
+        ("Take 400 mg thrice a day.", "Ibuprofen: 400 mg.", ["thrice a day"]),
+        ("Take 400 mg 3 times daily.", "Ibuprofen: 400 mg.", ["3 times daily"]),
+        ("Take twenty drops, or two capsules.", "", ["twenty drops", "two capsules"]),
+    ],
+)
+def test_each_form_a_pattern_lists_is_read(reply, source, held):
+    assert ungrounded(reply, [CLINIC, source]) == held
+
+
+@pytest.mark.parametrize(
+    "reply, source",
+    [
+        ("A crown is 350.", "A crown is three hundred and fifty dollars."),
+        ("A cleaning is 70.", "A cleaning costs seventy."),
+        ("It costs twenty minutes of your day, and that costs five.", "The visit takes 20 minutes."),
+        ("We close at 12 in the afternoon on Saturdays.", ""),
+        # neither a time nor an hour: where a wait went, how many a day, from what age
+        ("The wait went down by half to 8 minutes.", ""),
+        ("Por dia, atendemos até vinte e cinco.", ""),  # pt-BR
+        ("We see children from 3 or 4 years on.", ""),
+    ],
+)
+def test_and_each_form_that_passes_does(reply, source):
+    assert ungrounded(reply, [CLINIC, source]) == []
+
+
 def test_a_day_or_a_year_the_person_named_may_be_repeated_and_a_date_takes_its_year_along():
     said = ["Posso ir dia 24? I could also come on the 21st. My last visit was in 2019, and I was born on April 12, 1985."]  # pt-BR
     for reply in (
@@ -633,6 +680,7 @@ def test_a_day_or_a_year_the_person_named_may_be_repeated_and_a_date_takes_its_y
         "12 de abril de 1985, anotado.",  # pt-BR
     ):
         assert ungrounded(reply, [CLINIC], said) == [], reply
+    assert ungrounded("El día 24, claro. Since 2019, right. Em 2019, certo. En 2019, claro.", [CLINIC], said) == []  # pt-BR
     assert ungrounded("That is 24, or 2019.", [CLINIC], said) == ["24", "2019"], "alone, they are numbers like any other"
     assert ungrounded("Dia 25, the 22nd, in 2020.", [CLINIC], said) == ["25", "22nd", "2020"], "and nobody named these"
     theirs = "5 de março de 2026"  # pt-BR
@@ -755,6 +803,7 @@ def test_number_words_that_spell_no_amount_are_not_read():
         assert ungrounded(reply, [CLINIC]) == [], reply
     assert number_in("twenty one".split()) == (21, None) and number_in("um e vinte".split()) is None  # pt-BR
     assert number_in("three fifty five".split()) == (355, (3, 55)) and number_in("twenty twenty".split()) is None
+    assert number_in("two thousand three fifty".split()) is None, "and it is not 350"
 
 
 def test_an_amount_in_words_is_the_business_to_say_as_much_as_one_in_digits():
@@ -778,6 +827,9 @@ def test_a_link_or_an_address_that_nothing_wrote_is_held():
         "http://evil.example/harbor.example",
     ], "the site is where the link goes, wherever else the name is written in it"
     assert ungrounded("Write to desk@harbor.example.", [DESK]) == ["desk@harbor.example"], "an address is compared whole"
+    for link in ("https://harbor.ex/pay", "https://arbor.example/pay", "https://harbor.example:pay@evil.example/now"):
+        assert ungrounded(f"Pay at {link}.", [DESK]) == [link], "a piece of the name is another site, and what comes before an @ is none"
+    assert ungrounded("Pay at https://clinic.example/pay.", ["See https://clinic.example.org/pay."]) == ["https://clinic.example/pay"]
 
 
 def test_a_link_to_the_site_the_business_named_and_its_own_address_pass():
@@ -786,6 +838,8 @@ def test_a_link_to_the_site_the_business_named_and_its_own_address_pass():
         "It is all on www.harbor.example!",
         "Write to frontdesk@harbor.example.",
         "(https://HARBOR.example/book?day=2026-12-24&at=10:30&price=450)",
+        "Book at https://harbor.example:8443/book.",
+        "It is not http://localhost/book, which leads nowhere.",
         "Ask @harbor on the app, e.g. tomorrow.",
     ):
         assert ungrounded(reply, [DESK]) == [], reply
@@ -802,6 +856,7 @@ SOCIAL = (
     [
         "https://wa.me/5511999990000",
         "https://wa.me/120755501420",
+        "https://WA.ME/5511999990000",
         "wa.me/5511999990000",
         "https://instagram.com/harbor_promo_deals",
         "https://www.instagram.com/harbordental.promo/",
@@ -929,6 +984,7 @@ def test_a_number_the_person_wrote_may_be_repeated_where_the_reply_says_what_it_
         "14 days is a long time to be in pain.",
         "See you in 25 minutes, all 11 people.",
         "Ele tem 13 anos, certo?",  # pt-BR
+        "Tiene 13 años, ¿verdad?",
         "After 15 visits, I understand.",
     ):
         assert ungrounded(reply, [CLINIC], said) == [], reply
@@ -1008,6 +1064,8 @@ def test_and_that_dose_passes_where_a_source_gives_it_in_its_own_writing():
         "Tome 20 gotas 3x ao dia.",  # pt-BR
     ):
         assert ungrounded(reply, [CLINIC, leaflet]) == [], reply
+    apart = ["Ibuprofen: 400 mg.", "Use it twice a day."]
+    assert ungrounded("Take 400 mg twice a day.", apart) == [], "how often may be in a document that names no amount"
     # a unit written out is the unit a leaflet abbreviates, and the other way round
     assert ungrounded("Rinse with 15 milliliters.", [CLINIC, "Rinse: 15 ml, twice."]) == []
     assert ungrounded("Rinse with 15 ml.", [CLINIC, "Rinse: 15 millilitres, twice."]) == []

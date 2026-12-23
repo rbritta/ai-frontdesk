@@ -282,7 +282,7 @@ HALF_OFF = re.compile(
 SPANS = (
     r"minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|persons?|patients?|visits?|sessions?|times|"
     r"dias?|horas?|semanas?|meses|m[eê]s|anos?|pessoas?|pacientes?|sess[õo]es|sess[ãa]o|consultas?|minutos?|"  # pt-BR
-    r"d[ií]as|a[nñ]os|personas"  # pt-BR
+    r"d[ií]as|años|personas"  # pt-BR
 )
 # and a percentage or payments, which only the business says
 UNITS = rf"%|percent|per\s?cent|por\s?cento|instal+ments?|payments?|x|parcelas?|vezes|cuotas|{SPANS}"  # pt-BR
@@ -505,7 +505,7 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     if not lenient:
         # read first: what a link holds is the link's, and no date or number of the reply's
         take(LINK, "link", goes_to)
-        take(EMAIL, "email", lambda m: m.group(0).lower())
+        take(EMAIL, "email", lambda m: m.group(0))
     take(DOSE, "dose", dose)
     first(DOSE_FROM, "dose", lambda m: dose_of(m.group(1), m.group(3)))
     take(DOSE_IN_WORDS, "dose", dose)
