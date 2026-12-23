@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return corrections(config, since) if args.command == "corrections" else numbers(config, since, args.json)
     if args.command == "serve" and args.scripted:
-        return rehearse(config, args.scripted, lambda config, model: serve(config, args.host, args.port, model))
+        return rehearse(config, args.scripted, lambda config, model: serve(config, args.host, args.port, model, rehearsal=True))
     if args.command == "serve":
         return serve(config, args.host, args.port)
     if args.command in ("export", "forget"):
@@ -401,8 +401,9 @@ def talk(config, address: str, name: str | None, model=None) -> int:
     return code
 
 
-def serve(config, host: str, port: int, model=None) -> int:
-    """The front desk on WhatsApp, until interrupted."""
+def serve(config, host: str, port: int, model=None, rehearsal: bool = False) -> int:
+    """The front desk on WhatsApp, until interrupted. A `rehearsal` makes no pass over the agenda: the desk
+    answers whoever writes, and starts no message."""
     import logging
     import os
 
@@ -418,6 +419,12 @@ def serve(config, host: str, port: int, model=None) -> int:
     if missing:
         print(f"ai-frontdesk: [whatsapp] reads its secrets from the environment, and {', '.join(missing)} is not set", file=sys.stderr)
         return 2
+    if rehearsal:
+        print(
+            "ai-frontdesk: a rehearsal makes no pass over the agenda: the desk starts no message, and writes only to whoever "
+            "writes to it and to the team's numbers",
+            file=sys.stderr,
+        )
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     def run(desk) -> None:
@@ -432,9 +439,14 @@ def serve(config, host: str, port: int, model=None) -> int:
             raise _Unheard(f"cannot listen at {host}:{port}: {e}") from e
         if desk.agenda_later is not None:
             # people are still answered: what needs the agenda goes to the team until it answers
-            why = f"the desk started without the agenda, which did not answer ({desk.agenda_later.down}): it is tried again at each pass"
+            again = "a rehearsal makes no pass, and does not try it again" if rehearsal else "it is tried again at each pass"
+            why = f"the desk started without the agenda, which did not answer ({desk.agenda_later.down}): {again}"
             desk.notify(Notice("alert", None, reason=why))
-        channel.start()
+        # a rehearsal makes no pass: the agenda is the deployment's own and the store a new one, which does not
+        # know who was reminded already, who asked for no messages, or whose conversation the team has. And
+        # nothing waits in a new store to be answered from before
+        if not rehearsal:
+            channel.start()
         print(f"ai-frontdesk: the webhook is at http://{host}:{http.server_address[1]}{whatsapp.PATH}", file=sys.stderr)
         # a service manager stops a process with SIGTERM: it ends as Ctrl+C does, answering what already arrived.
         # Windows delivers no SIGTERM from outside: what tells a process there, besides Ctrl+C, is Ctrl+Break

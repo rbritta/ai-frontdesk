@@ -118,6 +118,8 @@ The store and the files people send are temporary ones, made for the rehearsal a
 
 `serve --scripted script.py` rehearses the channel the same way, with no model's credentials: the webhook, Meta's signature, the answers and the team's notices run as they will, on the script's replies and a temporary store. It still needs `[whatsapp]` and its secrets, and what it sends is sent: through Meta, to whoever writes to the number and to the team's numbers, or to a stand-in of the Graph API on the machine when `[whatsapp] api` names one (`http://127.0.0.1:...`).
 
+A rehearsal of the channel makes no pass over the agenda, and says so when it starts. The agenda is the deployment's own and the store is a new one, which does not know who was reminded already, who asked for no messages or whose conversation the team has: a pass would write to the people the agenda holds. So the desk starts no message in it (no reminder, nothing about a time the team changed, nothing after a visit), the team is not told a second time of someone who waits past its limit, and an agenda that did not answer at the start is not tried again.
+
 Without `--scripted`, `chat` is the deployment itself, with whoever types as one more person on a channel called `console`. What is typed is kept in the store as anyone's, a call it causes waits on the team's queue, and its turns count in `report`, among them the share of drafts sent as written that decides when a subject moves to `autonomous`. Try the model in a copy of the folder, or delete the person afterwards (`ai-frontdesk forget 5 --yes`, with the number `/who` shows).
 
 ## On Windows

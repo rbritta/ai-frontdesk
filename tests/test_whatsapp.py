@@ -1396,6 +1396,75 @@ def test_serve_rehearses_the_channel_with_a_script_and_no_model(clinic, graph, m
     assert capsys.readouterr().err.splitlines()[-1] == "ai-frontdesk: the configuration has no [whatsapp]"
 
 
+def test_a_rehearsal_of_the_channel_starts_no_message(clinic, graph, clock, monkeypatch, capsys):
+    """`serve --scripted` made the passes over the deployment's agenda with a store that began empty: a reminder
+    went, through Meta, to someone who had told the deployment to stop, and the deployment would send it again."""
+    from ai_frontdesk import Frontdesk, cli
+    from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
+
+    with (clinic / "frontdesk.toml").open("a", encoding="utf-8") as f:
+        f.write(f'api = "{graph.root}/v26.0"\nwait_seconds = 0.1\n')
+    for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
+    monkeypatch.setattr("logging.basicConfig", lambda **options: None)
+    # Ada's check-up in the deployment's own agenda, on the Wednesday of the tests' week: the reminder is due on Tuesday at 10:00
+    agenda = ReferenceAgenda(load_settings(clinic / "agenda.toml"), clinic / ".frontdesk" / "agenda.db", clock)
+    agenda.book(Person("whatsapp", ADA, "Ada Byron"), CLEANING, "2026-03-04", "10:00", THEO)
+    agenda.close()
+    # the desk on the tests' clock, with a pass every few hundredths of a second: a table built in code, as `settings` is
+    monday, opening, loading, one_pass = clock.now, Frontdesk.open.__func__, cli.load_config, Frontdesk.tick
+    passes = []
+
+    def quick(path):
+        config = loading(path)
+        return dataclasses.replace(config, whatsapp=dataclasses.replace(config.whatsapp, tick_minutes=0.05 / 60))
+
+    def counted(desk):
+        try:
+            return one_pass(desk)
+        finally:
+            passes.append(1)
+
+    monkeypatch.setattr(cli, "load_config", quick)
+    monkeypatch.setattr(Frontdesk, "open", classmethod(lambda cls, *args, **options: opening(cls, *args, clock=clock, **options)))
+    monkeypatch.setattr(Frontdesk, "tick", counted)
+    forever = ThreadingHTTPServer.serve_forever
+
+    def within(seconds: float, done) -> None:
+        end = time.monotonic() + seconds
+        while not done() and time.monotonic() < end:
+            time.sleep(0.01)
+
+    def across_the_reminder(seconds: float):
+        """Serve from Monday, when a pass sees the appointment, into Tuesday at 10:30, when the reminder is due:
+        for as long as it takes a pass to send it, and `seconds` at most for each of the two."""
+
+        def serving(listener):
+            threading.Thread(target=forever, args=(listener,), daemon=True).start()
+            within(seconds, lambda: passes)
+            clock.advance(hours=25, minutes=30)
+            within(seconds, lambda: graph.sent)
+            listener.shutdown()
+            raise KeyboardInterrupt
+
+        return serving
+
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", across_the_reminder(1))
+    assert main(["serve", "--config", str(clinic), "--port", "0", "--scripted", str(clinic / "scripted.py")]) == 0
+    assert graph.sent == [], "a rehearsal starts no message: nothing went to anyone the agenda holds"
+    assert capsys.readouterr().err.splitlines()[2] == (
+        "ai-frontdesk: a rehearsal makes no pass over the agenda: the desk starts no message, and writes only to whoever "
+        "writes to it and to the team's numbers"
+    )
+    # the deployment itself, across the same day: its own store says who was reminded and who asked for no messages
+    clock.now, passes[:] = monday, []
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", across_the_reminder(30))
+    assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
+    assert [(m["to"], m["type"]) for m in graph.sent] == [(ADA, "text")] and graph.texts(ADA) == [REMINDER]
+    assert not any("a rehearsal" in line for line in capsys.readouterr().err.splitlines())
+
+
 def test_serve_starts_without_an_agenda_that_does_not_answer_and_tells_the_team(clinic, monkeypatch, hangup):
     """The agenda is someone else's system, and it goes down: information and emergencies are still answered."""
     toml = clinic / "frontdesk.toml"
@@ -1424,6 +1493,11 @@ def test_serve_starts_without_an_agenda_that_does_not_answer_and_tells_the_team(
     assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
     assert checked == [200]
     assert told[0].startswith("the desk started without the agenda, which did not answer (could not reach the server at ")
+    assert told[0].endswith("): it is tried again at each pass")
+    # a rehearsal makes no pass, and says so of the agenda too
+    assert main(["serve", "--config", str(clinic), "--port", "0", "--scripted", str(clinic / "scripted.py")]) == 0
+    assert checked == [200, 200] and told[1].startswith("the desk started without the agenda, which did not answer (")
+    assert told[1].endswith("): a rehearsal makes no pass, and does not try it again")
 
 
 # the signals `serve` ends on as on Ctrl+C: SIGBREAK is Ctrl+Break, which only Windows has
