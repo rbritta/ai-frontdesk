@@ -10,7 +10,7 @@ from datetime import date
 import pytest
 
 from ai_frontdesk import Inbound, McpAgenda, agenda_server
-from ai_frontdesk.agenda import AgendaError, Person, Reopening
+from ai_frontdesk.agenda import AgendaError, Person, Reopening, Unreadable
 from ai_frontdesk.mcp import McpError, ToolResult
 from ai_frontdesk.testing import call, say
 
@@ -757,6 +757,31 @@ def test_only_one_call_is_tried_at_once_after_one_the_agenda_did_not_answer(agen
 
 
 # --- a server that answers in another shape than the contract's
+
+
+def test_an_answer_in_another_shape_does_not_close_the_agenda_or_hold_it_off(agenda):
+    """It answered: it is there. Closed and held off like a server that went away, one answer the desk cannot
+    read would refuse every person's next question for the length of the pause, unasked."""
+    opened, closed = [], []
+
+    class Server:
+        wrong = True
+
+        def services(self):
+            if Server.wrong:
+                raise Unreadable("list_services", "the answer has no list `services`")
+            return agenda.services()
+
+        def close(self):
+            closed.append(self)
+
+    behind = Reopening(lambda: opened.append(Server()) or opened[-1], pause=60)
+    for _ in range(3):
+        with pytest.raises(Unreadable, match="answered list_services in another shape"):
+            behind.services()
+    assert len(opened) == 1 and closed == [] and behind.down is None, "the one that was open is still the one asked"
+    Server.wrong = False
+    assert behind.services() and len(opened) == 1
 
 
 class Wire:

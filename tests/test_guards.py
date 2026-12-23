@@ -444,6 +444,22 @@ def test_and_it_passes_where_a_source_writes_the_same_number_in_its_own_way(repl
     assert ungrounded(reply, [source]) == []
 
 
+@pytest.mark.parametrize(
+    "reply, source, held",
+    [
+        # the end a source gives passes, and the other end is still read as the price it is
+        ("A cleaning is $90-120.", "A cleaning costs $120.", ["$90"]),
+        ("A limpeza fica R$ 90 – 120.", "A limpeza custa R$ 120.", ["R$ 90"]),  # pt-BR
+        ("A cleaning is $80-150.", "A cleaning costs $80.", ["150"]),
+        # after the dash of a range a discount is a discount, and no plain number too small to be asked about
+        ("Members get 10-20 off.", "Members get 10 off.", ["20 off"]),
+        ("Sócios têm 10-20 de desconto.", "Sócios têm 10 de desconto.", ["20 de desconto"]),  # pt-BR
+    ],
+)
+def test_each_end_of_a_range_is_read_as_what_it_is(reply, source, held):
+    assert ungrounded(reply, [CLINIC, source]) == held
+
+
 def test_what_is_no_range_ordinal_or_thousand_is_read_as_before():
     assert ungrounded("Covid-19 rules, a B-12 shot, 3x4 photos, 2-3 weeks, the 3rd floor, dia 5, 2x a year and 9 km.", [CLINIC]) == []
     assert kinds("$5 milk, 3 kg, 12 xícaras", numbers=True) == [("money", "5.00"), ("number", "12.00")]  # pt-BR
@@ -740,6 +756,8 @@ def test_a_dose_or_a_term_a_source_gives_may_be_repeated_but_not_one_the_person_
         ("Tome 1 comprimido de 8/8h.", ["1 comprimido", "8/8h"]),  # pt-BR
         ("Tome dois comprimidos, duas vezes ao dia.", ["dois comprimidos", "duas vezes ao dia"]),  # pt-BR
         ("Tome 20 gotas 3x ao dia.", ["20 gotas", "3x ao dia"]),  # pt-BR
+        ("Rinse with 15 milliliters, or 10 millilitres for a child.", ["15 milliliters", "10 millilitres"]),
+        ("Bocheche com 15 mililitros.", ["15 mililitros"]),  # pt-BR
     ],
 )
 def test_a_dose_is_read_in_words_in_grams_and_with_how_often_a_day(reply, held):
@@ -757,6 +775,10 @@ def test_and_that_dose_passes_where_a_source_gives_it_in_its_own_writing():
         "Tome 20 gotas 3x ao dia.",  # pt-BR
     ):
         assert ungrounded(reply, [CLINIC, leaflet]) == [], reply
+    # a unit written out is the unit a leaflet abbreviates, and the other way round
+    assert ungrounded("Rinse with 15 milliliters.", [CLINIC, "Rinse: 15 ml, twice."]) == []
+    assert ungrounded("Rinse with 15 ml.", [CLINIC, "Rinse: 15 millilitres, twice."]) == []
+    assert ungrounded("Bocheche com 15 mililitros.", [CLINIC, "Bochecho: 15 ml."]) == []  # pt-BR
     assert ungrounded("Um comprimido de 8/8h.", [CLINIC, leaflet]) == ["Um comprimido"], "how often is there, how many is not"  # pt-BR
 
 

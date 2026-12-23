@@ -1303,6 +1303,20 @@ def test_a_port_has_one_webhook_and_is_free_again_when_it_closes(channel_of):
     server(channel, "127.0.0.1", port).server_close()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows gives a listening port to a socket that asks to share it")
+def test_on_windows_a_program_that_asks_to_share_the_port_does_not_get_it(channel_of):
+    """Not asking for SO_REUSEADDR keeps a second `serve` off the port. Another program that asks for it would
+    still be given the port, and some of Meta's calls with it, unless the first says the port is its alone."""
+    first = server(channel_of(), "127.0.0.1", 0)
+    try:
+        with socket.socket() as other:
+            other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with pytest.raises(OSError):
+                other.bind(("127.0.0.1", first.server_address[1]))
+    finally:
+        first.server_close()
+
+
 def test_a_second_serve_on_the_port_of_the_first_is_refused_in_a_line(clinic, channel_of, monkeypatch, capsys):
     """Two processes on one deployment would each answer what the other answers."""
     for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):

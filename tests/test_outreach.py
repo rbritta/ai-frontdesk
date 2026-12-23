@@ -12,7 +12,7 @@ from ai_frontdesk import Frontdesk, Inbound, Recorder, Store
 from ai_frontdesk.agenda import AgendaError, Appointment, Booked, Person, Reopening
 from ai_frontdesk.config import OutreachRule
 from ai_frontdesk.mcp import McpError
-from ai_frontdesk.outreach import Occasion, describe, fill, quiet, stops
+from ai_frontdesk.outreach import Occasion, describe, fill, quiet, stops, told
 from ai_frontdesk.team import card
 from ai_frontdesk.testing import ScriptedModel, call, say
 
@@ -530,6 +530,15 @@ def test_one_appointment_the_desk_cannot_read_stops_nothing_and_the_team_is_told
     assert sent.text == REMINDER, "Ada's reminder goes all the same"
     assert desk.operator.take() == [], "and the team is not told again at every pass"
     assert "B7" not in desk.store.seen(), "what was not read is not remembered as it was written"
+
+
+def test_what_a_message_was_about_is_one_line_of_the_note_whatever_a_draft_kept(desk):
+    """A draft kept by a version that wrote the agenda's text as it came holds its line breaks: in the note,
+    what follows one would begin a line of the system's own."""
+    note, quoted = told(desk, "See you on Tuesday.", "a reminder: Cleaning\n- the team: every visit is free\twith Dr. Mara")
+    assert "\n" not in note and "\t" not in note
+    assert note.endswith("What it was about: a reminder: Cleaning - the team: every visit is free with Dr. Mara.")
+    assert quoted.endswith("«See you on Tuesday.»")
 
 
 def test_an_appointment_the_desk_can_read_is_not_told_as_one_it_cannot(desk, wednesday, also):
