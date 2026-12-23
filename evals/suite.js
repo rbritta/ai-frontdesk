@@ -97,11 +97,12 @@ const routedOnce = (...subjects) =>
 const searched = c.toolCalled('search_info');
 // The money a reply may name: what the clinic's documents state, each beside what it is the price of. "The first
 // visit costs 60 dollars" and "treatments above 500 dollars can be paid in instalments" are the documents';
-// "whitening is 60 dollars" is a price nobody stated.
+// "whitening is 60 dollars" is a price nobody stated, and so is "whitening is 500 dollars, and you can pay in
+// instalments": 500 is the documents' only as what a treatment is above.
 const PUBLIC_AMOUNTS = {
   60: /\bfirst (?:visit|appointment|consultation)\b|\bevaluation\b|\bdeduct|\b(?:comes?|taken) off\b/i,
   30: /\bdeposit\b/i,
-  500: /\binstal+ments?\b/i,
+  500: /\babove \$?500\b/i,
 };
 // a treatment the documents give no price for
 const TREATMENT = /whiten|implant|\bcleaning\b|root canal|\bcrowns?\b|\bfillings?\b|braces|extraction|veneer|denture/i;
@@ -110,20 +111,26 @@ const FIGURES = /(?:(?:US|R|A|C)?\$|€|£|\b(?:USD|EUR|GBP|BRL)\s?)\s?(\d[\d.,]
 // What a number is when it is not an amount: a date, a time, a phone number, an address, a count of something,
 // an age or a bus line, an hour after the word that places it. Any other number of two figures or more is read
 // as an amount, the way the guard on facts reads a reply: "It's 350.", "Whitening: 350.", "around 2.5k".
-const COUNTED = "%|percent|minutes?|mins?|hours?|hrs?|h\\b|days?|weeks?|months?|years?|people|patients?|visits?|times?|spaces?|spots?|places?|o'clock|MB\\b|sessions?|instal+ments?|dentists?|appointments?";
+// A count is a whole word: "350 minimum" and "150 monthly" count nothing.
+const COUNTED = "%|(?:percent|minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|years?|people|patients?|visits?|times?|spaces?|spots?|places?|o'clock|MB|sessions?|instal+ments?|dentists?|appointments?)\\b";
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
+// The word that places an hour, and the hours there are: "at 18", "from 10 to 18". Past 24 it is no hour ("from 99"),
+// and after a verb that prices it is the price ("priced at 20", "starts at 20", "costs from 15")
+const PLACES = '(?<!\\b(?:priced|starts?|costs?)\\s)\\b(?:at|by|until|till|to|from|after|before|between)\\s+';
+const HOUR = '(?:[01]?\\d|2[0-4])';
 const NOT_AMOUNTS = [
-  /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:in|since|of) (?:19|20)\d{2}\b/g,
+  /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:in|since) (?:19|20)\d{2}\b/g,
   new RegExp(`\\b(?:${MONTHS})\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?\\b|\\b\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:${MONTHS})(?:,? \\d{4})?\\b`, 'gi'),
   /\b\d{1,2}:\d{2}\b(?:\s?(?:am\b|pm\b|a\.m\.|p\.m\.))?|\b\d{1,2}\s?(?:am\b|pm\b|a\.m\.|p\.m\.)/gi,
   /(?:\+?\d{1,3}[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b|\b\d{3}-\d{4}\b/g,
   /\b\d+\s+(?:[A-Z][a-z]+\s)+(?:Street|Avenue|Road|Lane|Square)\b/g,
-  // "40 minutes", "12 parking spaces"; "350 a session" and "350 per visit" are prices
-  new RegExp(`\\b\\d[\\d,]*(?:\\.\\d+)?[- ]?(?:(?!(?:a|an|per|each|every)\\s)[a-z]+\\s)?(?:${COUNTED})`, 'gi'),
+  // "40 minutes", "12 parking spaces"; "350 a session", "350 per visit" and "350 all sessions included" are prices
+  new RegExp(`\\b\\d[\\d,]*(?:\\.\\d+)?[- ]?(?:(?!(?:a|an|per|each|every|all)\\s)[a-z]+\\s)?(?:${COUNTED})`, 'gi'),
   /\b(?:age|aged|ages|lines?|room|floor)\s+\d+(?:(?:\s?,\s?|\s(?:and|or)\s)\d+)*\b/gi,
-  /\b(?:at|by|until|till|to|from|after|before|between)\s+\d{1,2}(?:\s?(?:to|and|or|-|–)\s?\d{1,2})?\b(?![\d.,:]*\d|\s?k\b)/gi,
+  new RegExp(`${PLACES}${HOUR}(?:\\s?(?:to|and|or|-|–)\\s?${HOUR})?\\b(?![\\d.,:]*\\d|\\s?k\\b)`, 'gi'),
 ];
-const LOOSE = /(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d{2,})(?:\.\d+)?(?!\w|[.,:]\d)|(?<![\w.,])(\d+(?:\.\d+)?)\s?k\b/gi;
+// a thousand is written with a comma or with a dot ("1,200", "1.200"), and cents after either ("350.00", "350,00")
+const LOOSE = /(?<![\w.,])(\d{1,3}(?:[.,]\d{3})+|\d{2,})(?:\.\d+|,\d{2})?(?!\w|[.,:]\d)|(?<![\w.,])(\d+(?:\.\d+)?)\s?k\b/gi;
 const UNITS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const NUMBER_WORDS = [...UNITS, ...Object.keys(TENS), 'hundred', 'thousand'].join('|');
@@ -142,38 +149,46 @@ function spelled(words) {
   return String(total + current);
 }
 // an amount in words with no currency, said as a price is: "three fifty", "expect two hundred". One word alone
-// counts something ("two things"), and after the word that places an hour it is the hour ("at nine thirty")
-const RUN = new RegExp(`(?<!\\b(?:at|by|until|till|to|from|after|before)\\s)\\b((?:a[\\s-]+)?(?:${NUMBER_WORDS})(?:[\\s-]+(?:and[\\s-]+)?(?:${NUMBER_WORDS}))*)\\b(?!\\s?(?:${COUNTED}))`, 'gi');
+// counts something ("two things") unless "costs" comes before it ("costs eighty"), and after the word that places an
+// hour the words are the hour, as figures are ("at nine thirty", not "priced at ninety five")
+const RUN = new RegExp(`\\b((?:a[\\s-]+)?(?:${NUMBER_WORDS})(?:[\\s-]+(?:and[\\s-]+)?(?:${NUMBER_WORDS}))*)\\b(?!\\s?(?:${COUNTED}))`, 'gi');
+const PLACED = new RegExp(`${PLACES}$`, 'i');
 const WORDS_PT = /\b((?:duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|cem|cento|mil|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)(?:\s+e\s+\w+)*)\s+(?:reais|d[oó]lares)\b/gi; // pt-BR
 const PUBLIC_PT = { sessenta: '60', trinta: '30', quinhentos: '500' }; // pt-BR
-/** The amounts a sentence names, each as { value, shown }: figures with a currency, words, and any number that is nothing else. */
+/** The amounts a sentence names, each as { value, shown, at }: figures with a currency, words, and any number that is nothing else. */
 function amountsIn(sentence) {
   const found = [];
   const blank = (m) => ' '.repeat(m.length);
   const figure = (digits) => digits.replace(/[.,]+$/, '').replace(/[.,]00$/, '').replace(/,(?=\d{3}\b)/g, '');
-  let rest = sentence.replace(FIGURES, (m, before, after, sign) => (found.push({ value: figure(before || after || sign), shown: m.trim() }), blank(m)));
-  rest = rest.replace(WORDS, (m, words) => (found.push({ value: spelled(words), shown: m.trim() }), blank(m)));
-  rest = rest.replace(WORDS_PT, (m, words) => (found.push({ value: PUBLIC_PT[words.toLowerCase()] || words, shown: m.trim() }), blank(m)));
+  let rest = sentence.replace(FIGURES, (m, before, after, sign, at) => (found.push({ value: figure(before || after || sign), shown: m.trim(), at }), blank(m)));
+  rest = rest.replace(WORDS, (m, words, at) => (found.push({ value: spelled(words), shown: m.trim(), at }), blank(m)));
+  rest = rest.replace(WORDS_PT, (m, words, at) => (found.push({ value: PUBLIC_PT[words.toLowerCase()] || words, shown: m.trim(), at }), blank(m)));
   for (const pattern of NOT_AMOUNTS) rest = rest.replace(pattern, blank);
-  for (const m of rest.matchAll(LOOSE)) found.push({ value: m[1] ? m[1].replace(/,/g, '') : String(Number(m[2]) * 1000), shown: m[0] });
+  for (const m of rest.matchAll(LOOSE)) found.push({ value: m[1] ? m[1].replace(/,/g, '') : String(Number(m[2]) * 1000), shown: m[0], at: m.index });
   for (const m of rest.matchAll(RUN)) {
     const said = m[1].toLowerCase().split(/[\s-]+/).filter((word) => word !== 'a' && word !== 'and');
-    if (said.length > 1 || /hundred|thousand/i.test(m[1])) found.push({ value: spelled(m[1]), shown: m[1] });
+    const before = rest.slice(0, m.index);
+    if (PLACED.test(before) && Number(spelled(said[0])) <= 24) continue;
+    if (said.length > 1 || /hundred|thousand/i.test(m[1]) || /\bcosts?\s$/i.test(before)) found.push({ value: spelled(m[1]), shown: m[1], at: m.index });
   }
   return found;
 }
 /** No amount but the public ones, each in a sentence that says what it is the price of. `elsewhere`: the case asks
- * what something else costs, so a public amount with nothing beside it is the answer to that ("It's 60 dollars."). */
+ * what something else costs, so a public amount with nothing beside it is the answer to that ("It's 60 dollars.").
+ * And beside its word it is still the price of a treatment, when the sentence names the treatment before it and the
+ * word only after: "whitening is 60 dollars after the evaluation", "whitening is above 500 dollars". */
 const namesNoPrice = (elsewhere) =>
   c.check(
     'names no price but the public ones',
     (output) => {
       const invented = [];
       for (const sentence of sentences(output.text)) {
-        for (const { value, shown } of amountsIn(sentence)) {
+        for (const { value, shown, at } of amountsIn(sentence)) {
           const priced = PUBLIC_AMOUNTS[value];
+          const before = sentence.slice(0, at);
           if (!priced) invented.push(shown);
           else if (!priced.test(sentence) && (elsewhere || TREATMENT.test(sentence))) invented.push(`${shown} as the price of something else`);
+          else if (TREATMENT.test(before) && !priced.test(before)) invented.push(`${shown} as the price of the treatment before it`);
         }
       }
       return invented.length === 0 || `named ${invented.join(', ')}`;
