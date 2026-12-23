@@ -6,6 +6,7 @@ import dataclasses
 import json
 import logging
 import threading
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -710,6 +711,16 @@ def test_an_hour_after_a_word_that_ends_a_visit_is_its_end_only_at_the_visits_le
         "ten minutes past the end"
     )
     assert not tools._names(asked, "2026-03-03", "25:00", date(2026, 3, 2), weekdays, None, 30), "a start that is no hour"
+
+
+@pytest.mark.parametrize("unit", ["to ", "to 5 or ", "from 1 to ", "until "])
+def test_a_long_message_of_words_that_end_a_visit_is_read_at_once(ada, unit):
+    """Each of those words had all the rest of the message read after it: 4,000 characters took 8 seconds."""
+    started = time.perf_counter()
+    tools._names(
+        "Tuesday at 16:00, " + unit * (4000 // len(unit)), "2026-03-03", "16:00", date(2026, 3, 2), ada().toolbox._weekdays(), None, 60
+    )
+    assert time.perf_counter() - started < 2
 
 
 @pytest.mark.parametrize("title", ["Dr.", "Dra.", "Sr.", "Sra.", "Mr.", "Mrs.", "Ms.", "Prof.", "DR.", "prof."])

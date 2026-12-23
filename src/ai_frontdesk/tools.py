@@ -55,6 +55,8 @@ ROUNDED = r"(?:(?:about|around|cerca\s+de|umas|unas)\s+)?"  # pt-BR
 LASTS = re.compile(rf"(?<!\w)(?:takes|lasts|dura[mr]?|leva[mr]?|demora[mr]?|tarda[nr]?)\s+{ROUNDED}$", re.I)  # pt-BR
 # the words that place an hour as the end of what is asked about: "so you are done by 5", "until 17:00"
 ENDS = re.compile(r"(?<!\w)(?:by|until|till|til|to|até|ate|hasta)\s+(?:(?:as|às|las)\s+)?", re.I)  # pt-BR
+# more characters than an hour is written in, with what may come after it: "half past four in the afternoon"
+AN_HOUR = 60
 # the word that makes what follows it another thing on offer: "or can you come by 5?"
 OR = re.compile(r"(?<!\w)(?:or|ou|o)(?!\w)", re.I)  # pt-BR
 # a day said by its place: the day of the turn, and the one after
@@ -885,12 +887,14 @@ def _ends(text: str, start: str | None, takes: int) -> set[str]:
     "or" since the last hour written offers it ("at 4, or can you come by 4:30?")."""
     found: set[str] = set()
     for word in ENDS.finditer(text):
-        # read as an hour that was placed, so that "by 5" is one as "at 5" is
-        rest = "at " + text[word.end() :]
+        # read as an hour that was placed, so that "by 5" is one as "at 5" is; and read no further than an hour goes
+        rest = "at " + text[word.end() : word.end() + AN_HOUR]
         for kind, values, written in guards.readings(rest)[:1]:
-            if start and kind == "time" and rest.startswith((written, "at " + written)) and not _offers(text[: word.start()]):
+            if start and kind == "time" and rest.startswith((written, "at " + written)):
                 # an hour with no half of the day on it, after one of the afternoon, is the afternoon's: "at 4 pm, done by 4:30"
-                found |= {v for v in values if int(v) - int(start) in (takes, takes - 720)}
+                ends = {v for v in values if int(v) - int(start) in (takes, takes - 720)}
+                if ends - found and not _offers(text[: word.start()]):
+                    found |= ends
     return found
 
 
