@@ -735,6 +735,44 @@ def test_two_turns_for_the_same_person_run_one_after_the_other(desk_of):
     assert desk._locks == {}
 
 
+def test_a_number_written_two_ways_is_one_person_and_one_turn_at_a_time(desk_of):
+    """WhatsApp reports many Brazilian accounts without the ninth digit and an agenda holds them with it. The
+    store keeps one person for both, and so one transcript: the reminder of a pass and the person's own turn
+    are not to run over it at once."""
+
+    def at_once(first: Inbound, second: Inbound) -> bool:
+        """Whether two turns that start together are with the model at one time."""
+        desk = desk_of()
+        gate, with_it = threading.Event(), []
+
+        def held(*, system, tools, messages):
+            if messages[-1]["role"] != "system":
+                return ModelReply([say("ok")])
+            with_it.append(messages)  # the first step of a turn, which stays here until the gate opens
+            gate.wait(5)
+            return ModelReply([call("route", subject="other")], "tool_use")
+
+        desk.model.respond = held
+        workers = [threading.Thread(target=desk.receive, args=(m,)) for m in (first, second)]
+        for w in workers:
+            w.start()
+        deadline = time.monotonic() + 0.5
+        while len(with_it) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        both = len(with_it) == 2
+        gate.set()
+        for w in workers:
+            w.join(5)
+        assert len(with_it) == 2 and desk._locks == {}, "each had its turn, and a lock is kept only while someone holds it"
+        return both
+
+    short, full, other = "554187654321", "5541987654321", "5541987654322"
+    assert not at_once(Inbound(short, "hello", channel="whatsapp"), Inbound(full, "hello", channel="whatsapp"))
+    assert at_once(Inbound(short, "hello", channel="whatsapp"), Inbound(other, "hello", channel="whatsapp")), "someone else does not wait"
+    assert at_once(Inbound(short, "hello"), Inbound(full, "hello")), "and where an address is no phone number, two of them are two people"
+    assert at_once(Inbound(full, "hello", channel="whatsapp"), Inbound(full, "hello")), "as one address on two channels is"
+
+
 # --- a turn the process died in the middle of
 
 

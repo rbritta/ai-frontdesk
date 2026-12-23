@@ -31,6 +31,7 @@ from opentelemetry import trace
 from . import __version__
 from . import files as filing
 from . import guards, outreach, waits
+from .addresses import canonical
 from .agenda import CANCELLED, DONE, MISSED, Agenda, AgendaError, Person, Reopening
 from .config import Config, Subject
 from .files import Attachment
@@ -255,6 +256,9 @@ class Frontdesk:
     @contextmanager
     def _lock_for(self, who: tuple[str, str]) -> Iterator[None]:
         """One person's turn at a time. The lock is kept while someone holds it or waits for it, and no longer."""
+        # by the address the store keeps them under: a number written two ways is one person there, and one
+        # transcript, so it is one lock here
+        who = (who[0], canonical(*who))
         with self._locks_lock:
             entry = self._locks.setdefault(who, [threading.Lock(), 0])
             entry[1] += 1

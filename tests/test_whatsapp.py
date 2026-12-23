@@ -1361,6 +1361,34 @@ def test_one_person_writing_on_and_on_holds_one_turn_and_not_every_thread(channe
     assert len(ada) == 2 and "slow 5" in ada[-1], "what she wrote meanwhile is one more turn, after hers"
 
 
+def test_a_reminder_waits_for_the_turn_of_its_person_however_the_agenda_writes_their_number(channel_of, graph, agenda, clock):
+    """An agenda that holds a Brazilian number without its ninth digit names the person the desk writes with it:
+    one person in the store and one transcript, which the pass and their own turn do not write to at once."""
+    without, with_it = "554187654321", "5541987654321"
+    agenda.book(Person("whatsapp", without, "Ada Byron"), CLEANING, "2026-03-04", "10:00", THEO)
+    channel = channel_of(agenda=agenda, whatsapp=settings(graph, wait_seconds=0.02))
+    channel.tick()
+    clock.advance(hours=25)
+    channel.desk.model = model = Slow()
+    post(channel, delivery(wrote("slow", sender=without), names={without: "Ada Byron"}))
+    deadline = time.monotonic() + 3
+    while not model.turns and time.monotonic() < deadline:
+        time.sleep(0.02)
+    the_pass = threading.Thread(target=channel.tick)
+    the_pass.start()
+    the_pass.join(0.3)
+    try:
+        assert model.turns and the_pass.is_alive() and graph.texts(with_it) == [], "her turn is with the model, and the pass waits for it"
+    finally:
+        model.release.set()
+    the_pass.join(5)
+    assert channel.idle(5) and not the_pass.is_alive()
+    assert {"ok", REMINDER} <= set(graph.texts(with_it)), "both reached her"
+    said = [m["text"] for m in channel.desk.store.messages(1) if m["direction"] == "out"]
+    assert said[-2:] == ["ok", REMINDER], "and on record the reminder comes after her answer, not in the middle of her turn"
+    assert channel.desk._locks == {}
+
+
 def test_a_turn_taken_again_at_the_start_holds_its_person_too(channel_of, graph, clock):
     """What they write while the turn the process stopped in runs again is their next turn, not one beside it."""
     store = Store(":memory:", clock)
