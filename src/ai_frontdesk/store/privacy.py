@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .base import OUTREACH_WAITING, Base
+from .base import FILES_PAST, OUTREACH_WAITING, Base
 
 # the tables whose rows are one person's, by their `contact_id`
 OWN = (
@@ -95,6 +95,7 @@ class Privacy(Base):
                 if len(kept) != len(waiting):
                     self.set_meta(OUTREACH_WAITING, json.dumps(kept))
                     gone["outreach_waiting"] = len(waiting) - len(kept)
+                self._run("DELETE FROM meta WHERE key = ?", FILES_PAST.format(contact_id))
                 gone["inbox"] = self._run("DELETE FROM inbox WHERE channel = ? AND sender = ?", *who).rowcount
                 gone["contacts"] = self._run("DELETE FROM contacts WHERE id = ?", contact_id).rowcount
                 self._run("COMMIT")

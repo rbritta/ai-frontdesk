@@ -7,11 +7,11 @@ import json
 
 import pytest
 
-from ai_frontdesk import Attachment, ConfigError, Inbound, parse_config
+from ai_frontdesk import Attachment, ConfigError, Inbound, Store, parse_config
 from ai_frontdesk.config import DocumentsConfig
 from ai_frontdesk.console import Console
 from ai_frontdesk.cli import main
-from ai_frontdesk.files import refusal, safe_name, size, takes
+from ai_frontdesk.files import past, receive, refusal, safe_name, size, takes
 from ai_frontdesk.testing import call, say
 
 from conftest import CLINIC
@@ -158,7 +158,7 @@ def test_a_file_is_kept_whoever_answers(desk_of, filing):
     assert out[-1].text == desk.config.message("clinical")
     assert [n.kind for n in desk.operator.take()] == ["handoff", "document"], "a person answers, and has the file"
 
-    desk.receive(Inbound("+1", "", files=(Attachment("second.png", "image/png", PNG),)))
+    desk.receive(Inbound("+1", "", files=(Attachment("second.png", "image/png", PNG + b"2"),)))
     notices = desk.operator.take()
     assert [n.kind for n in notices] == ["message", "document"] and notices[0].text == "(the person sent a file, and wrote nothing with it)"
     assert len(desk.store.files(1)) == 2 and len(desk.model.requests) == 1, "the agent was not asked while a person has the conversation"
@@ -207,6 +207,124 @@ def test_a_file_the_channel_could_not_get_is_a_fault_too(desk_of, filing, tmp_pa
     (alert,) = desk.operator.take()
     assert (alert.kind, alert.reason) == ("alert", "a file the person sent could not be fetched from the channel: it expired")
     assert desk.store.files(1) == [] and not (tmp_path / "files").exists()
+
+
+def png(n: int) -> Attachment:
+    """An image like no other: its own bytes, 1 KB of them."""
+    return Attachment(f"page {n}.png", "image/png", PNG + bytes([n]))
+
+
+def on_disk(tmp_path) -> list[str]:
+    return sorted(f"{p.parent.name}/{p.name}" for p in (tmp_path / "files").rglob("*") if p.is_file())
+
+
+def test_the_same_file_from_the_same_person_is_kept_once(filing, clock, tmp_path):
+    """What tells is the sha256 of its bytes, which the store has of every file: not its name."""
+    with Store(":memory:", clock) as store:
+        ada, bo = store.contact("whatsapp", "1"), store.contact("whatsapp", "2")
+        assert receive(filing.documents, store, ada, [XRAY])[1] == [1]
+        clock.advance(days=3)
+        notes, kept, lost = receive(filing.documents, store, ada, [Attachment("the same, renamed.png", "image/png", PNG)])
+        assert notes == [
+            "The person sent an image (1 KB) that the business already keeps from them, as file 1: it was not kept a second time."
+        ]
+        assert (kept, lost) == ([], []), "the team has it, and is not told of it again"
+        assert len(store.files(ada.id)) == 1 and on_disk(tmp_path) == ["1/1-x_ray_1_.png"]
+
+        # the same bytes from someone else are theirs; other bytes from the same person are another file; and
+        # two of the same in one turn are one
+        assert receive(filing.documents, store, bo, [XRAY])[1] == [2]
+        notes, kept, _ = receive(filing.documents, store, ada, [png(1), png(1), XRAY])
+        assert kept == [3] and [note.split(":")[0][-9:] for note in notes[1:]] == ["as file 3", "as file 1"]
+        assert on_disk(tmp_path) == ["1/1-x_ray_1_.png", "1/3-page_1.png", "2/2-x_ray_1_.png"]
+
+        # a file the deployment has since deleted is not one the business keeps: the same bytes are kept again
+        (tmp_path / "files" / "1" / "1-x_ray_1_.png").unlink()
+        notes, kept, _ = receive(filing.documents, store, ada, [XRAY])
+        assert kept == [4] and "kept for the team as file 4" in notes[0]
+        assert on_disk(tmp_path) == ["1/3-page_1.png", "1/4-x_ray_1_.png", "2/2-x_ray_1_.png"]
+
+
+def test_what_is_kept_from_one_person_in_a_day_has_a_limit_of_files(filing, clock, tmp_path):
+    three = dataclasses.replace(filing.documents, person_files_day=3)
+    why = "the business keeps up to 3 files from one person in 24 hours, and has that many of theirs"
+    with Store(":memory:", clock) as store:
+        ada, bo = store.contact("whatsapp", "1"), store.contact("whatsapp", "2")
+        told = []
+        for n in range(6):
+            clock.advance(hours=1)
+            notes, kept, lost = receive(three, store, ada, [png(n)])
+            assert kept == ([n + 1] if n < 3 else [])
+            told += lost
+            if n >= 3:
+                assert notes == [f"The person sent an image that was not kept: {why}. Tell them so. The business takes {takes(three)}."]
+        assert len(store.files(ada.id)) == 3 and len(on_disk(tmp_path)) == 3
+        assert told == [f"a file the person sent was not kept: {why}. The team is told of it once in 24 hours, however many they send"]
+        # no bytes are needed to say so: a channel that asks first need not fetch them
+        assert past(three, store, ada) == why and past(three, store, bo) is None
+        assert why in receive(three, store, ada, [Attachment("unfetched.png", "image/png", b"")])[0][0]
+
+        # the limit is each person's, a type the business does not take is refused for what it is, and the day
+        # is the last 24 hours: 25 after the first file there is room for one, and the team is told again a
+        # day after it was last told
+        assert receive(three, store, bo, [png(0)])[1] == [4]
+        assert (
+            "not a kind of file the business receives here" in receive(three, store, ada, [Attachment("a.txt", "text/plain", b"x")])[0][0]
+        )
+        clock.advance(hours=19)
+        notes, kept, lost = receive(three, store, ada, [png(7), png(8)])
+        assert kept == [5] and why in notes[1] and lost == [], "the team was told 21 hours ago"
+        clock.advance(hours=4)
+        assert [len(found) for found in receive(three, store, ada, [png(9), png(10), png(11)])[1:]] == [2, 1]
+
+        # when the team was told is kept about the person, and goes with them
+        assert [r["key"] for r in store._run("SELECT key FROM meta")] == ["files_past:1"]
+        store.forget(ada.id)
+        assert store._run("SELECT key FROM meta").fetchall() == []
+
+    with Store(":memory:", clock) as store:  # 0 is no limit, as in [limits]
+        free = dataclasses.replace(filing.documents, person_files_day=0, person_mb_day=0)
+        cy = store.contact("whatsapp", "3")
+        assert len(receive(free, store, cy, [png(n) for n in range(40)])[1]) == 40 and past(free, store, cy) is None
+        assert past(dataclasses.replace(free, person_files_day=1), store, cy).startswith("the business keeps up to 1 file from one person")
+
+
+def test_what_is_kept_from_one_person_in_a_day_has_a_limit_of_megabytes(filing, clock, tmp_path):
+    # 2621 bytes: room for two of these images of 1209, and not for a third
+    small = dataclasses.replace(filing.documents, person_mb_day=0.0025)
+    with Store(":memory:", clock) as store:
+        ada = store.contact("whatsapp", "1")
+        assert receive(small, store, ada, [png(1), png(2)])[1] == [1, 2]
+        notes, kept, lost = receive(small, store, ada, [png(3)])
+        assert kept == [] and len(lost) == 1
+        assert (
+            "not kept: the business keeps up to 0.0025 MB of files from one person in 24 hours, and this one would go past it." in notes[0]
+        )
+        assert past(small, store, ada) is None, "there is room still, for a file small enough"
+        assert receive(small, store, ada, [Attachment("tiny.png", "image/png", PNG[:100])])[1] == [3]
+        assert "already keeps from them, as file 2" in receive(small, store, ada, [png(2)])[0][0], "and one it keeps takes no room"
+        # with no room for a byte there is nothing to fetch, and the size of one file is still its own limit
+        clock.advance(hours=25)
+        exact = dataclasses.replace(small, person_mb_day=1209 / 1_048_576)
+        assert receive(exact, store, ada, [png(4)])[1] == [4] and "this one would go past it" in (past(exact, store, ada) or "")
+        big = Attachment("big.png", "image/png", PNG + b"0" * int(small.max_mb * 1_048_576))
+        assert f"larger than {small.max_mb:g} MB" in receive(small, store, ada, [big])[0][0]
+    assert len(on_disk(tmp_path)) == 4
+
+
+def test_someone_the_agent_no_longer_answers_cannot_fill_the_folder_or_the_teams_phone(desk_of, filing, tmp_path):
+    """Files are kept before the limit of turns is looked at, and while the team has the conversation, so that
+    none is lost: what bounds them is their own limit."""
+    documents = dataclasses.replace(filing.documents, person_files_day=5)
+    limited = dataclasses.replace(filing, documents=documents, limits=dataclasses.replace(filing.limits, person_turns_hour=1))
+    desk = desk_of([call("route", subject="information"), call("hand_off", reason="wants a person")], config=limited)
+    for n in range(40):
+        desk.receive(Inbound("+1", "", id=f"same {n}", files=(XRAY,)))
+    for n in range(40):
+        desk.receive(Inbound("+1", "", id=f"other {n}", files=(png(n),)))
+    assert len(on_disk(tmp_path)) == 5 and len(desk.store.files(1)) == 5 and len(desk.model.requests) == 1
+    kinds = [n.kind for n in desk.operator.take()]
+    assert (kinds.count("document"), kinds.count("alert")) == (5, 1), "a notice for each file kept, and one that the rest are not"
 
 
 def test_the_console_sends_and_lists_files(desk_of, filing, tmp_path):
@@ -261,7 +379,13 @@ def test_the_documents_table_is_checked(tmp_path):
     assert (config.documents.kinds[0].label, config.documents.types, config.documents.max_mb) == ("ID", ("application/pdf",), 5.0)
     assert parse_config(parsed(documents={}), tmp_path).documents.types == ("image/jpeg", "image/png", "application/pdf")
     assert parse_config(parsed(), tmp_path).documents is None
+    assert (config.documents.person_files_day, config.documents.person_mb_day) == (30, 100.0), "what one person may add in a day"
+    wide = parse_config(parsed(documents={"person_files_day": 0, "person_mb_day": 0.5}), tmp_path).documents
+    assert (wide.person_files_day, wide.person_mb_day) == (0, 0.5)
     for match, table in [
+        (r"`person_files_day` must be a number, 0 or more", {"person_files_day": -1}),
+        (r"`person_files_day` must be a number, 0 or more", {"person_files_day": 2.5}),
+        (r"`person_mb_day` must be a number, 0 or more", {"person_mb_day": "100"}),
         (r"the document 'exam' is defined twice", {"kinds": [{"name": "exam"}, {"name": "exam"}]}),
         (r"`name` is lowercase letters", {"kinds": [{"name": "Exam!"}]}),
         (r"\[\[documents.kinds\]\] #1 must be a table", {"kinds": ["exam"]}),

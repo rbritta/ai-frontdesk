@@ -250,6 +250,9 @@ class DocumentsConfig:
     kinds: tuple[DocumentKind, ...] = ()
     types: tuple[str, ...] = ("image/jpeg", "image/png", "application/pdf")
     max_mb: float = 20.0
+    # what is kept from one person in 24 hours: this many files, this many megabytes. 0 is no limit
+    person_files_day: int = 30
+    person_mb_day: float = 100.0
 
 
 @dataclass(frozen=True)
@@ -789,7 +792,7 @@ def _whatsapp(data: dict, messages: dict[str, str]) -> WhatsAppConfig:
 def _documents(data: dict, root: Path) -> DocumentsConfig:
     """[documents]: the files the business takes from people, and the documents it asks them for."""
     d = _table(data, "documents")
-    _only(d, ("folder", "types", "max_mb", "kinds"), "[documents]")
+    _only(d, ("folder", "types", "max_mb", "person_files_day", "person_mb_day", "kinds"), "[documents]")
     kinds: list[DocumentKind] = []
     raw = d.get("kinds", [])
     if not isinstance(raw, list):
@@ -810,6 +813,8 @@ def _documents(data: dict, root: Path) -> DocumentsConfig:
         kinds=tuple(kinds),
         types=_phrases(d, "types", "[documents]") or DocumentsConfig.types,
         max_mb=_number(d, "max_mb", "[documents]", 20.0, float, 0.01),
+        person_files_day=_number(d, "person_files_day", "[documents]", 30, int, 0),
+        person_mb_day=_number(d, "person_mb_day", "[documents]", 100.0, float, 0),
     )
 
 

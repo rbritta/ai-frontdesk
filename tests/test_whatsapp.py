@@ -467,6 +467,33 @@ def test_a_file_the_business_does_not_take_is_never_fetched(channel_of, graph, c
     assert "This business does not receive files here" in told(nothing)
 
 
+def test_a_file_from_someone_at_the_days_limit_is_never_fetched(channel_of, graph, config, tmp_path):
+    documents = dataclasses.replace(config.documents, folder=tmp_path / "files", person_files_day=1)
+    graph.files.update(M1=PNG, M2=PNG + b"2", M3=PNG + b"3")
+    channel = channel_of(
+        [call("route", subject="other")],
+        [say("Got it!")],
+        [call("route", subject="other")],
+        [say("We keep one file a day from each person.")],
+        [call("route", subject="other")],
+        [say("Got it!")],
+        config=dataclasses.replace(config, documents=documents),
+    )
+    post(channel, delivery(sent_as("image", {"mime_type": "image/png", "id": "M1"})))
+    post(channel, delivery(sent_as("image", {"mime_type": "image/png", "id": "M2"})))
+    assert [a for a in graph.asked if "M" in a] == ["/v26.0/M1", "/download/M1"], "what is not going to be kept stays with WhatsApp"
+    why = "the business keeps up to 1 file from one person in 24 hours, and has that many of theirs"
+    assert f"The person sent an image that was not kept: {why}. Tell them so." in json.dumps(channel.desk.model.requests[2])
+    assert [f["name"] for f in channel.desk.store.files(1)] == ["photo.png"] and len(list((tmp_path / "files").rglob("*.png"))) == 1
+    assert [t for t in graph.texts(TEAM) if "note:" in t] == [
+        f"#1 Ada Byron, note: a file the person sent was not kept: {why}. The team is told of it once in 24 hours, however many they send"
+        "\n> clear #1"
+    ]
+    # the limit is each person's: someone else's file is fetched and kept
+    post(channel, delivery(sent_as("image", {"mime_type": "image/png", "id": "M3"}, BO), names={BO: "Bo"}))
+    assert [a for a in graph.asked if "M3" in a] == ["/v26.0/M3", "/download/M3"] and len(channel.desk.store.files(2)) == 1
+
+
 def test_a_file_that_cannot_be_fetched_is_the_teams_to_know_and_the_person_is_told(channel_of, graph, config, tmp_path):
     filing = dataclasses.replace(config, documents=dataclasses.replace(config.documents, folder=tmp_path / "files"))
     channel = channel_of([call("route", subject="other")], [say("Your file did not arrive; could you send it again?")], config=filing)

@@ -35,6 +35,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import files as filing
 from .agent import Frontdesk, Inbound, Outbound
 from .config import WhatsAppConfig, digits
 from .files import Attachment
@@ -475,6 +476,10 @@ class WhatsApp:
         for media in message.media:
             if documents is None or media.media_type not in documents.types:
                 # refused for what it is: the bytes are not fetched
+                files.append(Attachment(media.name, media.media_type, b""))
+                continue
+            if filing.past(documents, self.desk.store, self.desk.store.contact(CHANNEL, message.sender)):
+                # nor from someone at what the business keeps from one person in a day: the desk refuses it without them
                 files.append(Attachment(media.name, media.media_type, b""))
                 continue
             try:

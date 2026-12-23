@@ -136,6 +136,8 @@ Each message is one `[[outreach.messages]]`:
 | `folder` | required | Where the files people send are kept, one folder per person. |
 | `types` | JPEG, PNG, PDF | The media types taken. JPEG, PNG and PDF are checked by their first bytes. |
 | `max_mb` | `20` | The largest file. |
+| `person_files_day` | `30` | The files kept from one person in 24 hours. Past it a file is refused: the person is told, and the team once in 24 hours ([FILES.md](FILES.md)). `0`: no limit. |
+| `person_mb_day` | `100` | The same, in megabytes. A file the business already keeps from the same person is not kept twice, and counts once. `0`: no limit. |
 
 `[[documents.kinds]]`, with `name`, `label` and `about`, are the documents the business asks for: the agent can ask for one and file what arrives as one.
 

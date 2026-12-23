@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS held (
 NEVER_REUSED = ("contacts", "drafts", "notices")
 # what waits for the quiet hours to end: the team's changes to tell people, kept between passes
 OUTREACH_WAITING = "outreach_waiting"
+# when the team was last told that a person is past what the business keeps of their files in a day: one for each
+FILES_PAST = "files_past:{}"
 # columns added after a table first existed: a file from an earlier version gets them when it is opened
 ADDED = (
     ("contacts", "opted_out_at", "TEXT"),
