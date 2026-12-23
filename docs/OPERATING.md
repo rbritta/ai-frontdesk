@@ -12,6 +12,8 @@ ai-frontdesk serve --config /srv/frontdesk/clinic      # listens on 127.0.0.1:80
 
 It is one process with one SQLite file: do not run two on the same folder. It answers up to four people at the same time; the others wait their turn.
 
+A second `serve` on the port of the first does not start, on Linux, macOS or Windows: it says the port is taken, in one line, and ends with 1. Nothing refuses a second one that was given another `--port` on the same folder.
+
 Run it under whatever restarts a process on the machine. With systemd:
 
 ```ini

@@ -25,6 +25,7 @@ import mimetypes
 import queue
 import socket
 import string
+import sys
 import threading
 import time
 import urllib.error
@@ -741,11 +742,21 @@ class _Within(io.RawIOBase):
 class _Server(ThreadingHTTPServer):
     """One thread for each connection, up to `CONNECTIONS` at once."""
 
+    # http.server asks for SO_REUSEADDR, which is what lets a restart take the port at once. On Windows it
+    # also lets a second process listen on a port that has a listener, and each then gets some of the calls
+    allow_reuse_address = sys.platform != "win32"
+
     def __init__(self, address: tuple[str, int], handler, connections: int):
         super().__init__(address, handler)
         self._slots = threading.BoundedSemaphore(connections)
         self._connections = connections
         self._told = float("-inf")
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32":
+            # the port is this process's alone, whatever another one asks for
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def process_request(self, request, client_address) -> None:
         if not self._slots.acquire(blocking=False):

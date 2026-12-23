@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import hashlib
 import hmac
 import http.client
@@ -1251,6 +1252,54 @@ def test_serve_runs_the_channel_until_interrupted(clinic, monkeypatch, capsys):
     assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
     assert checked == [(200, "42")]
     assert "ai-frontdesk: the webhook is at http://127.0.0.1:" in capsys.readouterr().err
+
+
+def test_a_port_has_one_webhook_and_is_free_again_when_it_closes(channel_of):
+    """http.server asks for SO_REUSEADDR, with which Windows lets a second listener take a port that has one."""
+    channel = channel_of()
+    first = server(channel, "127.0.0.1", 0)
+    port = first.server_address[1]
+    threading.Thread(target=first.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        with pytest.raises(OSError) as refused:
+            server(channel, "127.0.0.1", port).server_close()
+        assert refused.value.errno == errno.EADDRINUSE
+        assert ask(f"http://127.0.0.1:{port}/health")[0] == 200, "the first still serves"
+    finally:
+        first.shutdown()
+        first.server_close()
+    # a restart: the port that has just served a connection is taken at once by the process that comes next
+    server(channel, "127.0.0.1", port).server_close()
+
+
+def test_a_second_serve_on_the_port_of_the_first_is_refused_in_a_line(clinic, channel_of, monkeypatch, capsys):
+    """Two processes on one deployment would each answer what the other answers."""
+    for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
+    monkeypatch.setattr("logging.basicConfig", lambda **options: None)
+    started = []
+    monkeypatch.setattr(WhatsApp, "start", lambda self: started.append(self))
+
+    def listening_too(listener):
+        listener.server_close()
+        raise AssertionError("a second server listens on the port of the first")
+
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", listening_too)
+    first = server(channel_of(), "127.0.0.1", 0)
+    port = first.server_address[1]
+    try:
+        assert main(["serve", "--config", str(clinic), "--port", str(port)]) == 1
+    finally:
+        first.server_close()
+    assert capsys.readouterr().err.strip() == (
+        f"ai-frontdesk: 127.0.0.1:{port} is taken: another `ai-frontdesk serve`, or another program, is listening there"
+    )
+    assert started == [], "it answered nothing that waited in the store, which is the first one's to answer"
+    # an address this machine does not have is not a port that is taken: the system's own words say which
+    assert main(["serve", "--config", str(clinic), "--host", "192.0.2.1", "--port", "0"]) == 1
+    said = capsys.readouterr().err.strip()
+    assert said.startswith("ai-frontdesk: cannot listen at 192.0.2.1:0: ") and "\n" not in said and "is taken" not in said
 
 
 def test_serve_starts_without_an_agenda_that_does_not_answer_and_tells_the_team(clinic, monkeypatch, hangup):

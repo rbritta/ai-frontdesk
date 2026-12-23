@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import io
 import signal
 import sys
@@ -341,7 +342,13 @@ def serve(config, host: str, port: int) -> int:
     def run(desk) -> None:
         cloud = whatsapp.Cloud(settings, secrets[settings.token_env])
         channel = whatsapp.WhatsApp(desk, cloud, secret=secrets[settings.secret_env], verify=secrets[settings.verify_env])
-        http = whatsapp.server(channel, host, port)
+        try:
+            http = whatsapp.server(channel, host, port)
+        except OSError as e:
+            # most often a second `serve`: two on one deployment would each answer what the other answers
+            if e.errno == errno.EADDRINUSE:
+                raise _Unheard(f"{host}:{port} is taken: another `ai-frontdesk serve`, or another program, is listening there") from e
+            raise _Unheard(f"cannot listen at {host}:{port}: {e}") from e
         if desk.agenda_later is not None:
             # people are still answered: what needs the agenda goes to the team until it answers
             why = f"the desk started without the agenda, which did not answer ({desk.agenda_later.down}): it is tried again at each pass"
@@ -367,6 +374,10 @@ def _interrupt(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
+class _Unheard(Exception):
+    """`serve` could not listen where it was told to: why, in a line."""
+
+
 def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
     """Open the deployment (its knowledge, its agenda, the model), hand its front desk to `use`, and close it."""
     from .agenda import AgendaError
@@ -378,6 +389,9 @@ def with_desk(config, use, wait_for_agenda: bool = False, model=None) -> int:
             use(desk)
     except (McpError, AgendaError) as e:
         print(f"ai-frontdesk: the agenda: {e}", file=sys.stderr)
+        return 1
+    except _Unheard as e:
+        print(f"ai-frontdesk: {e}", file=sys.stderr)
         return 1
     return 0
 
