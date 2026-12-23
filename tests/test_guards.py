@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from ai_frontdesk.config import Subject
@@ -327,3 +329,38 @@ def test_a_dose_or_a_term_a_source_gives_may_be_repeated_but_not_one_the_person_
     ]
     assert ungrounded("A check-up every 6 months, from 8 to 18h.", [CLINIC, "Come every 6 months."], terms=TERMS) == []
     assert ungrounded("The cavity of the mouth.", [CLINIC]) == [], "no terms, no check"
+
+
+# --- a message of any length
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a " * 10_000,
+        "one-" * 8_000,
+        "um e " * 6_000,  # pt-BR
+        "two hundred and " * 4_000,
+        "fee" + " " * 50_000 + "x",
+        "costs about" + " " * 50_000 + ": x",
+    ],
+)
+def test_what_a_person_wrote_is_read_in_the_time_its_length_takes(text):
+    """The check reads everything the person wrote at every reply, and holds the whole process while it does.
+    Read as one pattern, "a a a ..." cost the square of its length: half a second for one WhatsApp message,
+    and a quarter of a minute for five. Read in one pass these take hundredths of a second, so the limit
+    here is far from both."""
+    started = time.perf_counter()
+    assert ungrounded("We open at 8:00 and a cleaning is $40.", ["Opening at 8:00. $40."], [text]) == []
+    assert time.perf_counter() - started < 2
+
+
+def test_a_spelled_price_is_found_where_the_run_of_number_words_ends_in_its_unit():
+    assert ungrounded("It is a a a two hundred and fifty dollars, or one-two euros.", []) == [
+        "a a a two hundred and fifty dollars",
+        "one-two euros",
+    ]
+    assert ungrounded("Two, three dollars. And five  hundred\nreais.", []) == ["three dollars", "five hundred reais"]
+    assert ungrounded("Twenty-dollars, and a euro, an euro, one big dollar, e dez reais.", []) == ["a euro", "dez reais"]  # pt-BR
+    assert ungrounded("Vinte por cento reais.", []) == ["vinte por cento"], "the second word of a unit starts no number"  # pt-BR
+    assert ungrounded("It costs: 150.", []) == ["costs: 150"] and ungrounded("It costs ~ 150.", []) == ["costs ~ 150"]

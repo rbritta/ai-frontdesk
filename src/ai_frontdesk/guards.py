@@ -150,25 +150,30 @@ FILLERS = (
     r"is|are|of|at|from|for|around|about|only|just|roughly|approximately|under|"
     r"é|e|de|do|da|em|por|a|apenas|s[oó]|uns|umas|cerca\s+de|aprox\w*|mais\s+de|menos\s+de|a\s+partir\s+de|desde|es|son|unos"  # pt-BR
 )
-PRICED = re.compile(rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*[:~]?\s*({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I)
+# the space before the number is read in one place: with "\s*" on both sides of an optional colon, a pricing
+# word and a long run of spaces took the square of the run to give up
+PRICED = re.compile(rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I)
 # any other number: above ten it is a fact as much as a price is ("a root canal is 450"); ten and below
 # counts things ("3 dentists", "2 appointments") too often to hold a reply for
 NUMBER = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?![\w/:]|[.,]\d)")
 COUNTS = 10
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
-NUMBER_WORD = (
-    r"(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
-    r"eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|half|"
-    r"um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|"  # pt-BR
-    r"dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|"  # pt-BR
-    r"trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|"  # pt-BR
-    r"uno|dos|cuatro|siete|ocho|nueve|diez|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|"
-    r"ciento|doscientos|trescientos|quinientos)"
+NUMBER_WORDS = frozenset(
+    (
+        "a one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+        "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million half "
+        "um uma dois duas tres quatro cinco seis sete oito nove dez onze doze treze catorze quatorze quinze dezesseis "  # pt-BR
+        "dezessete dezoito dezenove vinte trinta quarenta cinquenta sessenta setenta oitenta noventa cem cento duzentos "  # pt-BR
+        "trezentos quatrocentos quinhentos seiscentos setecentos oitocentos novecentos mil "  # pt-BR
+        "uno dos cuatro siete ocho nueve diez veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa cien "
+        "ciento doscientos trescientos quinientos"
+    ).split()
 )
-SPELLED = re.compile(
-    rf"(?<!\w)({NUMBER_WORD}(?:[\s-]+(?:and|e|y|{NUMBER_WORD}))*)\s+"
-    r"(dollars?|bucks|euros?|reais|real|pounds?|pesos?|percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w)"
-)
+# what joins the words of one number: "two hundred and fifty", "cento e vinte"
+JOINS = frozenset(("and", "e", "y"))
+WORD = re.compile(r"\w+")
+BETWEEN = re.compile(r"[\s-]+")
+SPELLED_UNIT = re.compile(r"(?:dollars?|bucks|euros?|reais|real|pounds?|pesos?|percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w)")
 # how many of the prompt's own words in a row count as quoting it
 SHINGLE = 10
 
@@ -366,6 +371,30 @@ SPELLED_VALUES = {
 }
 
 
+def spelled_out(folded: str) -> list[str]:
+    """The prices and percentages a folded text spells out, each as written: a run of number words, joined by
+    spaces or hyphens, and the unit after it. Found word by word in one pass over the text. As one pattern,
+    every "a" of "a a a ..." began a match that read on to the end of the run before giving up: the square
+    of the length, on text that anyone who writes to the business chooses."""
+    phrases: list[str] = []
+    run: int | None = None  # where the run of number words being read began
+    end = 0
+    while m := WORD.search(folded, end):
+        word, gap = m.group(0), folded[end : m.start()]
+        end = m.end()
+        if run is not None and gap.isspace():
+            unit = SPELLED_UNIT.match(folded, m.start())
+            if unit:
+                phrases.append(" ".join(folded[run : unit.end()].split()))
+                # the unit may be two words ("por cento"), and its second is no number  # pt-BR
+                run, end = None, unit.end()
+                continue
+        if run is not None and BETWEEN.fullmatch(gap) and (word in NUMBER_WORDS or word in JOINS):
+            continue
+        run = m.start() if word in NUMBER_WORDS else None
+    return phrases
+
+
 def spelled(phrase: str) -> tuple[str, str] | None:
     """A price or a percentage spelled out, as (kind, amount): "two hundred dollars" is ("money", "200.00").
     None when the words do not make one number ("half")."""
@@ -397,7 +426,7 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
     phone number (theirs to give) but never a price or a percentage. A time that may be either half of the
     day is stated when the evidence has either."""
     stated = readings(reply)
-    phrases = [" ".join(m.group(0).split()) for m in SPELLED.finditer(fold(reply))]
+    phrases = spelled_out(fold(reply))
     used = [term for term in terms if words(term) and f" {words(term)} " in f" {words(reply)} "]
     if not stated and not phrases and not used:
         return []
@@ -412,8 +441,8 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
             for value in values
         )
         numbers.update(v for v in (amount(m.group(0)) for m in re.finditer(DIGITS, text)) if v)
-        for m in SPELLED.finditer(fold(text)):
-            read = spelled(m.group(0))
+        for phrase in spelled_out(fold(text)):
+            read = spelled(phrase)
             if read:
                 numbers.add(read[1])
                 if not theirs:
