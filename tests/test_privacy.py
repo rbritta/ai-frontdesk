@@ -60,6 +60,21 @@ def test_export_is_everything_about_one_person_and_nothing_about_another(deploym
     assert main(["export", "ada", "--config", str(folder)]) == 2
 
 
+def test_export_gives_what_a_started_message_was_filled_in_with_as_data(deployment, clock, capsys):
+    """A message the desk would start waits as a draft with its template's fields: they come out as the rest
+    does, as data, not as text to be parsed again."""
+    folder, config = deployment
+    fields = {"name": "Bo", "date": "March 4", "time": "10:00"}
+    with Store(config.store, clock) as store:
+        store.add_draft(
+            2, None, "Hi Bo, see you on March 4 at 10:00.", origin="outreach", about="reminder", template="reminder", fields=fields
+        )
+    assert main(["export", "2", "--config", str(folder)]) == 0
+    reply, started = json.loads(capsys.readouterr().out)["drafts"]
+    assert (started["template"], started["fields"]) == ("reminder", fields)
+    assert (reply["template"], reply["fields"]) == ("", {}), "and a reply the agent wrote has none"
+
+
 def test_what_a_command_prints_is_utf8_wherever_it_goes(deployment, clock, tmp_path):
     """Written to a file on Windows, stdout takes the code page, which has no emoji."""
     folder, config = deployment

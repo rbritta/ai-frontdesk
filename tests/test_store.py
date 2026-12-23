@@ -153,6 +153,30 @@ def test_a_forgotten_persons_number_is_never_given_to_someone_else(store):
     assert store.contact("whatsapp", "+4").id == 4, "writing again uses up no number"
 
 
+def test_a_forgotten_persons_notices_leave_their_numbers_unused_too(store):
+    bo = store.contact("whatsapp", "+2", "Bo")
+    number, _ = store.add_notice(bo.id, "alert", "", None, "a note about Bo", False, None, ())
+    store.forget(bo.id)
+    again, _ = store.add_notice(None, "alert", "", None, "a note about the desk", False, None, ())
+    assert again == number + 1, "what the team was told under the old number is not what the new one is about"
+
+
+def test_a_new_file_is_made_with_the_numbers_never_reused_and_needs_no_rebuilding():
+    """The rebuilding at the start is for a file an earlier version made: the schema itself makes these tables so."""
+    import sqlite3
+
+    from ai_frontdesk.store.base import NEVER_REUSED, SCHEMA
+
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript(SCHEMA)
+        made = {table: db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0] for table in NEVER_REUSED}
+    finally:
+        db.close()
+    assert {"contacts", "drafts", "notices"} <= set(made), "what the team names by its number"
+    assert all("AUTOINCREMENT" in sql for sql in made.values()), made
+
+
 def test_a_file_from_before_gets_numbers_that_are_never_reused(tmp_path, clock):
     import sqlite3
 

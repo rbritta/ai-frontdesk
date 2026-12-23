@@ -57,6 +57,31 @@ def test_a_configured_agenda_is_opened_with_this_python(tmp_path):
         agenda.close()
 
 
+def test_a_server_is_started_at_the_head_of_a_group_of_its_own(tmp_path, monkeypatch):
+    """Stopping a server reaches what it started through its group, so it is started with one."""
+    import os
+    import subprocess
+
+    started = []
+    popen = subprocess.Popen
+
+    def noting(*args, **options):
+        started.append(options)
+        return popen(*args, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", noting)
+    transport = StdioTransport(served(tmp_path))
+    try:
+        pid = transport._process.pid
+        if sys.platform == "win32":
+            # nothing there tells a process's group: what the server was started with does
+            assert started[0].get("creationflags", 0) & subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            assert os.getpgid(pid) == pid
+    finally:
+        transport.close()
+
+
 def test_a_server_that_cannot_start_or_dies_or_is_silent(tmp_path):
     with pytest.raises(McpError, match="could not start the server"):
         McpClient.stdio(["no-such-program-anywhere"])

@@ -287,6 +287,25 @@ def test_routing_again_to_an_autonomous_subject_does_not_skip_the_team(desk_of, 
     assert '"answered_by": "you, after the team reads it"' in str(desk.model.requests[1]["messages"][-1]["content"])
 
 
+def test_a_route_that_cannot_loosen_the_turn_says_who_reads_the_reply(desk_of, drafting):
+    """What `route` answers is how the agent knows who reads what it writes next: routed to a subject it would
+    answer alone, in a turn that drafts, it is told the team reads the reply first."""
+    waits = {"subject": "other", "answered_by": "you, after the team reads it", "note": "Write the reply as it should be sent."}
+    desk = desk_of(
+        [call("route", subject="information")],
+        [call("route", subject="other")],
+        [say(ANSWER)],
+        [call("route", subject="other")],
+        [say("Weekdays 8:00 to 18:00.")],
+        config=drafting,
+    )
+    desk.receive(Inbound("+1", "hours?"))
+    assert json.loads(desk.model.requests[2]["messages"][-1]["content"][0]["content"]) == waits
+    # and in the reply the team asked to see again
+    desk.discard(1, "Shorter.")
+    assert json.loads(desk.model.requests[4]["messages"][-1]["content"][0]["content"]) == waits
+
+
 def test_a_rewrite_the_team_asked_for_is_a_draft_whatever_it_is_routed_to(desk_of, drafting):
     desk = desk_of(lookup(), [say(ANSWER)], [call("route", subject="other")], [say("Monday at 9, does that work?")], config=drafting)
     desk.receive(Inbound("+1", "hours?"))

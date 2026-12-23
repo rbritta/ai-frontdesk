@@ -50,6 +50,22 @@ def test_a_recorded_reply_may_be_in_portuguese_and_is_still_read_for_personal_da
     assert guard.scan_file("evals/cassettes/claude-opus-5-5.json", '"text": "ask at Zebedee Dental"', ["zebedee"])
 
 
+def test_the_run_over_what_is_published_reads_a_cassette_as_recorded_replies(guard, tmp_path, monkeypatch, capsys):
+    reply = '"text": "Pode sim, a gente abre no s\u00e1bado."'  # pt-BR
+    published = ["evals/cassettes/claude-opus-5-5.json"]
+    (tmp_path / "evals" / "cassettes").mkdir(parents=True)
+    (tmp_path / published[0]).write_text(reply, encoding="utf-8")
+    monkeypatch.setattr(guard, "ROOT", tmp_path)
+    monkeypatch.setattr(guard, "published_files", lambda: published)
+    monkeypatch.setattr(guard, "git", lambda *args: "")
+    monkeypatch.setattr(guard, "private_words", lambda: [])
+    assert guard.main(["--quiet"]) == 0 and capsys.readouterr().out == ""
+    # the control: the same words in a file that is no recording stop the run
+    published.append("evals/suite.js")
+    (tmp_path / published[1]).write_text(reply, encoding="utf-8")
+    assert guard.main(["--quiet"]) == 1 and "evals/suite.js:1" in capsys.readouterr().out
+
+
 def test_a_marked_line_is_still_read_for_personal_data(guard):
     address = "someone@" + "mail.co"
     assert guard.scan_text("a.py", f'TO = "{address}"  # pt-BR')

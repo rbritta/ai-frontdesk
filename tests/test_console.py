@@ -520,6 +520,24 @@ def test_a_desk_that_waits_for_its_agenda_opens_without_it_and_has_it_from_the_p
         assert len(desk.store.conversations(1)) == 2, "their next conversation is a new one, with the agenda"
 
 
+def test_a_desk_that_waits_for_its_agenda_is_told_so_and_not_that_it_was_given_none(copy, monkeypatch, caplog):
+    """The other warning is for whoever makes a desk and forgets the agenda its configuration names, and says
+    how to open it: said of an agenda that was tried and did not answer, it would send them the wrong way."""
+    import logging
+
+    from ai_frontdesk import load_config
+
+    def opening(settings, root):
+        raise McpError("could not reach the server")
+
+    monkeypatch.setattr("ai_frontdesk.agenda.open_agenda", opening)
+    with caplog.at_level(logging.WARNING, logger="ai_frontdesk.agent"):
+        with Frontdesk.open(load_config(copy), ScriptedModel(), wait_for_agenda=True) as desk:
+            assert desk.agenda_later is not None
+    assert "the agenda did not answer (could not reach the server): the desk starts without it" in caplog.text
+    assert "none was given" not in caplog.text
+
+
 def test_an_agenda_that_goes_away_is_opened_again_when_it_is_next_needed(agenda):
     from ai_frontdesk.agenda import Reopening
 

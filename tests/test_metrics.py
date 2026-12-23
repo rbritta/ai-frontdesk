@@ -195,6 +195,20 @@ def test_a_turn_is_a_span_with_a_span_per_tool_and_nothing_of_the_person(config,
     assert "Ada" not in everything and "5550100" not in everything and "open" not in everything
 
 
+def test_a_turns_span_says_the_mode_the_turn_ended_in_not_the_last_subjects(config, clock):
+    """Routed to a subject in `draft` and then to one the agent answers alone, the turn drafts: the span says so."""
+    spans = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(spans))
+    model = ScriptedModel([call("route", subject="information"), call("route", subject="other")], [say(ANSWER)])
+    drafting = with_mode(config, "information", "draft")
+    with Store(":memory:", clock) as store:
+        Frontdesk(drafting, model, store=store, clock=clock, tracer_provider=provider).receive(Inbound("+15550100", "hours?"))
+    (turn,) = [s for s in spans.get_finished_spans() if s.name == "frontdesk.turn"]
+    assert (turn.attributes["frontdesk.outcome"], turn.attributes["frontdesk.subject"]) == ("drafted", "other")
+    assert turn.attributes["frontdesk.mode"] == "draft"
+
+
 def test_without_a_tracer_provider_nothing_is_recorded_and_nothing_breaks(desk_of):
     desk = desk_of(lookup(), [say(ANSWER)])
     assert desk.receive(Inbound("+1", "hours?"))[-1].text == ANSWER
