@@ -355,8 +355,12 @@ def serve(config, host: str, port: int) -> int:
             desk.notify(Notice("alert", None, reason=why))
         channel.start()
         print(f"ai-frontdesk: the webhook is at http://{host}:{http.server_address[1]}{whatsapp.PATH}", file=sys.stderr)
-        # a service manager stops a process with SIGTERM: it ends as Ctrl+C does, answering what already arrived
-        previous = signal.signal(signal.SIGTERM, _interrupt) if threading.current_thread() is threading.main_thread() else None
+        # a service manager stops a process with SIGTERM: it ends as Ctrl+C does, answering what already arrived.
+        # Windows delivers no SIGTERM from outside: what tells a process there, besides Ctrl+C, is Ctrl+Break
+        heard = [signal.SIGTERM]
+        if sys.platform == "win32":
+            heard.append(signal.SIGBREAK)
+        previous = {s: signal.signal(s, _interrupt) for s in heard} if threading.current_thread() is threading.main_thread() else {}
         try:
             http.serve_forever()
         except KeyboardInterrupt:
@@ -364,8 +368,8 @@ def serve(config, host: str, port: int) -> int:
         finally:
             http.server_close()
             channel.close()
-            if previous is not None:
-                signal.signal(signal.SIGTERM, previous)
+            for s, handler in previous.items():
+                signal.signal(s, handler)
 
     return with_desk(config, run, wait_for_agenda=True)
 

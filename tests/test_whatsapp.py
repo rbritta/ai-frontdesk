@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import dataclasses
 import errno
 import hashlib
@@ -10,9 +11,12 @@ import http.client
 import itertools
 import json
 import logging
+import os
 import shutil
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -1332,25 +1336,109 @@ def test_serve_starts_without_an_agenda_that_does_not_answer_and_tells_the_team(
     assert told[0].startswith("the desk started without the agenda, which did not answer (could not reach the server at ")
 
 
-def test_serve_ends_on_sigterm_as_on_ctrl_c(clinic, monkeypatch):
-    for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
-        monkeypatch.setenv(name, value)
+# the signals `serve` ends on as on Ctrl+C: SIGBREAK is Ctrl+Break, which only Windows has
+HEARD = ["SIGTERM", *(["SIGBREAK"] if sys.platform == "win32" else [])]
+
+
+@pytest.mark.parametrize("name", HEARD)
+def test_serve_ends_on_a_signal_it_hears_as_on_ctrl_c_and_leaves_its_handler_as_it_was(clinic, monkeypatch, name):
+    """The signal is raised inside the process here: what a stop from outside does is the next test's."""
+    heard = getattr(signal, name)
+    for key, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
+        monkeypatch.setenv(key, value)
     monkeypatch.setattr("ai_frontdesk.model.AnthropicModel", lambda config: ScriptedModel())
     monkeypatch.setattr("logging.basicConfig", lambda **options: None)
     closed = []
     monkeypatch.setattr(WhatsApp, "close", lambda self, timeout=60.0: closed.append(timeout) or True)
-    before = signal.getsignal(signal.SIGTERM)
 
     def until_stopped(listener):
-        signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(heard)
         for _ in range(200):  # the handler runs between two steps of this thread
             time.sleep(0.01)
-        raise AssertionError("SIGTERM did not end the server")
+        raise AssertionError(f"{name} did not end the server")
 
     monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", until_stopped)
-    assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
-    assert closed == [60.0], "what already arrived is answered"
-    assert signal.getsignal(signal.SIGTERM) == before
+    # a handler of the test's own while it runs: a signal `serve` does not hear would otherwise end the tests
+    mine = lambda signum, frame: None  # noqa: E731
+    original = signal.signal(heard, mine)
+    try:
+        assert main(["serve", "--config", str(clinic), "--port", "0"]) == 0
+        assert closed == [60.0], "what already arrived is answered"
+        assert signal.getsignal(heard) is mine
+    finally:
+        signal.signal(heard, original)
+
+
+# `ai-frontdesk serve` as a process of its own, with a scripted model where the Anthropic one would be, saying
+# when its closing ran: to be stopped from outside, as a service manager or a terminal stops it
+SERVING = """
+import sys
+from ai_frontdesk import cli, model, whatsapp
+from ai_frontdesk.testing import ScriptedModel
+
+model.AnthropicModel = lambda config: ScriptedModel()
+close = whatsapp.WhatsApp.close
+
+
+def closing(self, timeout=60.0):
+    done = close(self, timeout)
+    print("closed", flush=True)
+    return done
+
+
+whatsapp.WhatsApp.close = closing
+sys.exit(cli.main(["serve", "--config", sys.argv[1], "--port", "0"]))
+"""
+# how a process is stopped from outside on this system, and whether it is told, so that its closing runs. On
+# Windows only Ctrl+C and Ctrl+Break tell it: what a task manager or `taskkill /F` does is the system ending
+# it, as `kill -9` is anywhere
+STOPS = [("Ctrl+Break", True), ("TerminateProcess", False)] if sys.platform == "win32" else [("SIGTERM", True), ("SIGKILL", False)]
+
+
+@pytest.mark.parametrize("stop, told", STOPS)
+def test_a_stop_from_outside_runs_the_closing_when_the_system_tells_the_process(clinic, stop, told):
+    if stop == "Ctrl+Break" and not ctypes.windll.kernel32.GetConsoleCP():
+        pytest.skip("Ctrl+Break reaches a process through the console it shares with the sender, and this one has none")
+    secrets = {"WHATSAPP_TOKEN": TOKEN, "WHATSAPP_APP_SECRET": SECRET, "WHATSAPP_VERIFY_TOKEN": VERIFY}
+    # the package this test runs, wherever it was imported from
+    path = os.pathsep.join(filter(None, [str(Path(whatsapp.__file__).parents[1]), os.environ.get("PYTHONPATH", "")]))
+    process = subprocess.Popen(
+        [sys.executable, "-c", SERVING, str(clinic)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, **secrets, "PYTHONPATH": path},
+        # on Windows Ctrl+Break is sent to a group, and this one is the child's alone: the tests do not get it
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
+    )
+    watchdog = threading.Timer(60, process.kill)
+    watchdog.start()
+    try:
+        at = ""
+        for line in process.stderr:
+            if "the webhook is at " in line:
+                at = line.split("the webhook is at ")[1].strip().removesuffix("/webhook")
+                break
+        assert at, "it never said where it listens"
+        assert ask(f"{at}/health")[0] == 200, "it serves: the handlers of its signals are set"
+        if stop == "Ctrl+Break":
+            os.kill(process.pid, signal.CTRL_BREAK_EVENT)
+        elif stop in ("TerminateProcess", "SIGKILL"):
+            process.kill()
+        else:
+            process.send_signal(getattr(signal, stop))
+        out, _ = process.communicate(timeout=45)
+    finally:
+        watchdog.cancel()
+        process.kill()
+        process.wait()
+        for stream in (process.stdout, process.stderr):
+            stream.close()
+    if told:
+        assert (out.strip(), process.returncode) == ("closed", 0), f"{stop} ended it without its closing"
+    else:
+        assert out == "" and process.returncode != 0, "no closing runs: what it had taken waits in the store for the next start"
 
 
 def test_two_team_numbers_sending_the_same_draft_at_once_send_it_once(channel_of, graph, config):

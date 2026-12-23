@@ -59,7 +59,7 @@ The webhook is at `/webhook`. Meta calls an https address only, so put the proce
 - Each message is kept in the store before Meta is answered, and taken when its turn starts. A process that stops in between (killed, or the machine restarted) answers it when it starts again.
 - `GET /health` answers 200 with what is in flight (`{"waiting": 0, "running": 1, "closing": false}`), and 503 once the process is closing: for whatever watches it.
 - A connection that sends nothing for 10 seconds is closed, and so is one whose request is not all in after 30. Up to 32 are served at once; past that a new one is closed unanswered. A body over 5 MB is refused unread, and one without a signature is read and dropped.
-- Ctrl+C and SIGTERM both stop it the same way: no new deliveries, the messages already received are answered, and it waits up to a minute for the turns that are running. A turn still running then is left to end with the process.
+- Ctrl+C and SIGTERM both stop it the same way, and on Windows, which has no SIGTERM to send from outside, Ctrl+C and Ctrl+Break: no new deliveries, the messages already received are answered, and it waits up to a minute for the turns that are running. A turn still running then is left to end with the process. A process ended without being told (`kill -9`, `taskkill /F`) closes nothing, and answers what it had kept when it starts again ([OPERATING.md](OPERATING.md#restarts-and-upgrades)).
 
 ## What is read
 

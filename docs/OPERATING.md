@@ -92,7 +92,8 @@ What a stop keeps:
 - A message is written to the store before Meta is told it arrived. One that arrived and had no turn yet is answered when the process starts again.
 - A reply that could not go out after the 24 hours waits in the store for the person's next message.
 - A turn cut short by the process dying is run again at the next start: the messages it read stay in the store as unanswered, and the person is told again who answers. A turn that ended but whose answer had not gone out yet is not: the person may get no answer, and the team sees what they wrote with `who`.
-- SIGTERM and Ctrl+C stop it the same way: no new deliveries, what already arrived is answered, and it waits up to a minute for running turns.
+- A stop the process is told of closes it: no new deliveries, what already arrived is answered, and it waits up to a minute for running turns. On Linux and macOS that is SIGTERM (what systemd's stop and `kill` send) and Ctrl+C. On Windows it is Ctrl+C and Ctrl+Break, which a parent process sends as `CTRL_BREAK_EVENT`; Windows has no SIGTERM to send from outside.
+- A stop it is not told of ends it where it is, with no closing: `kill -9` anywhere, and on Windows `taskkill /F`, `Stop-Process`, the Task Manager, and any supervisor that terminates the process instead of sending one of those two. Nothing more is lost than the points above say: what had arrived is in the store, and is answered at the next start.
 
 An upgrade is a new version of the package and a restart. The store adds the columns a newer version needs when it opens; it never drops one. Run `ai-frontdesk check --config .` after an upgrade: it reads the configuration, opens the agenda, and says what the agent is told.
 
