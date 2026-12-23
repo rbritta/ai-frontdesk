@@ -89,7 +89,34 @@ What a new person is asked, one table per field, in order. The agent collects it
 
 `ai-frontdesk check` reads that configuration as the desk does, indexes the documents by words (it asks no embedder) and says how many it found; with `--offline` it only reads the file and looks for the folders it names. A file ai-recall does not take, or a source it could not read, is an error there. `chat` and `serve` do not start on the first, and say it in one line.
 
-A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too.
+A document edited while the desk runs is searched as it is now within half a minute. With no embedder configured the search is by words as written: "Saturdays" does not find a document that says "Saturday", and "weekend" finds neither. In a language that marks the plural on most words, as Portuguese does, that is most questions: the singular does not find a document that states the plural, and the agent says it does not have what the document answers. The agent searches again with other words when a search comes back empty, but for real use point ai-recall's `[embedder]` at a model, so that it searches by meaning too. It goes in the file `[knowledge] config` names, and the model has to be one that reads the language of the documents:
+
+```toml
+[embedder]
+kind = "openai"  # any endpoint that answers as OpenAI's embeddings do: Ollama, LM Studio, vLLM, OpenAI
+url = "http://127.0.0.1:11434/v1/embeddings"  # Ollama on this machine
+model = "bge-m3"  # multilingual; the endpoint has to have it
+# api_key_env = "EMBEDDINGS_API_KEY"  # the variable that holds the key, where the endpoint asks for one
+```
+
+Or with the model in the desk's own process, after `pip install "ai-recall[local]"`, which brings sentence-transformers:
+
+```toml
+[embedder]
+kind = "sentence-transformers"
+model = "BAAI/bge-m3"
+```
+
+Those are the two kinds of ai-recall 0.3 that ask a model, and [its page](https://github.com/rbritta/ai-recall) has the rest. `ai-frontdesk check` does not ask the embedder; the desk does when it opens, and at every search. One that does not answer does not stop it: the log says `search by meaning is unavailable right now`, and the search is by words meanwhile.
+
+Short of a model, the same file takes
+
+```toml
+[search]
+typos = true
+```
+
+and a word the index does not have is searched as the closest one it has: "Saturdays" then finds "Saturday". It is the closest spelling, not the meaning: "weekend" still finds nothing.
 
 ## [agenda]
 

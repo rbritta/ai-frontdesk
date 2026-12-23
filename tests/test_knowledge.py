@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import shutil
+import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -59,6 +61,42 @@ def test_a_document_edited_while_the_desk_runs_is_searched_as_it_is_now(clinic):
         assert not any("parking.md" in p.ref for p in k.search("parking lot"))
     finally:
         k.close()
+
+
+def test_by_words_a_plural_does_not_find_its_singular_and_typos_searches_the_closest_word(clinic):
+    """What docs/CONFIG.md says of a search with no embedder, in the two languages it says it of."""
+    document = "# Implantes\n\nFazemos implantes depois de uma consulta.\n"  # pt-BR
+    (clinic / "knowledge" / "implantes.md").write_text(document, encoding="utf-8")
+    k = RecallKnowledge(clinic / "recall.toml")
+    try:
+        assert k.search("Saturday") and k.search("Saturdays") == [] and k.search("weekend") == []
+        assert any("implantes.md" in p.ref for p in k.search("implantes")) and k.search("implante") == []  # pt-BR
+    finally:
+        k.close()
+    with (clinic / "recall.toml").open("a", encoding="utf-8") as toml:
+        toml.write("\n[search]\ntypos = true\n")
+    k = RecallKnowledge(clinic / "recall.toml")
+    try:
+        assert k.search("Saturdays") and k.search("implante")  # pt-BR
+        assert k.search("weekend") == [], "the closest spelling, not the meaning"
+    finally:
+        k.close()
+
+
+def test_the_embedders_on_the_config_page_are_ones_ai_recall_takes(tmp_path, monkeypatch):
+    from ai_recall.config import parse_config
+    from ai_recall.embedders import make_embedder
+
+    page = (Path(__file__).resolve().parent.parent / "docs" / "CONFIG.md").read_text(encoding="utf-8")
+    blocks = [block.split("```", 1)[0] for block in page.split("```toml\n")[1:] if block.startswith("[embedder]")]
+    monkeypatch.setenv("EMBEDDINGS_API_KEY", "a-key")
+    kinds = []
+    for block in blocks:
+        assert "# api_key_env" in block or "openai" not in block
+        settings = parse_config(tomllib.loads(block.replace("# api_key_env", "api_key_env")), tmp_path)  # the line a reader uncomments, too
+        kinds.append(make_embedder(settings.embedder).kind)  # made and never asked: nothing is fetched
+    assert kinds == ["openai", "sentence-transformers"]
+    assert "[search]\ntypos = true\n" in page
 
 
 def test_a_source_that_fails_is_logged_and_does_not_stop_the_desk(clinic, caplog):
