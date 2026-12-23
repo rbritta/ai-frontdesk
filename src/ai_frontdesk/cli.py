@@ -77,9 +77,10 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
     # and what is piped in is read as UTF-8: in the code page, a line with an accent would reach the desk as
-    # other letters, and a signal written with one would not fire. A terminal keeps the encoding it types in
+    # other letters, and a signal written with one would not fire. A terminal keeps the encoding it types in.
+    # The mark Notepad and PowerShell 5.1 put at the start of a UTF-8 file is not part of its first line
     if isinstance(sys.stdin, io.TextIOWrapper) and not sys.stdin.isatty():
-        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdin.reconfigure(encoding="utf-8-sig")
     try:
         config = load_config(args.config)
     except ConfigError as e:

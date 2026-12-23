@@ -304,6 +304,15 @@ def test_chat_reads_the_lines_piped_to_it_as_utf8_whatever_the_code_page(tmp_pat
     err = done.stderr.decode("utf-8")
     assert done.returncode == 2 and err.splitlines()[-1].startswith("ai-frontdesk: what was piped to chat is not UTF-8")
     assert "Traceback" not in err and "desk" not in done.stdout.decode("utf-8"), "no one was answered"
+    # saved as UTF-8 by Notepad or PowerShell 5.1, the file starts with a mark that is not part of its first line
+    plain, marked = (piped(clinic, mark + b"/team\n/quit\n") for mark in (b"", b"\xef\xbb\xbf"))
+    assert "you> team: Nothing is waiting." in plain.stdout.decode("utf-8").splitlines()
+    assert (marked.returncode, marked.stdout) == (0, plain.stdout), "a command on the first line is still one"
+    # and what `>` writes there is UTF-16, mark and all: not UTF-8, said the same way
+    done = piped(clinic, "/team\n/quit\n".encode("utf-16"))
+    err = done.stderr.decode("utf-8")
+    assert done.returncode == 2 and err.splitlines()[-1].startswith("ai-frontdesk: what was piped to chat is not UTF-8")
+    assert "team:" not in done.stdout.decode("utf-8")
 
 
 def test_chat_leaves_a_terminal_in_the_encoding_it_types_in(tmp_path, monkeypatch):
