@@ -4,7 +4,7 @@
   "description": "The example clinic's front desk, graded by ai-crashtest. Replaying needs Node and the Python package; the model's replies come from cassettes/, so no model is called.",
   "license": "MIT",
   "scripts": {
-    "test": "ai-crashtest run suite.js --target opus --strict-lock --min-pass-rate 0.9 --no-save",
+    "test": "ai-crashtest run suite.js --target opus --strict-lock --min-pass-rate 1 --no-save",
     "table": "node table.js",
     "demo": "node demo.js",
     "doctor": "ai-crashtest doctor suite.js",

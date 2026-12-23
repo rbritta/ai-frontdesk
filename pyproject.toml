@@ -13,7 +13,8 @@ authors = [{ name = "rbritta" }]
 requires-python = ">=3.11"
 dependencies = [
   "anthropic>=2.23",
-  "ai-recall>=0.3",
+  # with a ceiling: what a search returns is in the requests the eval recordings are kept by (evals/cassettes)
+  "ai-recall>=0.3,<0.4",
   # the API only: spans go nowhere until the application registers a tracer provider
   "opentelemetry-api>=1.25",
   # Windows ships no time zone database

@@ -7,10 +7,13 @@ import io
 import json
 import subprocess
 import sys
+import tomllib
 from dataclasses import replace
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 from ai_frontdesk import Usage
 from ai_frontdesk.model import PRICES
@@ -395,3 +398,26 @@ def test_the_cases_run_on_the_deployment_named(monkeypatch, tmp_path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.CLINIC == tmp_path.resolve()
+
+
+# --- what a replay stands on
+
+
+def test_the_default_models_replay_must_pass_every_case():
+    """`npm test` replays the default model, and it passes every case: a gate at nine in ten would let six of
+    them break with the run still green."""
+    asked = json.loads((BRIDGE.parent / "package.json").read_text(encoding="utf-8"))["scripts"]["test"].split()
+    assert asked[asked.index("--min-pass-rate") + 1] == "1"
+    assert "--strict-lock" in asked and asked[asked.index("--target") + 1] == "opus"
+
+
+def test_the_search_the_recordings_were_made_with_has_a_ceiling():
+    """What a search returns is part of the request a reply is kept by. A release of ai-recall that ranks
+    another way would leave an installation that changed nothing with no recording to replay."""
+    declared = tomllib.loads((BRIDGE.parent.parent / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    (recall,) = [r for r in map(Requirement, declared) if r.name == "ai-recall"]
+    assert any(s.operator in ("<", "<=", "==", "~=") for s in recall.specifier), f"no ceiling in {recall}"
+    installed = version("ai-recall")
+    assert recall.specifier.contains(installed), "the recordings were made with the version installed"
+    major, minor = installed.split(".")[:2]
+    assert not recall.specifier.contains(f"{major}.{int(minor) + 1}.0"), "the next one comes in with a new recording, not alone"
