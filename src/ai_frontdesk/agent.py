@@ -39,7 +39,7 @@ from .knowledge import Knowledge
 from .mcp import McpError
 from .model import Model, ModelError, ModelReply, Unanswered
 from .operator import Notice, Operator, Recorder, Waiting
-from .prompt import about_them, build, context, prefix_hash
+from .prompt import about_them, build, context, one_line, prefix_hash
 from .store import Contact, Conversation, Draft, Store, parse_stamp, utcnow
 from .tools import ToolBox, Turn
 
@@ -113,6 +113,12 @@ def user(text: str, about: str = "") -> dict:
 
 def system(text: str) -> dict:
     return {"role": "system", "content": text}
+
+
+def quoted(message: dict) -> str:
+    """A message's text as a line of `about_them` carries it. What the person wrote goes on one line, so that
+    none of it begins a line in someone else's name; the team's and the agent's own keep the lines they have."""
+    return one_line(message["text"]) if message["direction"] == "in" else message["text"]
 
 
 def assistant(content: list[dict] | str) -> dict:
@@ -474,7 +480,7 @@ class Frontdesk:
             return False
         self.store.close_notices(contact_id=contact.id, kinds=("handoff", "message", "late"))
         said = self.store.messages(contact.id, since_id=handoff.after_message)
-        lines = [f"- {'the person' if m['direction'] == 'in' else 'the team'}: {m['text']}" for m in said]
+        lines = [f"- {'the person' if m['direction'] == 'in' else 'the team'}: {quoted(m)}" for m in said]
         note = "A person from the team handled the conversation since your last message, and has now given it back to you."
         if lines:
             # what was said is people's words: it goes with the person's next message, not in the system's
@@ -661,7 +667,7 @@ class _TurnRun:
             return ended, []
         names = {"in": "the person", "out": "you", "team": "the team"}
         return ended, [
-            "The last messages of their previous conversation:\n" + "\n".join(f"- {names[m['direction']]}: {m['text']}" for m in recent)
+            "The last messages of their previous conversation:\n" + "\n".join(f"- {names[m['direction']]}: {quoted(m)}" for m in recent)
         ]
 
     def loop(self) -> list[Outbound]:
