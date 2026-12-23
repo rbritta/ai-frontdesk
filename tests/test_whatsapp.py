@@ -1048,7 +1048,7 @@ def test_a_client_that_writes_a_byte_at_a_time_is_closed_when_its_time_is_up(lis
         except ConnectionError:
             pass
         took = closed_within(connection, 5)
-    assert took is not None and time.monotonic() - start < 3.5
+    assert took is not None and time.monotonic() - start < 2, "closed while it still wrote, not by the silence after its 3 seconds"
 
 
 def test_connections_past_the_limit_are_closed_and_the_next_are_served(listening, monkeypatch):
@@ -1083,6 +1083,27 @@ def test_an_unsigned_body_is_drained_and_never_reaches_the_channel(listening, mo
     assert ask(f"{at}/webhook", body)[0] == 401
     assert ask(f"{at}/elsewhere", body)[0] == 404
     assert reads == []
+
+
+def test_a_body_that_cannot_be_a_delivery_is_read_and_none_of_it_is_kept(channel_of):
+    """Anyone can post five megabytes with no signature, as often as they like: each is read off the connection,
+    which a body left unread would reset, and never held whole."""
+    listener = server(channel_of(), "127.0.0.1", 0)
+    handler, kept = listener.RequestHandlerClass, []
+    read = handler._body
+    handler._body = lambda self, length, keep: kept.append(read(self, length, keep)) or kept[-1]
+    threading.Thread(target=listener.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    at, body = f"http://127.0.0.1:{listener.server_address[1]}", b"x" * 200_000
+    try:
+        assert ask(f"{at}/webhook", body)[0] == 401
+        assert ask(f"{at}/elsewhere", body, {"X-Hub-Signature-256": sign(body)})[0] == 404
+        assert kept == [b"", b""]
+        signed = json.dumps(delivery()).encode()
+        assert ask(f"{at}/webhook", signed, {"X-Hub-Signature-256": sign(signed)})[0] == 200
+        assert kept[-1] == signed, "the control: one that may be a delivery is kept, to be checked"
+    finally:
+        listener.shutdown()
+        listener.server_close()
 
 
 def test_the_verify_token_is_never_logged(listening, caplog):
