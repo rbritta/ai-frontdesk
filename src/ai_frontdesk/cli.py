@@ -25,14 +25,15 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument(
         "--scripted",
         metavar="FILE",
-        help="a Python file that sets `model`, such as a ScriptedModel: a rehearsal, in which no model is called and "
-        "nothing is kept (examples/clinic/scripted.py)",
+        help="a Python file that sets `model`, such as a ScriptedModel (examples/clinic/scripted.py): a rehearsal, in which "
+        "no model is called and nothing is kept in the deployment's store; what it books in the agenda stays",
     )
     check = commands.add_parser(
-        "check", help="read the configuration, open the agenda and check its answers, and say what the agent would be told"
+        "check",
+        help="read the configuration, index the documents, open the agenda and check its answers, and say what the agent would be told",
     )
     check.add_argument("--config")
-    check.add_argument("--offline", action="store_true", help="do not open the agenda")
+    check.add_argument("--offline", action="store_true", help="do not open the agenda or index the documents")
     corrected = commands.add_parser("corrections", help="the replies the team rewrote or dropped, as eval cases still to confirm (JSONL)")
     corrected.add_argument("--config")
     corrected.add_argument("--since", help="only those resolved on or after this date (YYYY-MM-DD)")
@@ -51,7 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     whatsapp.add_argument(
         "--scripted",
         metavar="FILE",
-        help="a Python file that sets `model`, as for chat: a rehearsal of the channel, in which no model is called and nothing is kept",
+        help="a Python file that sets `model`, as for chat: a rehearsal of the channel, in which the desk starts no message, "
+        "no model is called and nothing is kept in the deployment's store; what it books in the agenda stays",
     )
     exported = commands.add_parser("export", help="everything the store keeps about one person, as JSON")
     exported.add_argument("person", help="their number at the desk: 5 for #5 (a shell reads #5 as a comment)")

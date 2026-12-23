@@ -182,6 +182,22 @@ def test_no_command_shows_the_help(capsys):
     assert "chat" in capsys.readouterr().out
 
 
+def test_the_help_says_what_a_rehearsal_keeps_and_what_check_does(capsys):
+    """The help said of a rehearsal that "nothing is kept", when what its script books stays in the agenda, and
+    of `--offline` only "do not open the agenda", when it leaves the documents unindexed too."""
+    said = {}
+    for command in ("chat", "serve", "check", None):
+        with pytest.raises(SystemExit):
+            main([command, "--help"] if command else ["--help"])
+        said[command] = " ".join(capsys.readouterr().out.split())
+    for command in ("chat", "serve"):
+        assert "nothing is kept in the deployment's store; what it books in the agenda stays" in said[command]
+    assert "a rehearsal of the channel, in which the desk starts no message" in said["serve"]
+    assert "starts no message" not in said["chat"], "on the console a pass is a command typed, `/tick`, in a rehearsal too"
+    assert "do not open the agenda or index the documents" in said["check"]
+    assert "read the configuration, index the documents, open the agenda and check its answers" in said[None]
+
+
 def test_check_prints_what_the_agent_is_told(capsys):
     assert main(["check", "--offline", "--config", str(CLINIC)]) == 0
     out = capsys.readouterr().out
