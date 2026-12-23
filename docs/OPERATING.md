@@ -143,11 +143,11 @@ goto start
 
 What starts `run.cmd` when the machine starts is the Task Scheduler's part, and this page does not cover it.
 
-Ctrl+C in the window the script runs in is the stop [Restarts and upgrades](#restarts-and-upgrades) describes, and the only one there is. The desk ends with 0, cmd asks `Terminate batch job (Y/N)?`, and either answer ends the script with no new start. Nothing else stops it that way:
+Ctrl+C in the window the script runs in is the stop [Restarts and upgrades](#restarts-and-upgrades) describes, and Ctrl+Break is the other, which a program that started the desk sends as `CTRL_BREAK_EVENT`. The desk ends with 0, cmd asks `Terminate batch job (Y/N)?`, and either answer ends the script with no new start. Nothing else stops it that way:
 
 - `taskkill /PID` without `/F` is refused (`This process can only be terminated forcefully`), and the desk keeps running.
 - `taskkill /F /PID`, with the number of the `ai-frontdesk.exe` the script started, ends the desk and the processes it started at once. That is the process dying, and the same section says what it keeps. The script starts the desk again after its five seconds.
-- Ctrl+C is heard only where the console delivers it. A desk started by a program that had Ctrl+C turned off, which is what Windows does to a new process group, inherits that and keeps running.
+- Ctrl+C is heard only where the console delivers it. A desk started by a program that had Ctrl+C turned off, which is what Windows does to a new process group, does not hear it: that program stops the desk with Ctrl+Break.
 
 `icacls` stands for `chown` and `chmod`, with the account the desk runs as. It leaves that account as the only entry on the folder and on what is made inside it:
 
