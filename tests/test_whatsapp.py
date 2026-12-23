@@ -1382,9 +1382,10 @@ def test_serve_rehearses_the_channel_with_a_script_and_no_model(clinic, graph, m
     assert graph.texts(ADA)[-1] == "On Saturday we're open from 9:00 to 13:00, and Monday to Friday from 8:00 to 18:00."
     assert "ai-frontdesk: a rehearsal: the store and the files people send are temporary ones" in capsys.readouterr().err
     assert not (clinic / ".frontdesk" / "frontdesk.db").exists(), "the deployment's store has none of it"
-    # a script that sets no model, or is not there, is said before anything is opened
+    # a script that sets no model, or is not there, or an empty value where its name goes, is said before
+    # anything is opened: none of them is the deployment itself, with its model
     (tmp_path / "none.py").write_text("x = 1\n", encoding="utf-8")
-    for wrong, why in ((tmp_path / "none.py", "sets no `model`"), (tmp_path / "nowhere.py", "nowhere.py")):
+    for wrong, why in ((tmp_path / "none.py", "sets no `model`"), (tmp_path / "nowhere.py", "nowhere.py"), ("", "no file was named")):
         assert main(["serve", "--config", str(clinic), "--port", "0", "--scripted", str(wrong)]) == 2
         err = capsys.readouterr().err
         assert err.startswith("ai-frontdesk: --scripted: ") and why in err and len(err.splitlines()) == 1

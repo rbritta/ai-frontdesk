@@ -236,6 +236,11 @@ def test_chat_with_a_script_tries_the_desk_with_no_model(tmp_path, monkeypatch, 
     (tmp_path / "none.py").write_text("x = 1\n", encoding="utf-8")
     assert main(["chat", "--config", str(clinic), "--scripted", str(tmp_path / "none.py")]) == 2
     assert "sets no `model`" in capsys.readouterr().err
+    # `--scripted "$SCRIPT"` with the variable empty names no file: it is refused, and is not the deployment itself
+    for empty in ("", " "):
+        assert main(["chat", "--config", str(clinic), "--scripted", empty]) == 2
+        assert capsys.readouterr().err == "ai-frontdesk: --scripted: no file was named: its value is empty\n"
+    assert not (clinic / ".frontdesk" / "frontdesk.db").exists(), "the deployment's store was not opened"
 
 
 def test_a_rehearsal_with_a_script_keeps_nothing_in_the_deployment(tmp_path, monkeypatch, capsys, clock):

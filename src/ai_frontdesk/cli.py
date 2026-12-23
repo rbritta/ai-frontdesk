@@ -94,7 +94,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ai-frontdesk: --since is a date, YYYY-MM-DD, and {args.since!r} is not one", file=sys.stderr)
             return 2
         return corrections(config, since) if args.command == "corrections" else numbers(config, since, args.json)
-    if args.command == "serve" and args.scripted:
+    # `--scripted` given is a rehearsal, whatever its value: `--scripted "$SCRIPT"` with the variable empty is
+    # refused as a script, not run as the deployment, with its model and its store
+    if args.command == "serve" and args.scripted is not None:
         return rehearse(config, args.scripted, lambda config, model: serve(config, args.host, args.port, model, rehearsal=True))
     if args.command == "serve":
         return serve(config, args.host, args.port)
@@ -107,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ai-frontdesk: a person is named by their number at the desk, 5 for #5, not {args.person!r}", file=sys.stderr)
             return 2
         return export(config, number) if args.command == "export" else forget(config, number, args.yes)
-    if args.scripted:
+    if args.scripted is not None:
         return rehearse(config, args.scripted, lambda config, model: talk(config, args.address, args.name, model))
     return talk(config, args.address, args.name)
 
@@ -353,6 +355,8 @@ def scripted(path: str):
     """The model a script sets, as `model`."""
     import runpy
 
+    if not path.strip():
+        raise LookupError("no file was named: its value is empty")
     found = runpy.run_path(path).get("model")
     if not hasattr(found, "respond"):
         raise LookupError(f"{path} sets no `model` (a ScriptedModel, or anything with `respond`)")
