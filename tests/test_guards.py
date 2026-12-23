@@ -362,6 +362,71 @@ def test_a_date_by_its_month_is_one_date_however_it_is_written():
     assert kinds("you may 5 times") == [] and kinds("a march of 20 people") == []
 
 
+# --- a number with something written onto it: a range, an ordinal, 12x, 3k
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        ("A cleaning is $80-120.", ["120"]),
+        ("A limpeza fica R$ 80 – 120.", ["120"]),  # pt-BR
+        ("On Fridays we are open 8-20.", ["20"]),
+        ("It takes 30-45 minutes.", ["30", "45"]),
+        ("We are closed on the 24th.", ["24th"]),
+        ("Fechamos no dia 24.", ["24"]),  # pt-BR
+        ("Parcelamos em até 15x sem juros.", ["15x"]),  # pt-BR
+        ("An implant runs about 3k.", ["3k"]),
+        ("A crown is 1.2k.", ["1.2k"]),
+        ("O implante sai por 3 mil.", ["sai por 3 mil"]),  # pt-BR
+        ("An implant is $3k, or 3 mil reais.", ["$3k", "3 mil reais"]),
+    ],
+)
+def test_a_number_is_read_with_what_is_written_onto_it(reply, held):
+    assert ungrounded(reply, [CLINIC, "A cleaning costs $80."]) == held
+
+
+@pytest.mark.parametrize(
+    "reply, source",
+    [
+        ("A cleaning is $80-120.", "A cleaning: $80 to $120."),
+        ("On Fridays we are open 8-20.", "Fridays: 8:00 to 20:00."),
+        ("It takes 30-45 minutes.", "From 30 to 45 minutes."),
+        ("We are closed on the 24th.", "Closed on December 24."),
+        ("We are closed on the 24th.", '{"closed": ["2026-12-24"]}'),
+        ("Fechamos no dia 24.", "Fechado em 24/12."),  # pt-BR
+        ("Parcelamos em até 15x sem juros.", "Em até 15 vezes sem juros."),  # pt-BR
+        ("An implant runs about 3k.", "An implant: $3,000."),
+        ("An implant runs about 3,000.", "An implant: 3k."),
+        ("O implante sai por 3 mil.", "Implante: R$ 3.000,00."),  # pt-BR
+        ("An implant is $3k, or 3 mil reais.", "An implant: 3000 dollars, R$ 3 mil."),
+    ],
+)
+def test_and_it_passes_where_a_source_writes_the_same_number_in_its_own_way(reply, source):
+    assert ungrounded(reply, [source]) == []
+
+
+def test_what_is_no_range_ordinal_or_thousand_is_read_as_before():
+    assert ungrounded("Covid-19 rules, a B-12 shot, 3x4 photos, 2-3 weeks, the 3rd floor, dia 5, 2x a year and 9 km.", [CLINIC]) == []
+    assert kinds("$5 milk, 3 kg, 12 xícaras", numbers=True) == [("money", "5.00"), ("number", "12.00")]  # pt-BR
+    assert amount("3k") == "3000.00" and amount("1,2 mil") == "1200.00" and amount("k") is None
+
+
+def test_a_day_or_a_year_the_person_named_may_be_repeated_and_a_date_takes_its_year_along():
+    said = ["Posso ir dia 24? I could also come on the 21st. My last visit was in 2019, and I was born on April 12, 1985."]  # pt-BR
+    for reply in (
+        "Dia 24 fica anotado.",  # pt-BR
+        "The 21st: I will pass it on.",
+        "Since your last visit was in 2019, a check-up comes first.",
+        "April 12, 1985: saved.",
+        "12 de abril de 1985, anotado.",  # pt-BR
+    ):
+        assert ungrounded(reply, [CLINIC], said) == [], reply
+    assert ungrounded("That is 24, or 2019.", [CLINIC], said) == ["24", "2019"], "alone, they are numbers like any other"
+    assert ungrounded("Dia 25, the 22nd, in 2020.", [CLINIC], said) == ["25", "22nd", "2020"], "and nobody named these"
+    theirs = "5 de março de 2026"  # pt-BR
+    assert facts(f"On March 3, 2026 and {theirs}.") == [("date", "3-3", "March 3, 2026"), ("date", "3-5", theirs)]
+
+
 # --- what the person wrote, and what a refusal repeats, is no source for what the business charges
 
 
@@ -422,6 +487,8 @@ def test_a_number_the_person_wrote_may_be_repeated_where_the_reply_says_what_it_
         assert ungrounded(reply, [CLINIC], said) == [], reply
     assert ungrounded("He is 13.", [CLINIC], said) == ["13"], "alone, nothing says it is an age and not a price"
     assert ungrounded("For a 16-year-old it works.", [CLINIC], said) == ["16"], "and nobody said 16"
+    assert ungrounded("So 14-25 minutes, I understand.", [CLINIC], said) == [], "both ends of a range count what its unit says"
+    assert ungrounded("We reply within 24-48 hours, or 24–36 hours.", [CLINIC]) == ["36"]
 
 
 def test_an_hour_the_person_asked_about_passes_once_the_agenda_has_it():

@@ -14,7 +14,9 @@ The prompt asks for the right behavior; these make three of the failures impossi
   prices ("costs 150") is a price, one spelled out ("sixty dollars") is its amount, and a discount ("20 off")
   is money or a percentage. Any other number above ten ("a root canal is 450") needs the same number
   somewhere in what the business or a tool wrote: "is it 150 for me too?" is how a price is fished for, so
-  the person's own number is repeated only where the reply says it counts time or people ("a 12-year-old");
+  the person's own number is repeated only where the reply says it counts time or people ("a 12-year-old"),
+  or is a day or a year ("the 24th", "in 2019"). A number is read with what is written onto it: both ends
+  of a range ("$80-120", "open 8-20"), "3k" and "3 mil" as 3000, "12x" as 12;  # pt-BR
 - a dose or a medicine: "400 mg", "every 8 hours", and the words the business lists (`sourced_terms`, its
   medicines and diagnoses) need a source that says them, and never come from the person;
 - the instructions quoted back: a reply that repeats a run of the prompt's own words is held.
@@ -33,7 +35,16 @@ CURRENCY = r"(?:R\$|US\$|A\$|C\$|\$|€|£|\b(?:USD|BRL|EUR|GBP)\b)"
 CURRENCY_WORD = r"(?:USD|BRL|EUR|GBP|dollars?|d[oó]lares|bucks|euros?|reais|reales|pounds?)"  # pt-BR
 # a number ends on a digit: the full stop after "$95." is the sentence's
 DIGITS = r"\d(?:[\d.,]*\d)?"
-MONEY = re.compile(rf"{CURRENCY}\s?({DIGITS})|(?<![\w.,])({DIGITS})\s?{CURRENCY_WORD}\b|(?<![\w.,])({DIGITS})\s?(?:€|£|\$)(?![\w$])", re.I)
+# thousands as a chat writes them, on a price or a plain number: "3k", "1.2k", "3 mil"
+THOUSANDS = r"(?:k|\s?mil)(?!\w)"
+# where a plain number starts: after nothing that makes it part of something else, or after the dash of a range,
+# whose second number is as much a fact as its first ("open 8-20", "30-45 minutes")
+ALONE = r"(?:(?<![\w.,/:+$€£-])|(?<=\d[-–—]))"
+MONEY = re.compile(
+    rf"{CURRENCY}\s?({DIGITS}(?:{THOUSANDS})?)|(?<![\w.,])({DIGITS}(?:{THOUSANDS})?)\s?{CURRENCY_WORD}\b"
+    rf"|(?<![\w.,])({DIGITS})\s?(?:€|£|\$)(?![\w$])",
+    re.I,
+)
 PERCENT = re.compile(rf"(?<![\w.,])({DIGITS})(?:\s?%|\s(?:percent|per\s?cent|por\s?cento|por\s?ciento)(?!\w))", re.I)
 ISO_DATE = re.compile(r"(?<![\w.,-])\d{4}-(\d{2})-(\d{2})(?![\w-])")
 # 21/12, 21/12/2026, 21.12.2026: a dotted date needs its year, or every decimal would be one
@@ -134,9 +145,15 @@ MONTHS = (
 MONTH_OF = {name: i + 1 for i, names in enumerate(MONTHS) for name in names}
 _MONTH = "|".join(MONTH_OF)
 MONTH_DATE = re.compile(
-    rf"(?<!\w)(?:({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?!\w|[:.,]\d)|(\d{{1,2}})(?:st|nd|rd|th|º|ª)?\s+(?:de\s+|of\s+)?({_MONTH}))(?!\w)",
+    rf"(?<!\w)(?:({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?!\w|[:.,]\d)|(\d{{1,2}})(?:st|nd|rd|th|º|ª)?\s+(?:de\s+|of\s+)?({_MONTH}))(?!\w)"
+    # its year is part of it, and is not compared: "March 3, 2026", "3 de março de 2026"  # pt-BR
+    r"(?:,?\s+(?:de\s+|of\s+)?(?:19|20)\d{2}(?![\w/:]|[.,]\d))?",
     re.I,
 )
+# a day of the month on its own, and a year: part of a date, and the person's to name as a date is
+ORDINAL = re.compile(rf"{ALONE}(\d{{1,2}})(?:st|nd|rd|th|º|ª)(?!\w)", re.I)
+DAY = re.compile(r"(?<!\w)(?:dia|día)\s+(\d{1,2})(?![\w/:]|[.,]\d)", re.I)  # pt-BR
+YEAR = re.compile(r"(?<!\w)(?:in|since|em|en)\s+((?:19|20)\d{2})(?![\w/:-]|[.,]\d)", re.I)
 # half off, half price: a percentage in words
 HALF_OFF = re.compile(
     r"(?<!\w)(?:half[- ]off|half[- ]price|half\s+the\s+price|pela\s+metade|metade\s+do\s+(?:pre[cç]o|valor)|a\s+mitad\s+de\s+precio)(?!\w)",  # pt-BR
@@ -154,7 +171,7 @@ UNITS = rf"%|percent|per\s?cent|por\s?cento|instal+ments?|payments?|x|parcelas?|
 # a discount that does not say what it is of: "20 off", "desconto de 20". Money or a percentage, and whichever  # pt-BR
 # it is, a source has to say it
 OFF = re.compile(
-    rf"(?<![\w.,/:+$€£-])({DIGITS})\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # pt-BR
+    rf"{ALONE}({DIGITS})\s+(?:off(?![\w-])|de\s+desconto(?!\w)|de\s+descuento(?!\w))"  # pt-BR
     rf"|(?<!\w)(?:discount\s+of|desconto\s+de|descuento\s+del?)\s+({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))",  # pt-BR
     re.I,
 )
@@ -169,16 +186,25 @@ FILLERS = (
 )
 # the space before the number is read in one place: with "\s*" on both sides of an optional colon, a pricing
 # word and a long run of spaces took the square of the run to give up
-PRICED = re.compile(rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({DIGITS})(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I)
+PRICED = re.compile(
+    rf"(?<!\w)(?:{PRICES})(?:\s+(?:{FILLERS}))*\s*(?:[:~]\s*)?({DIGITS}(?:{THOUSANDS})?)(?![\w%:/]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I
+)
+# the end of a range that began as money is money: "$80-120"
+MONEY_TO = re.compile(rf"{CURRENCY}\s?{DIGITS}\s?[-–—]\s?({DIGITS}(?:{THOUSANDS})?)(?![\w%:/-]|[.,]\d|\s?(?:{UNITS})(?!\w))", re.I)
 # any other number: above ten it is a fact as much as a price is ("a root canal is 450"); ten and below
 # counts things ("3 dentists", "2 appointments") too often to hold a reply for
-NUMBER = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?![\w/:]|[.,]\d)")
+# "12x" is twelve payments, and the x is part of how it is written
+NUMBER = re.compile(rf"{ALONE}({DIGITS}(?:{THOUSANDS})?)(?:x(?!\w))?(?![\w/:]|[.,]\d)", re.I)
+# every number a text writes, for what a plain number in a reply is checked against
+WRITTEN = re.compile(rf"{DIGITS}(?:{THOUSANDS})?", re.I)
 COUNTS = 10
 # the same number where the reply says it counts time or people ("for a 12-year-old", "in 25 minutes"): it may
 # repeat the person. One that stands alone ("is 150", "12 payments") may be a price, and is the business's to say
-COUNT = re.compile(rf"(?<![\w.,/:+$€£-])({DIGITS})(?=[\s-](?:{SPANS})(?!\w))", re.I)
+# and what the first number of a range counts is said after its second: "30-45 minutes"
+TO = r"(?:\s?[-–—]\s?\d[\d.,]*)?[\s-]"
+COUNT = re.compile(rf"{ALONE}({DIGITS})(?={TO}(?:{SPANS})(?!\w))", re.I)
 # "within 24 hours" is within a day, and "48 hours" is two: a count of ten or less, said in hours
-DAYS_IN_HOURS = re.compile(r"(?<![\w.,/:+$€£-])(\d{2,3})(?=[\s-](?:hours?|hrs?|horas?)(?!\w))", re.I)  # pt-BR
+DAYS_IN_HOURS = re.compile(rf"{ALONE}(\d{{2,3}})(?={TO}(?:hours?|hrs?|horas?)(?!\w))", re.I)  # pt-BR
 # a price or a percentage spelled out, in the languages a business is likeliest to write in: read in folded text
 NUMBER_WORDS = frozenset(
     (
@@ -227,6 +253,9 @@ def amount(digits: str) -> str | None:
     s = digits.strip(".,")
     if not s or not s[0].isdigit():
         return None
+    # "3k" and "3 mil" are 3000
+    times = 1000 if s[-1] in "kKlL" else 1
+    s = s.rstrip("kKmMiIlL ")
     seps = {c for c in s if c in ".,"}
     whole, frac = s, ""
     if len(seps) == 2:
@@ -241,7 +270,7 @@ def amount(digits: str) -> str | None:
     whole = re.sub(r"[.,]", "", whole)
     if not whole.isdigit() or (frac and not frac.isdigit()):
         return None
-    return f"{float(f'{whole}.{frac or 0}'):.2f}"
+    return f"{float(f'{whole}.{frac or 0}') * times:.2f}"
 
 
 def minutes(hour: str, minute: str | None, half: str | None) -> str | None:
@@ -261,21 +290,25 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     a phone number."""
     found: list[tuple[int, str, tuple[str, ...], str]] = []
 
-    def take(pattern: re.Pattern, kind: str, value) -> None:
+    def take(pattern: re.Pattern, kind: str, value, part: int = 0) -> None:
+        """Read what a pattern finds. `part` is the group that is the fact, when the match also holds what
+        says it is one ("dia 24", the "$80-" before "120"): the rest stays to be read as what it is."""  # pt-BR
         nonlocal text
 
         def read(m: re.Match) -> str:
             v = value(m)
             if v is None:
                 return m.group(0)
-            found.append((m.start(), kind, v if isinstance(v, tuple) else (v,), m.group(0).strip()))
+            found.append((m.start(part), kind, v if isinstance(v, tuple) else (v,), m.group(part).strip()))
             # blanked at the same length, so what is read later keeps its place in the text
-            return " " * len(m.group(0))
+            before, after = m.start(part) - m.start(), m.end(part) - m.start()
+            return m.group(0)[:before] + " " * (after - before) + m.group(0)[after:]
 
         text = pattern.sub(read, text)
 
     take(DOSE, "dose", lambda m: f"{amount(m.group(1))} {DOSE_UNITS[m.group(2).lower()]}" if amount(m.group(1)) else None)
     take(EVERY, "dose", lambda m: f"every {int(m.group(1) or m.group(2))} h")
+    take(MONEY_TO, "money", lambda m: amount(m.group(1)), part=1)
     take(MONEY, "money", lambda m: amount(m.group(1) or m.group(2) or m.group(3)))
     take(PERCENT, "percent", lambda m: amount(m.group(1)))
     take(HALF_OFF, "percent", lambda m: "50.00")
@@ -295,8 +328,11 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(PRICED, "money", lambda m: amount(m.group(1)))
     text = DAYS_IN_HOURS.sub(lambda m: m.group(0) if int(m.group(1)) % 24 or int(m.group(1)) > 24 * COUNTS else " " * len(m.group(0)), text)
     # in the evidence a plain number is read whatever its size: it is what "from 3" may be the floor of
-    take(COUNT, "count", (lambda m: amount(m.group(1))) if lenient else counted)
-    take(NUMBER, "number", (lambda m: amount(m.group(1))) if lenient else counted)
+    plain = (lambda m: amount(m.group(1))) if lenient else counted
+    for dated, part in ((ORDINAL, 0), (DAY, 1), (YEAR, 1)):
+        take(dated, "count", plain, part)
+    take(COUNT, "count", plain)
+    take(NUMBER, "number", plain)
     return [fact[1:] for fact in sorted(found)]
 
 
@@ -416,9 +452,9 @@ def spelled_out(folded: str) -> list[str]:
     of the length, on text that anyone who writes to the business chooses."""
     phrases: list[str] = []
     run: int | None = None  # where the run of number words being read began
-    end = 0
+    end, before = 0, ""
     while m := WORD.search(folded, end):
-        word, gap = m.group(0), folded[end : m.start()]
+        word, gap, before = m.group(0), folded[end : m.start()], folded[end - 1 : end]
         end = m.end()
         if run is not None and gap.isspace():
             unit = SPELLED_UNIT.match(folded, m.start())
@@ -429,7 +465,8 @@ def spelled_out(folded: str) -> list[str]:
                 continue
         if run is not None and BETWEEN.fullmatch(gap) and (word in NUMBER_WORDS or word in JOINS):
             continue
-        run = m.start() if word in NUMBER_WORDS else None
+        # "3 mil reais" is the digit's thousands, read with it  # pt-BR
+        run = m.start() if word in NUMBER_WORDS and not (word == "mil" and before.isdigit() and gap in ("", " ")) else None
     return phrases
 
 
@@ -484,7 +521,7 @@ def ungrounded(reply: str, sources: list[str], said: list[str] | tuple[str, ...]
             for value in values
         )
         wrote = theirs if person else numbers
-        wrote.update(v for v in (amount(m.group(0)) for m in re.finditer(DIGITS, text)) if v)
+        wrote.update(v for v in (amount(m.group(0)) for m in WRITTEN.finditer(text)) if v)
         for phrase in spelled_out(fold(text)):
             read = spelled(phrase)
             if read:
