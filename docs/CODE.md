@@ -9,6 +9,8 @@ with Frontdesk.open(config) as desk:  # the documents, the agenda and the model 
         send(message.address, message.text)  # your channel
 ```
 
+On the `whatsapp` channel an address is the digits of the person's number, with the country code: one given as `+1 (207) 555-0100` is kept as `12075550100`, and that is the form `message.address` comes back in.
+
 `Frontdesk.open(config, model)` takes another model (a `ScriptedModel`, for a test), and any part can be given instead of opened (`knowledge=`, `agenda=`, `store=`). Built with `Frontdesk(...)` directly, a desk has only what it is given: one whose configuration has an `[agenda]` and is given none says so in the log, and answers without it.
 
 `desk.operator` receives what the team must see: a handoff (with the person's next and last appointment, read from the agenda by code), a draft, a message that arrived while a person has the conversation, a file that arrived (with where it was kept), a wait past the team's limit, and alerts nobody is waiting on. `queue`, `approve`, `discard`, `keep`, `guide`, `clear`, `say` and `release` are the team's side; the last three take the person as a notice names them, its `contact` or the desk's number for them, and a number nobody has is a `LookupError`. `tick` is the pass for the messages the desk starts and for the waits past their limit. `ai_frontdesk.whatsapp.WhatsApp` is a channel and an operator built on these, and `ai_frontdesk.team.TeamDesk` reads the team's lines for any channel that is a chat.
