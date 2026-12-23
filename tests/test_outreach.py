@@ -843,6 +843,56 @@ def test_what_a_server_lists_that_cannot_be_read_reaches_the_team_too(desk_of, c
     assert [o.text for o in desk.tick()] == [REMINDER]
 
 
+def listing(desk_of, clock, ident) -> tuple:
+    """A server's list with Ada's appointment under this id and Bo's after it, as a desk has read it at two
+    passes: the desk, the agenda, and the list, which a test changes."""
+    from test_mcp import GOOD, answering
+
+    ada, bo = ({"channel": "console", "address": a, "name": n} for a, n in (("+1", "Ada Byron"), ("+2", "Bo Li")))
+    listed = [
+        {**GOOD, "id": ident, "date": "2026-03-04", "time": "10:00", "service": CLEANING, "professional": THEO, "person": ada},
+        {**GOOD, "id": "B2", "date": "2026-03-04", "time": "11:00", "person": bo},
+    ]
+    agenda = answering(list_agenda={"appointments": listed}, list_services={"services": []})
+    desk = desk_of(agenda=agenda)
+    desk.tick()
+    clock.advance(minutes=5)
+    assert desk.tick() == [] and desk.operator.take() == []
+    clock.advance(minutes=5)
+    return desk, agenda, listed
+
+
+@pytest.mark.parametrize("ident", [1, 0, 7, "7", "0"])
+def test_an_appointment_numbered_one_or_zero_that_stops_being_readable_is_not_taken_for_cancelled(desk_of, clock, ident):
+    """In Python 1 is True and 0 is False, and an id that was either was read as no id: the first appointment
+    of an agenda that counts them was left out of the pass with no id, and so taken for gone."""
+    desk, agenda, listed = listing(desk_of, clock, ident)
+    listed[0] = {**listed[0], "time": "9:00"}
+    assert desk.tick() == [] and [u.id for u in agenda.unread] == [str(ident)]
+    (notice,) = desk.operator.take()
+    assert notice.kind == "alert" and notice.reason.endswith(
+        f"starts no message about it: appointment {ident}: `time` is '9:00', not HH:MM"
+    )
+    assert {k: a["status"] for k, a in desk.store.seen().items()} == {str(ident): "booked", "B2": "booked"} and desk.store.outreach() == []
+
+
+@pytest.mark.parametrize("ident", [True, False, "", None, 1.5])
+def test_while_the_agenda_lists_one_with_no_id_to_know_it_by_nobody_is_taken_for_gone(desk_of, clock, ident):
+    """Which appointment it is cannot be told, so it may be any that the list no longer shows."""
+    desk, agenda, listed = listing(desk_of, clock, "A1")
+    mine = listed[0]
+    listed[0] = {k: v for k, v in {**mine, "id": ident}.items() if v is not None}
+    assert desk.tick() == [] and [u.id for u in agenda.unread] == [None]
+    assert [n.kind for n in desk.operator.take()] == ["alert"], "the one it cannot read, and no draft of a cancellation"
+    assert {k: a["status"] for k, a in desk.store.seen().items()} == {"A1": "booked", "B2": "booked"} and desk.store.outreach() == []
+
+    del listed[0]
+    clock.advance(minutes=5)
+    desk.tick()
+    (draft,) = [n for n in desk.operator.take() if n.kind == "draft"]
+    assert draft.reason.startswith("cancelled: appointment A1"), "gone from a list the desk can read: a cancellation again"
+
+
 def test_an_agenda_that_comes_back_answering_in_another_shape_is_not_taken_up_and_the_pass_goes_on(config, clock):
     """Its services are asked when the agent is given its tools: a list the desk cannot read left every pass
     in an exception, from the moment the server answered again."""

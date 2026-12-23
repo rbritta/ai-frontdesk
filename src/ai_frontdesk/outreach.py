@@ -111,10 +111,11 @@ def tick(desk) -> list:
     return out
 
 
-def legible(desk, held: list[Booked], already: tuple[Unread, ...] = ()) -> tuple[list[Booked], set[str]]:
-    """The appointments of a pass that the desk can read, and the ids of the others. One whose day or time is
-    not a day or a time is left out, with those the agenda's client had `already` left out: the pass goes on
-    with the rest, nothing is started about it, and the team is told that it is there, once."""
+def legible(desk, held: list[Booked], already: tuple[Unread, ...] = ()) -> tuple[list[Booked], set[str | None]]:
+    """The appointments of a pass that the desk can read, and the ids of the others, None for one that has no
+    id to know it by. One whose day or time is not a day or a time is left out, with those the agenda's client
+    had `already` left out: the pass goes on with the rest, nothing is started about it, and the team is told
+    that it is there, once."""
     good, bad = [], list(already)
     for b in held:
         wrong = unread(b)
@@ -132,7 +133,7 @@ def legible(desk, held: list[Booked], already: tuple[Unread, ...] = ()) -> tuple
                 f"{len(bad)} appointment{'s' if many else ''} the desk cannot read, and starts no message about {'them' if many else 'it'}"
             )
             desk.notify(Notice("alert", None, reason=f"the agenda holds {what}: {said}"))
-    return good, {u.id for u in bad if u.id}
+    return good, {u.id for u in bad}
 
 
 def waiting(store, held: list[Booked]) -> list[Occasion]:
@@ -179,7 +180,7 @@ def rule_for(config: OutreachConfig, when: str, service: str) -> OutreachRule | 
 
 
 def changes(
-    desk, held: list[Booked], first: date, last: date, now: datetime, unread: set[str] | frozenset[str] = frozenset()
+    desk, held: list[Booked], first: date, last: date, now: datetime, unread: set[str | None] | frozenset[str | None] = frozenset()
 ) -> list[Occasion]:
     """What happened in the agenda since the last pass that the desk did not do itself. The desk records its
     own bookings as it makes them, so whatever differs here came from the team. `unread` are the appointments
@@ -219,7 +220,8 @@ def changes(
     for was in before.values():
         # one the agenda no longer shows at all, inside the dates asked for: a server that deletes what it cancels
         gone = was["appointment"] not in current and first.isoformat() <= was["date"] <= last.isoformat() and was["status"] in STANDING
-        gone = gone and was["appointment"] not in unread
+        # and while the agenda lists one with no id to know it by, any that the list does not show may be that one
+        gone = gone and was["appointment"] not in unread and None not in unread
         # a forgotten person's appointment is remembered without them: there is nobody to tell
         gone = gone and bool(was["address"])
         if gone:

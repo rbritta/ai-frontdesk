@@ -255,7 +255,9 @@ class McpAgenda:
         # `unread`, and is not every other person's reminder
         held, unread = [], []
         for i, a in enumerate(found):
-            known = str(a["id"]) if isinstance(a, dict) and isinstance(a.get("id"), ID) and a["id"] not in ("", True, False) else None
+            # a number, and not a yes or a no, which Python counts as 1 and 0: an agenda's first appointment is 1
+            real = isinstance(a, dict) and isinstance(a.get("id"), ID) and not isinstance(a["id"], bool) and a["id"] != ""
+            known = str(a["id"]) if real else None
             wrong = _unlike(a, BOOKED, f"appointment {known}" if known else f"appointments[{i}]")
             if wrong:
                 unread.append(Unread(known, wrong[0]))
