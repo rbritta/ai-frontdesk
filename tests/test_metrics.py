@@ -145,6 +145,24 @@ def test_the_report_on_the_command_line(tmp_path, clock, capsys):
     assert json.loads(capsys.readouterr().out)["subjects"]["information"]["outcomes"] == {"answered": 1}
 
 
+def test_a_command_that_reads_the_store_does_not_make_one(tmp_path, clock, capsys):
+    """In a folder where the desk never ran, `report` said "No turn on record." and left a store behind, and so
+    did `corrections`, `export` and `forget`: a deployment in the wrong folder read as one nobody had written to."""
+    folder = shutil.copytree(CLINIC, tmp_path / "clinic", ignore=shutil.ignore_patterns(".recall", ".frontdesk"))
+    config = load_config(folder)
+    for command in (["report"], ["report", "--json"], ["corrections"], ["export", "1"], ["forget", "1"], ["forget", "1", "--yes"]):
+        assert main([*command, "--config", str(folder)]) == 1, command
+        said = capsys.readouterr()
+        assert said.out == "" and said.err == f"ai-frontdesk: there is no store at {config.store}: the desk has not run here\n"
+    assert not config.store.parent.exists(), "and none was made"
+    # a store nobody has written to is one: nothing is on record, and each command says so in its own way
+    Store(config.store, clock).close()
+    assert main(["report", "--config", str(folder)]) == 0 and capsys.readouterr().out == "No turn on record.\n"
+    assert main(["corrections", "--config", str(folder)]) == 0 and capsys.readouterr().out == ""
+    for command in ("export", "forget"):
+        assert main([command, "1", "--config", str(folder)]) == 1 and capsys.readouterr().err == "ai-frontdesk: the store has no #1\n"
+
+
 # --- tracing
 
 

@@ -122,7 +122,7 @@ Without `--scripted`, `chat` is the deployment itself, with whoever types as one
 
 ## Numbers and traces
 
-Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in, and so is what the team did with every draft. `ai-frontdesk report` counts them; it calls nothing.
+Every turn is recorded with its outcome, subject, tools, tokens, cost and time, in the SQLite file the conversations live in, and so is what the team did with every draft. `ai-frontdesk report` counts them; it calls nothing. Like `corrections`, `export` and `forget`, it reads the store and never makes one: in a folder where the desk has not run, it says there is no store and ends with 1.
 
 ```sh
 ai-frontdesk report --config examples/clinic --since 2026-03-01     # or --json

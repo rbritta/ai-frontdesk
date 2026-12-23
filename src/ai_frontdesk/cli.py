@@ -249,6 +249,15 @@ def start_of(day: str | None, zone) -> str | None:
     return stamp(datetime.combine(date.fromisoformat(day), time(), tzinfo=zone)) if day else None
 
 
+def unwritten(config) -> bool:
+    """True, and said, when the deployment has no store: the desk has not run there. A command that only reads
+    makes none: an empty one would answer that nobody ever wrote, in a folder that may just be the wrong one."""
+    if config.store.is_file():
+        return False
+    print(f"ai-frontdesk: there is no store at {config.store}: the desk has not run here", file=sys.stderr)
+    return True
+
+
 def corrections(config, since: str | None) -> int:
     """One JSON line per reply the team did not send as written. Reads the store; calls nothing."""
     import json
@@ -256,6 +265,8 @@ def corrections(config, since: str | None) -> int:
     from .corrections import cases
     from .store import Store
 
+    if unwritten(config):
+        return 1
     with Store(config.store) as store:
         for case in cases(store, since):
             print(json.dumps(case, ensure_ascii=False))
@@ -269,6 +280,8 @@ def numbers(config, since: str | None, as_json: bool) -> int:
     from .metrics import render, report
     from .store import Store
 
+    if unwritten(config):
+        return 1
     with Store(config.store) as store:
         found = report(store, since, config)
     print(json.dumps(found, indent=2) if as_json else render(found))
@@ -281,6 +294,8 @@ def export(config, contact_id: int) -> int:
 
     from .store import Store
 
+    if unwritten(config):
+        return 1
     with Store(config.store) as store:
         try:
             found = store.everything_about(contact_id)
@@ -297,6 +312,8 @@ def forget(config, contact_id: int, yes: bool) -> int:
 
     from .store import Store
 
+    if unwritten(config):
+        return 1
     with Store(config.store) as store:
         try:
             found = store.everything_about(contact_id)
