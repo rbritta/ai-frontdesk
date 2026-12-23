@@ -117,6 +117,8 @@ class Sent:
     reply: bool = False
     # for a notice to the team: what it is about, in one line
     what: str = ""
+    # for the template that says an answer waits: the store's row for that answer
+    held: int = 0
 
 
 @dataclass(frozen=True)
@@ -538,9 +540,15 @@ class WhatsApp:
         self._remember(ids, Sent(message.address, message.text, reply=not message.template))
 
     def _hold(self, address: str, text: str) -> None:
-        self.desk.store.hold(self.desk.store.contact(CHANNEL, address).id, text)
-        ids = self.cloud.template(digits(address), self.config.templates[REPLY_WAITING], {})
-        self._remember(ids, Sent(address, text))
+        held = self.desk.store.hold(self.desk.store.contact(CHANNEL, address).id, text)
+        try:
+            ids = self.cloud.template(digits(address), self.config.templates[REPLY_WAITING], {})
+        except WhatsAppError:
+            # nobody told them an answer waits, and the team is told to pass it on: it must not go out on
+            # its own as well, whenever they next write
+            self.desk.store.unhold(held)
+            raise
+        self._remember(ids, Sent(address, text, held=held))
 
     def _remember(self, ids: list[str], sent: Sent) -> None:
         with self._lock:
@@ -579,6 +587,8 @@ class WhatsApp:
                 return
             except WhatsAppError as e:
                 why = f"{why}; and the template that says an answer waits did not go out either: {explain(e.code, str(e))}"
+        if sent.held and not self.desk.store.unhold(sent.held):
+            return  # the template that failed told of an answer that went since, when they wrote: nothing to pass on
         self._lost(CHANNEL, sent.address, sent.text, why)
 
     # --- to the team

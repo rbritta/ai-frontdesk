@@ -599,9 +599,78 @@ def test_an_answer_whatsapp_refused_for_the_day_waits_for_the_person(channel_of,
     answered = f"wamid.out{len(graph.sent)}"
     post(channel, delivery(statuses=(not_delivered(answered),)))
     assert templates_of(graph, ADA) == ["answer_waiting"] and graph.texts(TEAM) == []
+    assert waiting_for(channel) == [ANSWER]
     post(channel, delivery(statuses=(not_delivered(f"wamid.out{len(graph.sent)}"),)))
     assert "a message did not go out" in graph.texts(TEAM)[-1], "the template failing is the team's to know, and is not tried again"
-    assert channel.desk.store.take_held(1) == [ANSWER]
+    assert graph.texts(TEAM)[-1].endswith(f"it is the team's to pass on: {ANSWER}\n> clear #1")
+    assert waiting_for(channel) == [], "and the answer the team was told to pass on would go a second time if it still waited"
+
+
+def waiting_for(channel: WhatsApp, contact: int = 1) -> list[str]:
+    """The texts that wait for a person to write, left where they are."""
+    rows = channel.desk.store._run("SELECT text FROM held WHERE contact_id = ? AND sent_at IS NULL ORDER BY id", contact)
+    return [r["text"] for r in rows]
+
+
+def test_an_answer_stops_waiting_when_the_person_cannot_be_told_it_waits(channel_of, graph, config, clock):
+    """The team is told to pass it on. Still held, it would go out on its own whenever the person next wrote:
+    a second time, and by then perhaps days late."""
+    waiting = settings(graph, templates={"reply_waiting": "answer_waiting"})
+    channel = channel_of(
+        lookup(), [say(ANSWER)], lookup(), [say("You're welcome!")], config=with_mode(config, "information", "draft"), whatsapp=waiting
+    )
+    post(channel, delivery(wrote("What time do you open?")))
+    clock.advance(hours=30)
+    graph.refuse[ADA] = (132015, "Template is paused")
+    post(channel, delivery(wrote("send 1", TEAM)))
+    assert graph.texts(TEAM)[-1] == (
+        f"#1 Ada Byron, note: a message did not go out on WhatsApp (Template is paused): it is the team's to pass on: {ANSWER}\n> clear #1"
+    )
+    assert waiting_for(channel) == []
+    del graph.refuse[ADA]
+    post(channel, delivery(wrote("thanks")))
+    assert graph.texts(ADA) == [config.message("disclosure")], "nothing waited for them: the answer is with the team"
+    assert channel.desk.store.pending_drafts()[0].text == "You're welcome!", "and their new message had its turn"
+    clock.advance(hours=30)
+    post(channel, delivery(wrote("send 2", TEAM)))
+    assert templates_of(graph, ADA)[-1] == "answer_waiting" and waiting_for(channel) == ["You're welcome!"], (
+        "an answer whose template goes out waits as before"
+    )
+
+
+def test_an_answer_refused_for_the_day_whose_template_is_refused_too_is_the_teams_alone(channel_of, graph, config):
+    channel = channel_of(
+        lookup(), [say(ANSWER)], lookup(), [say("You're welcome!")], whatsapp=settings(graph, templates={"reply_waiting": "answer_waiting"})
+    )
+    post(channel, delivery(wrote("What time do you open?")))
+    answered = f"wamid.out{len(graph.sent)}"
+    graph.refuse[ADA] = (132015, "Template is paused")
+    post(channel, delivery(statuses=(not_delivered(answered),)))
+    (note,) = graph.texts(TEAM)
+    assert "more than 24 hours have passed since the person last wrote" in note
+    assert "; and the template that says an answer waits did not go out either: Template is paused): it is the team's to pass on" in note
+    assert note.endswith(f": {ANSWER}\n> clear #1") and waiting_for(channel) == []
+    del graph.refuse[ADA]
+    post(channel, delivery(wrote("thanks")))
+    assert graph.texts(ADA) == [config.message("disclosure"), ANSWER, "You're welcome!"], (
+        "the answer WhatsApp refused is the team's to pass on, and is not sent again behind its back"
+    )
+
+
+def test_a_template_that_fails_after_its_answer_went_is_nothing_to_pass_on(channel_of, graph, config, clock):
+    waiting = settings(graph, templates={"reply_waiting": "answer_waiting"})
+    channel = channel_of(
+        lookup(), [say(ANSWER)], lookup(), [say("You're welcome!")], config=with_mode(config, "information", "draft"), whatsapp=waiting
+    )
+    post(channel, delivery(wrote("What time do you open?")))
+    clock.advance(hours=30)
+    post(channel, delivery(wrote("send 1", TEAM)))
+    template = f"wamid.out{len(graph.sent)}"
+    post(channel, delivery(wrote("thanks")))
+    assert graph.texts(ADA)[-1] == ANSWER, "they wrote, and what waited went"
+    told = graph.texts(TEAM)
+    post(channel, delivery(statuses=(not_delivered(template, code=131026, details="Message undeliverable"),)))
+    assert graph.texts(TEAM) == told, "the answer reached them: the team is not sent to pass it on again"
 
 
 def test_a_message_kept_before_meta_was_answered_is_answered_after_a_restart(channel_of, graph, config, clock):

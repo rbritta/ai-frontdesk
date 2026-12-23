@@ -24,8 +24,14 @@ class Records(Base):
             for i in ids:
                 self._run("DELETE FROM inbox WHERE id = ?", i)
 
-    def hold(self, contact_id: int, text: str) -> None:
-        self._run("INSERT INTO held (contact_id, text, held_at) VALUES (?, ?, ?)", contact_id, text, self._now())
+    def hold(self, contact_id: int, text: str) -> int:
+        """A text that waits for a person to write. Returns the row that keeps it."""
+        return self._run("INSERT INTO held (contact_id, text, held_at) VALUES (?, ?, ?)", contact_id, text, self._now()).lastrowid
+
+    def unhold(self, held_id: int) -> bool:
+        """A text that waited is the team's to pass on instead: it will not go out on its own. False when
+        it already went."""
+        return self._run("DELETE FROM held WHERE id = ? AND sent_at IS NULL", held_id).rowcount == 1
 
     def take_held(self, contact_id: int) -> list[str]:
         """The texts held for a person, oldest first, taken: each is given once."""

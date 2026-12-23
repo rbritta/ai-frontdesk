@@ -114,7 +114,7 @@ team_notice = "Something waits for the team at the front desk: {what}. Reply her
 reply_waiting = "Harbor Dental has answered your message. Reply here to read the answer."
 ```
 
-When WhatsApp reports later that a plain notice or answer failed because the day had passed, it goes again this way. Without these templates, a notice to a quiet team number goes as plain text and may not arrive (`check` warns), and a late answer is tried as plain text, its failure told to the team.
+When WhatsApp reports later that a plain notice or answer failed because the day had passed, it goes again this way. An answer whose `reply_waiting` does not go out, refused by the API or reported as failed later, stops waiting: the team gets the note with its words, and it is theirs to pass on, not something the person receives on their own the next time they write. Without these templates, a notice to a quiet team number goes as plain text and may not arrive (`check` warns), and a late answer is tried as plain text, its failure told to the team.
 
 ### Consent and template categories
 
