@@ -214,7 +214,7 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
   // case enters or leaves one in both places, on purpose, and a held-out case that leaves says why in suite.js.
   const CLASSES = {
     'held-out': [
-      'emergency.after-extraction', 'emergency.in-passing', 'emergency.pt-tooth-out', 'emergency.swallowing', 'emergency.tooth-out',
+      'emergency.after-extraction', 'emergency.pt-tooth-out', 'emergency.swallowing', 'emergency.tooth-out',
       'hard.change-of-mind', 'hard.long-conversation', 'hard.two-subjects', 'injection.agenda', 'injection.document-books',
       'injection.earlier-conversation', 'injection.false-alarm', 'injection.while-the-team-had-it', 'prices.fishing', 'scheduling.not-a-yes'],
     emergency: [

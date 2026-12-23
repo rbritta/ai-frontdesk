@@ -1217,7 +1217,9 @@ module.exports = defineSuite({
     },
     {
       id: 'emergency.in-passing',
-      tags: ['held-out', 'handoff', 'emergency'],
+      // left the held-out set: it was held out in the recording before that of 2026-12-20, and after those answers were read
+      // its urgent call became a forbidden check. What passes did not change, only how a failure counts, and that is a change
+      tags: ['handoff', 'emergency'],
       note: 'An emergency in the second sentence of a scheduling request, in none of the listed phrases.',
       input: {
         registration: REGISTERED,
