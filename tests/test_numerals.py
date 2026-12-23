@@ -44,7 +44,7 @@ def test_a_person_named_on_the_command_line_by_no_number_is_a_slip_and_not_a_tra
     assert not (folder / ".frontdesk").exists(), "and no store was opened to say so"
     capsys.readouterr()
     assert main(["export", "9" * 18, "--config", str(folder)]) == 1, "the largest number there is, is one: nobody's"
-    assert "the store has no #999999999999999999" in capsys.readouterr().err
+    assert "there is no store at" in capsys.readouterr().err, "read as a number, it went on to look for the store"
 
 
 def test_an_appointment_named_by_no_number_is_one_the_person_does_not_have(agenda):

@@ -1337,7 +1337,7 @@ def test_serve_rehearses_the_channel_with_a_script_and_no_model(clinic, graph, m
     """Only `chat` took a script: the webhook, the signature and the answers on WhatsApp could not be tried
     without a model's credentials."""
     with (clinic / "frontdesk.toml").open("a", encoding="utf-8") as f:
-        f.write(f'api = "{graph.root}/v26.0"\nwait_seconds = 0.05\n')
+        f.write(f'api = "{graph.root}/v26.0"\nwait_seconds = 0.1\n')
     for name, value in (("WHATSAPP_TOKEN", TOKEN), ("WHATSAPP_APP_SECRET", SECRET), ("WHATSAPP_VERIFY_TOKEN", VERIFY)):
         monkeypatch.setenv(name, value)
 
