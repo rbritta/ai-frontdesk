@@ -831,6 +831,16 @@ def test_the_stop_of_a_title_ends_no_sentence(ada, title):
         ("Tuesday 16:00. O prefiere 17:00?", False),
         ("Tuesday 16:00. O mejor 17:00?", False),
         ("Tuesday 16:00 en otoño. O 17:00?", False),  # pt-BR
+        ("Hola Ada\nEl Dr. Lund, Tuesday 16:00. O podría 17:00?", False),  # pt-BR
+        ("Hola, Ada, El Dr. Lund, Tuesday 16:00. O podría 17:00?", False),  # pt-BR
+        ("Hola Ada\nLos Angeles, Tuesday 16:00. O podría 17:00?", False),  # pt-BR
+        *((f"{word} Tuesday 16:00. O podría 17:00?", False) for word in ("Mañana,", "Tenemos", "Hay", "Quiere", "Quieres")),  # pt-BR
+        # and an "o" that can only be an "or", with nothing else in Spanish
+        *(
+            (f"Tuesday 16:00. O {offer}?", False)
+            for offer in ("16:30", "a las 17h", "las 17:00", "si no 17:00", "bien 17:00", "mejor 17:00")
+        ),
+        *((f"Tuesday 16:00. O {offer} 17:00?", False) for offer in ("prefieres", "prefiere", "quieres", "quiere")),
         # and a name of Spanish in a text of Portuguese
         ("Terça às 16h, na unidade Las Palmas? O Dr. Lund também tem às 17h.", True),  # pt-BR
         ("Terça às 16h, na rua El Salvador? O Dr. Lund também tem às 17h.", True),  # pt-BR

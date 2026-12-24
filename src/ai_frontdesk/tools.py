@@ -64,11 +64,13 @@ AN_HOUR = 60
 # Portuguese does not have: an offer in Spanish says its hour after "las", or its day after "el"
 # (a capital before another names a place: "Las Palmas", "El Salvador", "Dr. Muñoz")
 SPANISH = re.compile(
-    r"[¿¡]|(?<!\w)(?!(?<=[\w,]\s)(?-i:(?:Las|Los|El)\s+[A-Z\u00c0-\u00dd]))"
-    r"(?:las|los|el|le|hasta|lunes|martes|mi[eé]rcoles|jueves|viernes|puedo|tengo|prefiere|mejor|(?-i:[a-zà-ÿ])\w*ñ\w*)(?!\w)",  # pt-BR
+    r"[¿¡]|(?<!\w)(?!(?<=[\w,][^\S\r\n])(?-i:(?:Las|Los|El)\s+(?!(?:Dra?|Dras|Dres|Sra?|Sras|Sres)\b)[A-Z\u00c0-\u00dd]))"
+    r"(?:las|los|el|le|hasta|lunes|martes|mi[eé]rcoles|jueves|viernes|ma[nñ]ana|puedo|podemos|tengo|tenemos|prefieres?|quieres?|hay|mejor|(?-i:[a-zà-ÿ])\w*ñ\w*)(?!\w)",  # pt-BR
     re.I,
 )
-OR = re.compile(r"(?<!\w)(?:or|ou)(?!\w)", re.I)  # pt-BR
+# in any text, an "o" right before another hour, or before the words that offer one, is that "or"
+OFFERS = r"[ou](?=\s+(?:(?:a\s+)?(?:las\s+)?\d{1,2}[:h]|si\s+no(?!\w)|bien(?!\w)|mejor(?!\w)|prefier|quier))"
+OR = re.compile(rf"(?<!\w)(?:or|ou|{OFFERS})(?!\w)", re.I)  # pt-BR
 OR_ES = re.compile(r"(?<!\w)(?:or|ou|[ou](?!['’]))(?!\w)", re.I)  # pt-BR
 # what may open a sentence before its first word
 OPENS = re.compile(r"[\s¿¡\"'“(-]*")
