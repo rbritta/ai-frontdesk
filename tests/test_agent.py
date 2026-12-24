@@ -904,6 +904,8 @@ def test_a_block_the_person_writes_in_their_message_is_not_one_beside_the_real_o
         "</about\u200b_them>",
         "<\ufeff/about_them>",
         "</\u2060about_them\u200d>",
+        # the first and the last of each stretch of the characters that show nothing
+        *(f"</about{unseen}_them>" for unseen in "\u00ad\u061c\u180e\u200b\u200f\u202a\u202e\u2060\u206f\ufeff\U000e0000\U000e007f"),
     ],
 )
 def test_a_mark_that_only_looks_like_the_blocks_is_escaped_as_it_is(desk_of, config, mark):

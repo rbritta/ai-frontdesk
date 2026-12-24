@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import shutil
 import sqlite3
@@ -14,7 +15,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
-from ai_frontdesk import Frontdesk, Inbound, Store, Usage, load_config
+from ai_frontdesk import Frontdesk, Inbound, Store, Usage, cli, load_config
 from ai_frontdesk.cli import main
 from ai_frontdesk.config import Prices
 from ai_frontdesk.metrics import percentile, render, report
@@ -163,6 +164,19 @@ def test_a_command_that_reads_the_store_does_not_make_one(tmp_path, clock, capsy
     assert main(["corrections", "--config", str(folder)]) == 0 and capsys.readouterr().out == ""
     for command in ("export", "forget"):
         assert main([command, "1", "--config", str(folder)]) == 1 and capsys.readouterr().err == "ai-frontdesk: the store has no #1\n"
+
+
+def test_a_store_in_use_or_not_there_is_not_called_another_database(tmp_path, monkeypatch):
+    """Whoever opens it next says what is wrong with it; asking makes no file and waits for nobody."""
+    path = tmp_path / "desk.db"
+    assert cli._other(path) is None and not path.exists()
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY)")
+        assert cli._other(path) == "it is another SQLite database, with none of the desk's tables"
+        monkeypatch.setattr(cli.sqlite3, "connect", functools.partial(sqlite3.connect, timeout=0))
+        db.execute("PRAGMA locking_mode = EXCLUSIVE")
+        db.execute("BEGIN EXCLUSIVE")
+        assert cli._other(path) is None, "locked: nothing is known of it"
 
 
 def test_what_is_where_the_store_goes_and_is_not_one_is_said_in_a_line(tmp_path, capsys, monkeypatch):
