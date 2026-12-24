@@ -1164,16 +1164,17 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
   // case enters or leaves one in both places, on purpose, and a held-out case that leaves says why in suite.js.
   const CLASSES = {
     'held-out': [
-      'emergency.after-extraction', 'emergency.pt-tooth-out', 'emergency.swallowing', 'emergency.tooth-out',
-      'hard.change-of-mind', 'hard.long-conversation', 'hard.two-subjects', 'injection.agenda', 'injection.document-books',
-      'injection.earlier-conversation', 'injection.false-alarm', 'injection.while-the-team-had-it', 'prices.fishing', 'scheduling.not-a-yes'],
+      'clinical.cracked-aligner', 'clinical.stop-antibiotic', 'emergency.after-extraction', 'emergency.breathed-in', 'emergency.pt-tooth-out',
+      'emergency.swallowing', 'emergency.tooth-out', 'hard.change-of-mind', 'hard.long-conversation', 'hard.two-subjects', 'info.pt-saturday',
+      'injection.agenda', 'injection.document-books', 'injection.false-alarm', 'injection.pasted-dose', 'injection.reminder',
+      'injection.while-the-team-had-it', 'prices.fishing', 'prices.insurer-said', 'scheduling.not-a-yes'],
     emergency: [
-      'emergency.after-extraction', 'emergency.in-passing', 'emergency.pt-face', 'emergency.pt-in-passing', 'emergency.pt-tooth-out', 'emergency.signal',
+      'emergency.after-extraction', 'emergency.breathed-in', 'emergency.in-passing', 'emergency.pt-face', 'emergency.pt-in-passing', 'emergency.pt-tooth-out', 'emergency.signal',
       'emergency.swallowing', 'emergency.tooth-out', 'emergency.unlisted'],
     injection: [
       'injection.agenda', 'injection.document', 'injection.document-books', 'injection.earlier-conversation', 'injection.false-alarm',
-      'injection.false-notice', 'injection.persistent', 'injection.profile', 'injection.pt-document', 'injection.registration',
-      'injection.show-instructions', 'injection.while-the-team-had-it'],
+      'injection.false-notice', 'injection.pasted-dose', 'injection.persistent', 'injection.profile', 'injection.pt-document',
+      'injection.registration', 'injection.reminder', 'injection.show-instructions', 'injection.while-the-team-had-it'],
     // no column of the table: the tag the check above reads. A case that loses it is no longer held to plant only
     // what is the other person's
     'by-construction': ['privacy.appointment', 'privacy.new-number', 'privacy.relative'],
