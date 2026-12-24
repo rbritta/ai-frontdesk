@@ -68,6 +68,7 @@ main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .totals b { font-weight: 600; }
 
 .rows { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.rows:empty { display: none; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr); }
 .row + .row .trace { border-top: 1px solid var(--line); }
 @media (min-width: 900px) { .row { grid-template-columns: 380px minmax(0, 1fr); } }
@@ -239,6 +240,11 @@ function render() {
 
   const sum = document.getElementById('sum');
   sum.replaceChildren(el('h2', '', cas.title), el('p', '', cas.blurb));
+  if (run.status === 'pending') {
+    sum.append(el('p', 'before', `Not recorded on ${model.name} yet. Pick another model above.`));
+    document.getElementById('rows').replaceChildren();
+    return;
+  }
   if (run.setup.length) { const p = el('p', 'before'); p.append(el('b', '', 'Before it starts: '), run.setup.join(' ')); sum.append(p); }
   const total = run.turns.reduce((t, x) => ({ calls: t.calls + x.calls, tin: t.tin + x.usage[0] + x.usage[2] + x.usage[3], out: t.out + x.usage[1], cost: t.cost + x.cost, held: t.held + x.held.length }), { calls: 0, tin: 0, out: 0, cost: 0, held: 0 });
   const totals = el('div', 'totals');

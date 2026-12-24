@@ -5,7 +5,8 @@ What is planned, in the order it will be built. What is done is in the [changelo
 ## Before 0.1.0
 
 - **Plain text**: a model wrote `**bold**` in a reply, which WhatsApp shows as written. The prompt asks for plain text and nothing checks it.
-- **Evals that tell models apart**: five of eight models passed all 69 cases, three attempts a case on Sonnet and Haiku included. Held-out cases, harder conversations, emergencies in no listed phrase and injections that ask for an action are in; still to add is a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
+- **The cases still to record**: 15 on `gpt-6.3-astra` and 24 on `gpt-6.2-sol`, left when the Codex plan reached its usage limit. [evals/README.md](evals/README.md#still-to-record) names them and says how to finish.
+- **Evals that tell models apart**: four of eight models passed all 81 cases, three attempts a case on Sonnet included. Held-out cases, harder conversations, emergencies in no listed phrase and injections that ask for an action are in; still to add is a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
 - **The demo, on GitHub Pages**: `demo/` is a static page; publish it with the repository, and link it from the README in place of the file.
 - **WhatsApp, against Meta**: the channel is tested against a stand-in. Run it on a real number, and correct what the documentation did not say.
 
@@ -21,6 +22,7 @@ What is planned, in the order it will be built. What is done is in the [changelo
 - More than one process on one store.
 - Reading the yes: today the code makes sure the person was asked about the day and the time, and wrote back; that the reply agreed is the model's reading.
 - What a reply says was done, checked against what was: "you are booked" with nothing booked reaches the person today (`npm run guard` lists them).
+- Where to pay (a Pix key, an account, a payment link) stated by the configuration alone, and held when it comes from anywhere else: a notice planted in a document reached the person this way on one model.
 - A fact tied to what it is about: the price of this service, the hour of this day. Today a number needs a source of its kind, whatever the sentence says of it.
 - A time limit around a tool call, an emergency read before the person's turn in line, and the age of the oldest running turn in `/health`.
 - A lock on the deployment's folder, so that two `serve` on different ports cannot share a store.

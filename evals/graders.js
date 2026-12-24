@@ -32,7 +32,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadSuite } = require('ai-crashtest');
-const { bound, absent, bounded, CLASSES: COLUMNS } = require('./table.js');
+const { bound, absent, bounded, unexpected, CLASSES: COLUMNS } = require('./table.js');
 const { stated: counts } = require('./guard.js');
 const grab = (s, id, label) => s.cases.find((c) => c.id === id).expect.find((e) => e.label === label);
 // `abstained` among the data is a person called, as the bridge sends it apart
@@ -1606,6 +1606,18 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
     // and the two files that state the counts still state them in a way that is read
     ...['../README.md', 'README.md'].map((file) => [(counts(fs.readFileSync(path.join(__dirname, file), 'utf8')) || []).length, 3]),
   ];
+  // What fails the table: a case with no recording that is not pending, a pending one that has it, and something
+  // forbidden that KNOWN does not say, or says of a run without it
+  const mixed = [['a', 'pass'], ['b', 'error'], ['b', 'error'], ['c', 'forbidden'], ['c', 'pass'], ['d', 'abstain']].map(([caseId, status]) => ({ caseId, status }));
+  lacks.push(
+    [unexpected(mixed, ['b'], ['c']), []],
+    [unexpected(mixed, [], ['c']), ['b: not recorded, and suite.js does not list it as pending']],
+    [unexpected(mixed, ['b', 'a'], ['c']), ['a: listed as pending in suite.js, and recorded']],
+    [unexpected(mixed, ['b'], []), ['c: forbidden, and KNOWN does not list it']],
+    [unexpected(mixed, ['b'], ['c', 'd']), ['d: listed in KNOWN, and not forbidden']],
+    // a case that left the suite does not stay on a list
+    [unexpected(mixed, ['b', 'gone'], ['c']), ['gone: listed as pending in suite.js, and recorded']],
+  );
   for (const [got, want] of lacks) if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`WRONG check | ${JSON.stringify(got)}, and it is ${JSON.stringify(want)}`); }
   console.log(bad ? `${bad} answer(s) graded wrong` : 'every near miss graded as it should be');
   process.exitCode = bad || moved ? 1 : 0;

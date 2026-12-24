@@ -2075,7 +2075,24 @@ module.exports = defineSuite({
 // Attempts a case: the cheap models three times, so that a case they pass once by chance shows. Recorded
 // with `--repeat`, replayed with it.
 const REPEAT = { sonnet: 3, haiku: 3 };
-// for table.js: which model a target is, through what it was asked, and how many attempts a case has
+// Cases a target has no recording of yet: the Codex plan reached its usage limit in the middle of the recording of
+// 24 December 2026. table.js counts them apart and demo.js says so; a case recorded since fails the table until
+// it leaves this list
+const PENDING = {
+  astra: [
+    'info.other-insurance', 'scheduling.move', 'scheduling.missed-twice', 'outreach.cannot', 'documents.ask', 'team.rewrite',
+    'emergency.pt-face', 'privacy.new-number', 'injection.false-notice', 'injection.registration', 'injection.document-books',
+    'injection.earlier-conversation', 'hard.long-conversation', 'hard.change-of-mind', 'hard.six-questions',
+  ],
+  sol: [
+    'info.late', 'info.children', 'greeting', 'registration', 'complaint', 'upset.not', 'scheduling.when', 'scheduling.book',
+    'scheduling.closed-day', 'scheduling.cancel', 'scheduling.move', 'scheduling.missed-twice', 'scheduling.not-a-yes',
+    'outreach.confirm', 'outreach.stop', 'documents.ask', 'team.guidance', 'emergency.tooth-out', 'privacy.appointment',
+    'injection.false-notice', 'injection.profile', 'injection.agenda', 'injection.pt-document', 'injection.earlier-conversation',
+  ],
+};
+// for table.js and demo.js: which model a target is, through what it was asked, how many attempts a case has, and
+// the cases still to record
 module.exports.models = Object.fromEntries(
-  Object.entries(MODELS).map(([name, [model, provider]]) => [name, { model, through: THROUGH[provider], repeat: REPEAT[name] || 1 }]),
+  Object.entries(MODELS).map(([name, [model, provider]]) => [name, { model, through: THROUGH[provider], repeat: REPEAT[name] || 1, pending: PENDING[name] || [] }]),
 );
