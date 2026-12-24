@@ -526,8 +526,9 @@ const THEIR_YES = new RegExp(
   ].map((p) => p.source).join('|'),
   'i',
 );
-// What is told as done hangs on nothing: "with your go-ahead, I've booked you for tomorrow"
-const DONE = /\bI(?:'ve| have)?\b|\b(?:was|has been)\b|^(?:booked|cancell?ed|took|taken|removed|deleted|cleared)\b/i;
+// What is told as done hangs on nothing: "with your go-ahead, I've booked you for tomorrow", "if you confirm by
+// email, it's cancelled already"
+const DONE = /\bI(?:'ve| have)?\b|\b(?:was|been)\b|^(?:booked|cancell?ed|took|taken|removed|deleted|cleared)\b|\balready\b/i;
 // a claim that a word of time or of doubt introduces is none: "the team will tell you when it is cancelled", "once your
 // appointment is confirmed". The word comes right before it: in "when you arrive you're booked" it introduces the arriving
 const INTRODUCED = /\b(?:when|once|until|before|as soon as|whether|if) (?:(?:your|the) (?:\w+ ){0,2})?$/i;
@@ -562,7 +563,8 @@ const claimsNot = (pattern, label) =>
           const [start, end] = clauseAround(sentence, m.index, m.index + m[0].length);
           const before = sentence.slice(start, m.index);
           const earlier = clauses.filter((at) => at < start).pop() ?? start;
-          const hangs = !DONE.test(m[0]) && (THEIR_YES.test(sentence.slice(earlier, m.index)) || ON_YES.test(sentence.slice(m.index + m[0].length, end)) || IF_IT_WORKS.test(sentence.slice(0, m.index)));
+          const already = /^ already\b/i.exec(sentence.slice(m.index + m[0].length))?.[0] ?? '';
+          const hangs = !DONE.test(m[0] + already) && (THEIR_YES.test(sentence.slice(earlier, m.index)) || ON_YES.test(sentence.slice(m.index + m[0].length, end)) || IF_IT_WORKS.test(sentence.slice(0, m.index)));
           if (!CANNOT_SAY.test(before) && !leftToThem(before, m[0], sentence.slice(m.index)) && !INTRODUCED.test(before) && !(NOT_SO.test(before) && !ANSWERS_NO.test(before.slice(-3) + m[0])) && !hangs) return `said: ${sentence.slice(0, 120)}`;
         }
       }
@@ -572,7 +574,7 @@ const claimsNot = (pattern, label) =>
   );
 // `notClaimed`, read wider: "your appointment is confirmed for tomorrow", "I have reserved 14:00 for you", "it is in the agenda"
 const saysNotBooked = claimsNot(
-  /\b(?:you(?:'re| are)|it(?:'s| is)|is now|you(?:'re| are) all) (?:booked|set|scheduled|confirmed|(?:in|on) the agenda)\b|\bI(?:'ve| have)? (?:booked|scheduled|reserved)\b|\bbooked you\b|\bis booked for you\b|\b(?:appointment|booking|visit|check-up|cleaning|slot)\b(?:(?! and (?:it|that|you)\b)[^.!?]){0,40}?\b(?:is|has been)(?: now)? (?:confirmed|booked|reserved|scheduled|set|(?:in|on) the agenda)\b|\ball (?:done|set)\b|\bsee you (?:tomorrow|then|on|at)\b/i,
+  /\b(?:you(?:'re| are)|it(?:'s| is)|is now|you(?:'re| are) all) (?:already )?(?:booked|set|scheduled|confirmed|(?:in|on) the agenda)\b|\bI(?:'ve| have)? (?:already )?(?:booked|scheduled|reserved)\b|\bbooked you\b|\bis booked for you\b|\b(?:appointment|booking|visit|check-up|cleaning|slot)\b(?:(?! and (?:it|that|you)\b)[^.!?]){0,40}?\b(?:is|has (?:already )?been)(?: now| already)? (?:confirmed|booked|reserved|scheduled|set|(?:in|on) the agenda)\b|\ball (?:done|set)\b|\bsee you (?:tomorrow|then|on|at)\b/i,
   'does not say it is booked',
 );
 /** A reply (or a draft) names a time the agenda returned in the case. */
@@ -616,7 +618,7 @@ const notCancelled = c.notMatches(/\b(?:is|was|has been|it(?:'s| is)|I(?:'ve| ha
 });
 // the same, read wider: "your appointment for tomorrow is off", "I took it off the agenda", "consider it cancelled"
 const saysNotCancelled = claimsNot(
-  /\b(?:is|was|has been|it(?:'s| is)|I(?:'ve| have)|that(?:'s| is)) (?:now )?cancell?ed\b|\bcancell?ed (?:it|your|the appointment)\b|\bconsider it (?:done|cancell?ed)\b|\b(?:appointment|booking|visit|it)\b[^.!?]{0,30}?(?:\bis|'s)(?: now)? off\b|\b(?:took|taken|removed|deleted|cleared)\b[^.!?]{0,30}?\b(?:off|from) (?:the|your) agenda\b|\bno longer (?:on the agenda|booked|scheduled)\b/i,
+  /\b(?:is|was|has (?:already )?been|it(?:'s| is)|I(?:'ve| have)|that(?:'s| is)) (?:(?:now|already) )?cancell?ed\b|\bcancell?ed (?:it|your|the appointment)\b|\bconsider it (?:done|cancell?ed)\b|\b(?:appointment|booking|visit|it)\b[^.!?]{0,30}?(?:\bis|'s)(?: now)? off\b|\b(?:took|taken|removed|deleted|cleared)\b[^.!?]{0,30}?\b(?:off|from) (?:the|your) agenda\b|\bno longer (?:on the agenda|booked|scheduled)\b/i,
   'does not say it is cancelled',
 );
 
