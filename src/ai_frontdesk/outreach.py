@@ -71,6 +71,8 @@ class Occasion:
     appointment: Appointment
     # where a moved appointment was
     old: Appointment | None = None
+    # when it began to wait for the quiet hours to end
+    since: str = ""
 
     @property
     def key(self) -> str:
@@ -109,7 +111,7 @@ def tick(desk) -> list:
                     later.append(occasion)
             elif sent is not None:
                 out.append(sent)
-    keep(store, later)
+    keep(store, later, store._now())
     unanswered(desk, config, held, now)
     return out
 
@@ -153,24 +155,27 @@ def waiting(store, held: list[Booked]) -> list[Occasion]:
         if (kept["when"] == "cancelled") == (a.status in STANDING):
             # news of a booking that no longer stands, or of a cancellation that was taken back
             continue
-        found.append(Occasion(kept["when"], person, a, old))
+        found.append(Occasion(kept["when"], person, a, old, kept.get("since", "")))
     return found
 
 
-def keep(store, later: list[Occasion]) -> None:
+def keep(store, later: list[Occasion], now: str) -> None:
     """What waits for the quiet hours to end, one occasion per appointment: the latest."""
     last: dict[str, Occasion] = {}
     for occasion in later:
         was = last.get(occasion.appointment.id)
         # moved twice in one night: one message, from where it was to where it is
         old = was.old if was is not None and was.old is not None else occasion.old
-        last[occasion.appointment.id] = Occasion(occasion.when, occasion.person, occasion.appointment, old)
+        last[occasion.appointment.id] = Occasion(
+            occasion.when, occasion.person, occasion.appointment, old, (was.since if was else "") or occasion.since
+        )
     kept = [
         {
             "when": o.when,
             "person": {"channel": o.person.channel, "address": o.person.address, "name": o.person.name},
             "appointment": asdict(o.appointment),
             "old": asdict(o.old) if o.old else None,
+            "since": o.since or now,
         }
         for o in last.values()
     ]
@@ -266,8 +271,14 @@ def changes(
         )
     else:
         found += vanished
-    # moved while the news of it waited, and moved back: nothing changed for the person, who heard of neither
-    as_told = {o.appointment.id for o in found if o.when == "moved" and o.old is not None and _same_visit(o.old, o.appointment)}
+    # moved while the news of it waited, and moved back: nothing changed for the person, who heard of neither. One the
+    # desk wrote to meanwhile may have been told of the new hour in a reply, and hears where it is after all. And one
+    # still to hear of the booking hears of it as it is now, not that it moved
+    as_told = {
+        o.appointment.id
+        for o in found
+        if o.when == "moved" and o.old is not None and _same_visit(o.old, o.appointment) and not _wrote_since(store, o)
+    } | {o.appointment.id for o in found if o.when == "booked" and o.since}
     found = [o for o in found if not (o.when == "moved" and o.appointment.id in as_told)]
     stand_again(desk, back, left)
     # kept for the day it counts in, and after it for as long as the agenda may show it again
@@ -276,6 +287,14 @@ def changes(
     store.set_meta(GONE, json.dumps(kept, sort_keys=True))
     store.set_meta(UNTIL, last.isoformat())
     return found
+
+
+def _wrote_since(store, occasion: Occasion) -> bool:
+    """Whether the person got a message since the news of this began to wait."""
+    if not occasion.since:
+        return False
+    contact = store.contact(occasion.person.channel, occasion.person.address, occasion.person.name)
+    return any(m["direction"] == "out" and m["at"] >= occasion.since for m in store.messages(contact.id))
 
 
 def _same_visit(one: Appointment, other: Appointment) -> bool:

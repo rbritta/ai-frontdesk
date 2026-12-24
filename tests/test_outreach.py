@@ -782,6 +782,65 @@ def test_one_moved_and_moved_back_in_the_quiet_hours_is_no_news_in_the_morning(w
     assert ["11:30" in o.text for o in moves("11:30")] == [True], "moved for good, it is told"
 
 
+@pytest.mark.parametrize("column, value", [("date", "2026-03-05"), ("professional", "Dr. Mara Quinn")])
+def test_one_back_at_its_hour_on_another_day_or_with_someone_else_is_told(week, agenda, clock, column, value):
+    clock.advance(hours=13)
+    week.tick()
+    agenda._db.execute("UPDATE appointments SET time = '11:30' WHERE id = 12")
+    clock.advance(minutes=5)
+    assert week.tick() == [], "kept for the morning"
+    agenda._db.execute(f"UPDATE appointments SET time = '10:30', {column} = ? WHERE id = 12", (value,))
+    clock.advance(hours=10)
+    assert len([o for o in week.tick() if o.template == "moved"]) == 1
+
+
+@pytest.mark.parametrize("moves", [[], ["11:30"], ["11:30", "10:30"]])
+@pytest.mark.parametrize("passes", [True, False])
+def test_one_booked_and_moved_in_the_quiet_hours_is_told_as_booked_where_it_is(desk_of, config, agenda, clock, moves, passes):
+    """The move took the place of the booking the person had not heard of, and moved back it was no news at all."""
+    rules = (OutreachRule(when="booked", message="booked", mode="autonomous"), *config.outreach.rules)
+    messages = {**config.messages, "booked": "Hi {first_name}! You are booked: {service} at {time}."}
+    desk = desk_of(
+        config=dataclasses.replace(config, messages=messages, outreach=dataclasses.replace(config.outreach, rules=rules)), agenda=agenda
+    )
+    desk.tick()
+    clock.advance(hours=13)
+    desk.tick()
+    a = agenda.book(Person("console", "+77", "Zoe Novak"), "Follow-up", "2026-03-04", "10:30", "Dr. Theo Lund")
+    clock.advance(minutes=5)
+    assert desk.tick() == [], "kept for the morning"
+    for at in moves:
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = ?", (at, int(a.id[1:])))
+        clock.advance(minutes=5)
+        assert not passes or desk.tick() == []
+    clock.advance(hours=10)
+    told = [(o.template, o.text) for o in desk.tick() if o.template in ("booked", "moved")]
+    assert [t for t, _ in told] == ["booked"] and (moves or ["10:30"])[-1] in told[0][1]
+    clock.advance(minutes=5)
+    assert [o for o in desk.tick() if o.template in ("booked", "moved")] == []
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_one_moved_back_after_the_person_was_told_the_new_hour_in_a_reply_is_told(desk_of, agenda, clock, asked):
+    script = (
+        [call("route", subject="scheduling"), call("my_appointments")],
+        [say("It is on Wednesday, March 4, at 11:30 with Dr. Theo Lund.")],
+    )
+    desk = desk_of(*script, agenda=agenda)
+    a = agenda.book(Person("console", "+77", "Zoe Novak"), "Follow-up", "2026-03-04", "10:30", "Dr. Theo Lund")
+    desk.tick()
+    clock.advance(hours=13)
+    desk.tick()
+    for at in ("11:30", "10:30"):
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = ?", (at, int(a.id[1:])))
+        clock.advance(minutes=5)
+        assert desk.tick() == []
+        if asked and at == "11:30":
+            assert "11:30" in desk.receive(Inbound("+77", "What time is my appointment on Wednesday?"))[-1].text
+    clock.advance(hours=10)
+    assert ["10:30" in o.text for o in desk.tick() if o.template == "moved"] == ([True] if asked else [])
+
+
 def test_a_move_that_waits_for_the_morning_is_no_cancellation_among_too_many(week, agenda, clock, monkeypatch):
     shown = showing(agenda, monkeypatch)
     clock.advance(hours=13)
