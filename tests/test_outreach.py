@@ -848,6 +848,22 @@ def test_one_moved_back_after_the_person_was_told_the_new_hour_is_told_from_it(d
     assert all("at 10:30" in text and "at 11:30)" in text for text in moved), "where it is now, and the hour they were told"
 
 
+def test_one_told_in_a_reply_then_moved_again_and_moved_back_is_told(week, agenda, clock):
+    """What waits keeps the time it began to: the reply came after the first move and before the second."""
+    clock.advance(hours=13)
+    week.tick()
+    for at in ("11:30", "12:00", "10:30"):
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = 12", (at,))
+        clock.advance(minutes=5)
+        assert week.tick() == [], "kept for the morning"
+        if at == "11:30":
+            week.say(week.store.contact("console", "+21"), "We moved you to 11:30 on Wednesday.")
+            clock.advance(minutes=5)
+            week.tick()
+    clock.advance(hours=10)
+    assert ["10:30" in o.text for o in week.tick() if o.template == "moved"] == [True]
+
+
 @pytest.mark.parametrize("to", ["10:30", "14:00"])
 def test_one_the_person_moved_with_the_desk_while_the_news_waited_is_no_news(desk_of, agenda, clock, to):
     """They were told in the morning that "we had to move" what they had moved themselves."""
