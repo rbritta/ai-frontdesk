@@ -133,7 +133,7 @@ After a long silence, past a size, or when the configuration changes, the next m
 
 ## Models and cost
 
-The default is `claude-opus-5-5` at effort `medium`; `[model]` changes both. A model is one call, `respond(system, tools, messages)`, and three providers ship with the package:
+The default is `claude-opus-5-6` at effort `medium`; `[model]` changes both. A model is one call, `respond(system, tools, messages)`, and three providers ship with the package:
 
 - `anthropic`, the default, asks Claude through the Messages API. Requests cache the system prompt, the tools and the conversation so far, and on the models that support it a request the safety classifiers decline is retried on another model within the same call (`fallbacks = false` turns that off).
 - `claude-agent-sdk` asks Claude through Claude Code, by the Claude Agent SDK, signed in the way Claude Code is on that machine. The connector takes one model reply at a time from it, with the front desk's prompt in the place of Claude Code's and the front desk's tools as the model's own functions.

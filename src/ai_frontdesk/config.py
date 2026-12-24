@@ -178,7 +178,7 @@ class Prices:
 
 @dataclass(frozen=True)
 class ModelConfig:
-    name: str = "claude-opus-5-5"
+    name: str = "claude-opus-5-6"
     effort: str = "medium"
     max_tokens: int = 2048
     # on a model that has them, a request its safety classifiers decline is retried on another model
@@ -589,7 +589,7 @@ def parse_config(data: dict, root: str | os.PathLike) -> Config:
         _only(p, keys, "[model] prices")
         prices = Prices(**{k: _number(p, k, "[model] prices", None, float, 0) for k in keys})
     model = ModelConfig(
-        name=_text(m, "name", "[model]", "claude-opus-5-5"),
+        name=_text(m, "name", "[model]", "claude-opus-5-6"),
         effort=effort,
         max_tokens=_number(m, "max_tokens", "[model]", 2048, int, 256),
         fallbacks=_flag(m, "fallbacks", "[model]", True),

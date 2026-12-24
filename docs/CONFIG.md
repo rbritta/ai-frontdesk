@@ -57,7 +57,7 @@ What a new person is asked, one table per field, in order. The agent collects it
 | Key | Default | |
 |---|---|---|
 | `provider` | `anthropic` | `anthropic` (the Messages API), `claude-agent-sdk` (Claude Code and its login) or `codex` (a GPT model through the Codex CLI, for evals). See [MODELS.md](MODELS.md). |
-| `name` | `claude-opus-5-5` | The model. Required with `codex`. |
+| `name` | `claude-opus-5-6` | The model. Required with `codex`. |
 | `effort` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`. |
 | `max_tokens` | `2048` | The longest reply, in tokens (256 or more). |
 | `fallbacks` | `true` | On the API, a request the safety classifiers decline is tried on another model within the same call. |

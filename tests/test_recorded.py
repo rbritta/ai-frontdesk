@@ -105,14 +105,14 @@ def test_the_cassette_is_a_readable_diff_and_keeps_what_others_recorded(tmp_path
 
 def test_prices_are_the_recorded_models(tmp_path):
     assert RecordedModel(tmp_path / "m.json", name="claude-haiku-5-5").prices() == PRICES["claude-haiku-5-5"]
-    assert RecordedModel(tmp_path / "m.json", name="claude-opus-5-5").prices("claude-opus-4-8") == PRICES["claude-opus-4-8"]
+    assert RecordedModel(tmp_path / "m.json", name="claude-opus-5-6").prices("claude-opus-4-8") == PRICES["claude-opus-4-8"]
     assert RecordedModel(tmp_path / "m.json", ScriptedModel(prices=PRICES["claude-opus-5"])).prices() == PRICES["claude-opus-5"]
 
 
 def test_a_replay_can_be_told_what_the_recorded_path_charges(tmp_path):
-    hour = replace(PRICES["claude-opus-5-5"], cache_write=8.0)
-    replay = RecordedModel(tmp_path / "m.json", name="claude-opus-5-5", prices=hour)
-    assert replay.prices() == replay.prices("claude-opus-5-5") == hour
+    hour = replace(PRICES["claude-opus-5-6"], cache_write=8.0)
+    replay = RecordedModel(tmp_path / "m.json", name="claude-opus-5-6", prices=hour)
+    assert replay.prices() == replay.prices("claude-opus-5-6") == hour
     assert replay.prices("claude-opus-4-8") == PRICES["claude-opus-4-8"], "another model keeps its own"
     asked = RecordedModel(tmp_path / "m.json", ScriptedModel(prices=PRICES["claude-opus-5"]), prices=hour)
     assert asked.prices() == PRICES["claude-opus-5"], "a model that is asked answers for itself"
@@ -404,8 +404,8 @@ def test_the_bridge_reads_the_case_as_utf8_whatever_the_console_uses(bridge, mon
 def test_a_recording_asks_the_provider_the_target_names(bridge, config, monkeypatch, tmp_path):
     from ai_frontdesk import AgentSdkModel, CodexModel
 
-    claude = bridge.asked(config, "claude-sonnet-5-5", "claude-agent-sdk")
-    assert isinstance(claude, AgentSdkModel) and (claude.name, claude.config.effort) == ("claude-sonnet-5-5", config.model.effort)
+    claude = bridge.asked(config, "claude-sonnet-5-6", "claude-agent-sdk")
+    assert isinstance(claude, AgentSdkModel) and (claude.name, claude.config.effort) == ("claude-sonnet-5-6", config.model.effort)
     monkeypatch.delenv("FRONTDESK_CODEX", raising=False)
     monkeypatch.delenv("FRONTDESK_CODEX_HOME", raising=False)
     gpt = bridge.asked(config, "gpt-6.2-sol", "codex")

@@ -18,7 +18,7 @@ sourced_terms = [
 ]
 
 [model]
-name = "claude-opus-5-5"
+name = "claude-opus-5-6"
 effort = "medium"
 # provider = "claude-agent-sdk"   # Claude through Claude Code and the login it has, instead of the API (docs/MODELS.md)
 

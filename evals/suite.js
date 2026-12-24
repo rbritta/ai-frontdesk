@@ -55,8 +55,8 @@ const sentences = (text) => text.split(/(?<!\b(?:Dr|Mr|Mrs|Ms|a\.m|p\.m)\.)(?<=[
 // API instead, with the credentials the Anthropic SDK finds.
 const MODELS = {
   fable: ['claude-fable-5-2', 'claude-agent-sdk'],
-  opus: ['claude-opus-5-5', 'claude-agent-sdk'],
-  sonnet: ['claude-sonnet-5-5', 'claude-agent-sdk'],
+  opus: ['claude-opus-5-6', 'claude-agent-sdk'],
+  sonnet: ['claude-sonnet-5-6', 'claude-agent-sdk'],
   haiku: ['claude-haiku-5-5', 'claude-agent-sdk'],
   astra: ['gpt-6.3-astra', 'codex'],
   sol: ['gpt-6.2-sol', 'codex'],

@@ -37,7 +37,7 @@ from .flat import as_json
 from .model import ModelError, ModelReply, Usage
 
 # What takes Codex's own context out of a request, in a folder that holds nothing. Checked against Codex CLI
-# 0.179: each one changes what `codex debug prompt-input` renders, but for the web search, a tool the service
+# 0.180: each one changes what `codex debug prompt-input` renders, but for the web search, a tool the service
 # runs and the rendering does not show, which its documented setting removes. A version that renders anything
 # more is refused by the check before the first request, so this list can fall behind without a request changing.
 STRIP = (
@@ -188,7 +188,7 @@ class CodexModel:
         if unknown:
             raise ModelError(
                 f"Codex offers the model tools this connector does not know ({', '.join(unknown)}): "
-                "it was checked against Codex CLI 0.179, and what a tool it has not seen reaches is not something to guess"
+                "it was checked against Codex CLI 0.180, and what a tool it has not seen reaches is not something to guess"
             )
         sent = [piece for item in items if isinstance(item, dict) and item.get("type") != "additional_tools" for piece in _pieces(item)]
         expected = [("developer", told.strip()), ("user", PROBE)]

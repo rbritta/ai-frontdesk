@@ -34,7 +34,7 @@ body:
     attributes:
       label: Environment
       description: Python version, OS, the model, and the channel (console or WhatsApp).
-      placeholder: Python 3.13, Ubuntu 24.04, claude-opus-5-5, console
+      placeholder: Python 3.13, Ubuntu 24.04, claude-opus-5-6, console
   - type: textarea
     id: more
     attributes:

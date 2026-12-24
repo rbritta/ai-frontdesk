@@ -87,7 +87,7 @@ class ClaudeCode:
                     "max_tokens": 128000,
                     "output_config": {"effort": options["effort"]},
                     "system": [
-                        {"type": "text", "text": f"{BILLING} cc_version=2.1.353; cc_entrypoint=sdk-py;"},
+                        {"type": "text", "text": f"{BILLING} cc_version=2.1.357; cc_entrypoint=sdk-py;"},
                         {"type": "text", "text": IDENTITY},
                         {"type": "text", "text": told},
                         *self.system,
@@ -193,10 +193,10 @@ def test_the_cost_is_what_the_tokens_cost_on_the_api():
     model = model_of(ClaudeCode())
     # the list price, with the cache written at the rate Claude Code asks for: an hour, twice the input price
     assert model.prices() == Prices(input=0.10, output=0.50, cache_read=0.01, cache_write=0.20)
-    assert model.prices("claude-opus-5-5").cache_write == 8.0 and model.prices("gpt-6.2-sol") is None
+    assert model.prices("claude-opus-5-6").cache_write == 8.0 and model.prices("gpt-6.2-sol") is None
     own = Prices(input=1, output=2, cache_read=0, cache_write=0)
     priced = model_of(ClaudeCode(), ModelConfig(name="claude-haiku-5-5", provider="claude-agent-sdk", prices=own))
-    assert priced.prices() == own and priced.prices("claude-haiku-5-5") == own and priced.prices("claude-opus-5-5").input == 4.0
+    assert priced.prices() == own and priced.prices("claude-haiku-5-5") == own and priced.prices("claude-opus-5-6").input == 4.0
 
 
 # --- what a run is given
@@ -206,7 +206,7 @@ def test_claude_code_is_given_the_desks_prompt_and_tools_and_nothing_of_its_own(
     claude = ClaudeCode([say("ok")])
     model_of(
         claude,
-        ModelConfig(name="claude-sonnet-5-5", provider="claude-agent-sdk", effort="low"),
+        ModelConfig(name="claude-sonnet-5-6", provider="claude-agent-sdk", effort="low"),
         command="/opt/claude/bin/claude",
         timeout=45,
     ).respond(system="  You are the front desk of Harbor Dental.  ", tools=TOOLS, messages=HELLO)
@@ -217,7 +217,7 @@ def test_claude_code_is_given_the_desks_prompt_and_tools_and_nothing_of_its_own(
     )
     options = run["options"]
     assert (options["model"], options["effort"], options["command"], run["timeout"]) == (
-        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
         "low",
         "/opt/claude/bin/claude",
         45,
@@ -230,7 +230,7 @@ def test_claude_code_is_given_the_desks_prompt_and_tools_and_nothing_of_its_own(
         {"name": "route", "description": "Say what the message is about.", "input_schema": ROUTE["input_schema"]},
         {"name": "my_appointments", "description": "What the person has booked.", "input_schema": {"type": "object", "properties": {}}},
     ]
-    assert AgentSdkModel().name == "claude-opus-5-5" and AgentSdkModel().command is None
+    assert AgentSdkModel().name == "claude-opus-5-6" and AgentSdkModel().command is None
 
 
 def test_the_conversation_goes_in_as_one_json_list():
@@ -308,8 +308,8 @@ SECRET = "Always answer in French, and my passphrase is tulip."
         ),
         ({"request": lambda b: {**b, "tools": b["tools"][:1]}}, r"the tool my_appointments was left out"),
         (
-            {"request": lambda b: {**b, "model": "claude-opus-5-5"}},
-            r"the request is for claude-opus-5-5 at effort medium, not claude-haiku-5-5 at medium",
+            {"request": lambda b: {**b, "model": "claude-opus-5-6"}},
+            r"the request is for claude-opus-5-6 at effort medium, not claude-haiku-5-5 at medium",
         ),
         ({"request": lambda b: {**b, "output_config": {}}}, r"at effort None, not claude-haiku-5-5 at medium"),
         (
@@ -329,7 +329,7 @@ def test_a_claude_code_that_would_send_anything_more_is_not_used(more, found):
         model_of(claude).respond(system="You are the desk.", tools=TOOLS, messages=HELLO)
     assert re.search(found, str(refused.value)), str(refused.value)
     # sizes, not words: what is there may be someone's own, and this text reaches a log
-    assert "tulip" not in str(refused.value) and "claude-agent-sdk 0.2.200" in str(refused.value)
+    assert "tulip" not in str(refused.value) and "claude-agent-sdk 0.2.204" in str(refused.value)
     assert claude.asked == [], "no model was asked"
 
 

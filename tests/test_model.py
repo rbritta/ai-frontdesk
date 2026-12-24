@@ -18,7 +18,7 @@ TOOL_USE = {"type": "tool_use", "id": "toolu_01", "name": "route", "input": {"su
 TEXT = {"type": "text", "text": "We open at 8:00."}
 
 
-def message(content: list[dict], stop_reason: str = "end_turn", model: str = "claude-opus-5-5", **usage) -> dict:
+def message(content: list[dict], stop_reason: str = "end_turn", model: str = "claude-opus-5-6", **usage) -> dict:
     return {
         "id": "msg_01",
         "type": "message",
@@ -92,7 +92,7 @@ def test_the_request_the_harness_sends(api):
     (request,) = api.requests
     body = request["body"]
     assert request["path"].startswith("/v1/messages")
-    assert body["model"] == "claude-opus-5-5" and body["max_tokens"] == 1024
+    assert body["model"] == "claude-opus-5-6" and body["max_tokens"] == 1024
     assert body["system"] == [{"type": "text", "text": "You are the front desk.", "cache_control": {"type": "ephemeral"}}]
     assert body["cache_control"] == {"type": "ephemeral"}
     assert body["output_config"] == {"effort": "low"}
@@ -101,9 +101,19 @@ def test_the_request_the_harness_sends(api):
     assert FALLBACK_BETA in request["beta"] and body["fallbacks"] == "default"
 
     assert reply.content == [THINKING, TOOL_USE], "blocks come back as they arrived, to go back unchanged"
-    assert reply.stop_reason == "tool_use" and reply.model == "claude-opus-5-5"
+    assert reply.stop_reason == "tool_use" and reply.model == "claude-opus-5-6"
     assert reply.usage == Usage(input=12, output=7, cache_read=300, cache_write=40)
     assert reply.calls == [TOOL_USE] and reply.text == ""
+
+
+@pytest.mark.parametrize("name", ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"])
+def test_the_models_that_can_decline_are_asked_for_with_a_fallback_and_have_a_price(api, name):
+    api.answer(message([TEXT], model=name))
+    model = AnthropicModel(ModelConfig(name=name), client=api.client)
+    model.respond(system="s", tools=TOOLS, messages=MESSAGES)
+    (request,) = api.requests
+    assert request["body"]["model"] == name and request["body"]["fallbacks"] == "default" and FALLBACK_BETA in request["beta"]
+    assert model.prices() is not None
 
 
 @pytest.mark.parametrize("config", [ModelConfig(name="claude-haiku-5-5"), ModelConfig(fallbacks=False)])
@@ -116,7 +126,7 @@ def test_no_fallback_is_asked_of_a_model_without_one_or_when_turned_off(api, con
 
 
 def test_a_reply_another_model_served_names_that_model(api):
-    fallback = {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-4-8"}}
+    fallback = {"type": "fallback", "from": {"model": "claude-opus-5-6"}, "to": {"model": "claude-opus-4-8"}}
     api.answer(message([THINKING, fallback, TEXT], model="claude-opus-4-8"))
     model = AnthropicModel(client=api.client)
     reply = model.respond(system="s", tools=TOOLS, messages=MESSAGES)
@@ -145,7 +155,7 @@ def test_a_model_request_is_a_span_of_the_sdks_under_the_turns_and_carries_no_co
         model.respond(system="Be brief about the opening times.", tools=TOOLS, messages=MESSAGES)
     request, turn = spans.get_finished_spans()
     assert request.name == "anthropic.messages.create" and request.parent.span_id == turn.context.span_id
-    assert request.attributes["gen_ai.usage.input_tokens"] == 12 and request.attributes["gen_ai.request.model"] == "claude-opus-5-5"
+    assert request.attributes["gen_ai.usage.input_tokens"] == 12 and request.attributes["gen_ai.request.model"] == "claude-opus-5-6"
     said = json.dumps(dict(request.attributes), default=str)
     assert "hours?" not in said and "opening times" not in said and "8:00" not in said, (
         "metadata only, unless the application asks for more"
@@ -173,12 +183,12 @@ def test_what_is_sent_back_after_a_handover():
 
 
 def test_prices_are_the_list_ones_unless_the_deployment_sets_its_own():
-    assert AnthropicModel(client=object()).prices() == PRICES["claude-opus-5-5"]
+    assert AnthropicModel(client=object()).prices() == PRICES["claude-opus-5-6"]
     assert AnthropicModel(ModelConfig(name="claude-haiku-5-5"), client=object()).prices() == PRICES["claude-haiku-5-5"]
     assert AnthropicModel(ModelConfig(name="some-future-model"), client=object()).prices() is None
     own = Prices(input=1, output=2, cache_read=3, cache_write=4)
     model = AnthropicModel(ModelConfig(prices=own), client=object())
-    assert model.prices() == own and model.prices("claude-opus-5-5") == own
+    assert model.prices() == own and model.prices("claude-opus-5-6") == own
     assert model.prices("claude-opus-4-8") == PRICES["claude-opus-4-8"], "a fallback's turn is costed at that model's price"
 
 
@@ -186,7 +196,7 @@ def test_usage_adds_up_and_costs():
     usage = Usage(input=1_000_000, output=100_000)
     usage.add(Usage(input=0, output=0, cache_read=2_000_000, cache_write=10_000))
     assert usage == Usage(input=1_000_000, output=100_000, cache_read=2_000_000, cache_write=10_000)
-    assert usage.cost(PRICES["claude-opus-5-5"]) == pytest.approx(4.0 + 2.0 + 0.4 + 0.05)
+    assert usage.cost(PRICES["claude-opus-5-6"]) == pytest.approx(4.0 + 2.0 + 0.4 + 0.05)
     assert usage.cost(None) == 0.0
 
 

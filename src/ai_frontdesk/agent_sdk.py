@@ -57,7 +57,7 @@ STRIP = {
     "CLAUDE_CODE_DISABLE_CURRENT_DATE": "1",
     "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
 }
-CHECKED_WITH = "claude-agent-sdk 0.2.200, Claude Code 2.1.353"
+CHECKED_WITH = "claude-agent-sdk 0.2.204, Claude Code 2.1.357"
 # the desk's tools are the functions of an MCP server of this name, and Claude Code names them after it
 SERVER = "desk"
 PREFIX = f"mcp__{SERVER}__"
@@ -281,7 +281,7 @@ def _served(by_model, asked: str) -> str:
     if not isinstance(by_model, dict) or not by_model:
         return asked
     most = max(by_model, key=lambda name: (by_model[name] or {}).get("outputTokens") or 0)
-    # Claude Code names a model with the size of its window after it: claude-opus-5-5[1m]
+    # Claude Code names a model with the size of its window after it: claude-opus-5-6[1m]
     return re.sub(r"\[[^\]]*\]$", "", most)
 
 

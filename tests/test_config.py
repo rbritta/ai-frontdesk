@@ -73,7 +73,7 @@ def test_the_example_clinic_loads():
 
 def test_the_least_a_deployment_must_say(tmp_path):
     config = parse_config(parsed(), tmp_path)
-    assert config.model.name == "claude-opus-5-5" and config.model.effort == "medium" and config.model.fallbacks is True
+    assert config.model.name == "claude-opus-5-6" and config.model.effort == "medium" and config.model.fallbacks is True
     assert (config.limits.rounds, config.limits.session_idle_hours, config.limits.session_messages) == (6, 12.0, 80)
     assert config.registration == () and config.knowledge is None and config.passages == 4
     assert config.subjects["information"].reply == "handoff"
@@ -377,7 +377,7 @@ def test_a_configuration_names_who_serves_the_model(tmp_path):
     served = open_model(sdk)
     assert isinstance(served, AgentSdkModel) and (served.name, served.command, sdk.home) == ("claude-haiku-5-5", None, None)
     given = parse_config(parsed(model__provider="claude-agent-sdk", model__command="/opt/claude/bin/claude"), tmp_path).model
-    assert (given.name, open_model(given).command) == ("claude-opus-5-5", "/opt/claude/bin/claude")
+    assert (given.name, open_model(given).command) == ("claude-opus-5-6", "/opt/claude/bin/claude")
     codex = parse_config(parsed(model__provider="codex", model__name="gpt-6.2-sol", model__effort="low"), tmp_path).model
     # Codex keeps its login in a folder of its own, next to the rest of what the deployment keeps
     assert (codex.provider, codex.command, codex.home) == ("codex", "codex", tmp_path / ".frontdesk" / "codex")

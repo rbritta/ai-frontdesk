@@ -26,9 +26,11 @@ The recordings in [`evals/cassettes`](../evals/cassettes) were made through the 
 
 ```toml
 [model]
-name = "claude-opus-5-5"   # the default
+name = "claude-opus-5-6"   # the default
 effort = "medium"
 ```
+
+Claude Opus 5.6 is served only to organizations that let Anthropic keep requests for 30 days. Under zero data retention the API refuses it, and `name = "claude-opus-5-5"` or `"claude-sonnet-5-6"` is what to set: neither asks for that. What people write to a clinic is in those requests, so read [the policy](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention) before choosing.
 
 ## Claude, through the Claude Agent SDK
 
@@ -37,7 +39,7 @@ effort = "medium"
 ```toml
 [model]
 provider = "claude-agent-sdk"
-name = "claude-opus-5-5"
+name = "claude-opus-5-6"
 effort = "medium"
 # command = "claude"     # the Claude Code to run, when it is not the one the SDK brings
 ```
@@ -66,12 +68,12 @@ Before its first request, the connector points the same run at a stand-in for th
 - the front desk's tools, with the descriptions and schemas given, and no other;
 - the model and the effort asked for.
 
-Otherwise the turn fails, as it does when a model cannot be reached, and the error says how many characters were there that should not be, never which. With Claude Code set to ask another cloud (`CLAUDE_CODE_USE_*`), the connector refuses to start: the stand-in would not see the request. The check was written against claude-agent-sdk 0.2.200 and Claude Code 2.1.353; a version that sends more is refused until someone reads what it added.
+Otherwise the turn fails, as it does when a model cannot be reached, and the error says how many characters were there that should not be, never which. With Claude Code set to ask another cloud (`CLAUDE_CODE_USE_*`), the connector refuses to start: the stand-in would not see the request. The check was written against claude-agent-sdk 0.2.204 and Claude Code 2.1.357; a version that sends more is refused until someone reads what it added.
 
 ### What Claude Code still adds
 
 - Two lines before the instructions: one says who is billed, the other that the model is an agent built on the Agent SDK.
-- Under a login, a note in the conversation with the e-mail address of the account Claude Code is signed in as. No switch takes it out in 2.1.353. That address is the operator's, never the person's who is writing: the instructions say so, and a reply that carries the address when the conversation did not is refused, and the turn goes to a person.
+- Under a login, a note in the conversation with the e-mail address of the account Claude Code is signed in as. No switch takes it out in 2.1.357. That address is the operator's, never the person's who is writing: the instructions say so, and a reply that carries the address when the conversation did not is refused, and the turn goes to a person.
 - Its own request settings: adaptive thinking, its own `max_tokens`, and a cache kept for an hour. `[model] max_tokens` and `fallbacks` do nothing here: a request the model declines goes to a person.
 
 ### Whose account
@@ -126,7 +128,7 @@ Each request is `codex exec` with `--ephemeral` (no session is kept), `--sandbox
 - the messages are the instructions it wrote and the conversation, and nothing else;
 - the tools Codex offers are among the ones listed in `OFFERED` and `REACHED`.
 
-Otherwise the turn fails, as it does when a model cannot be reached, and the error says how many characters were there that should not be, never which. This is what makes "nothing of yours is sent" a property that is checked on every start, on the Codex version you have. The lists were written against Codex CLI 0.179; a version that offers a tool they do not name is refused until someone reads what that tool reaches.
+Otherwise the turn fails, as it does when a model cannot be reached, and the error says how many characters were there that should not be, never which. This is what makes "nothing of yours is sent" a property that is checked on every start, on the Codex version you have. The lists were written against Codex CLI 0.180; a version that offers a tool they do not name is refused until someone reads what that tool reaches.
 
 ### What Codex still offers the model
 

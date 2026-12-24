@@ -1,7 +1,7 @@
 """One eval case through the front desk, as a process: the case as JSON on stdin, what happened as JSON on
 stdout. The suite (suite.js) calls it once per attempt.
 
-    {"turns": [["hi", "what time do you open?"]], "model": "claude-opus-5-5", "attempt": 0, "record": false}
+    {"turns": [["hi", "what time do you open?"]], "model": "claude-opus-5-6", "attempt": 0, "record": false}
 
 A case is the example clinic, a fresh store, an empty agenda, a fixed clock, and one person writing: `turns`
 are the messages they send, a list per turn. `registration` is what their record already holds,
@@ -258,7 +258,7 @@ def main() -> int:
     # the suite writes UTF-8; read as the console's encoding (cp1252 on Windows), an accented letter would reach
     # the model as two other letters
     case = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    name = case.get("model") or "claude-opus-5-5"
+    name = case.get("model") or "claude-opus-5-6"
     config = load_config(CLINIC)
     provider = case.get("provider") or "anthropic"
     inner = asked(config, name, provider) if case.get("record") else None

@@ -229,7 +229,7 @@ def test_chat_runs_the_console_over_the_deployment(tmp_path, monkeypatch, capsys
     assert main(["chat", "--config", str(clinic), "--as", "+1", "--name", "Ada"]) == 0
     out = capsys.readouterr().out
     assert "desk: We open at 8:00 on weekdays." in out
-    assert made[0].name == "claude-opus-5-5"
+    assert made[0].name == "claude-opus-5-6"
     assert (clinic / ".frontdesk" / "frontdesk.db").is_file() and (clinic / ".recall").is_dir()
 
 
