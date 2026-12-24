@@ -8,7 +8,7 @@ The front desk answers the phone during opening hours. Messages on WhatsApp are 
 
 ## Where we are
 
-12 Quay Street, Portside, on the ground floor, next to the ferry terminal. The entrance has no steps and the clinic is wheelchair accessible.
+Our address is 12 Quay Street, Portside: the ground floor, next to the ferry terminal. The entrance has no steps and the clinic is wheelchair accessible.
 
 ## Parking and transport
 

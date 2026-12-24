@@ -90,6 +90,14 @@ UNKNOWN = (
 STRICTNESS = {"autonomous": 0, "draft": 1, "person": 2}
 
 
+# what a search that found nothing says: the documents may have it in other words ("where we are", for an address)
+NOTHING_YET = (
+    "Nothing found in these words. Do not answer from memory: search once more, in other words, the ones the document "
+    "would use, and in the language it is written in."
+)
+NOTHING = "Nothing found. Do not answer from memory: say you do not have this information and offer to pass the question to the team."
+
+
 @dataclass
 class Turn:
     """One turn's state: who wrote, what it is about, and whether a person has taken it."""
@@ -113,6 +121,8 @@ class Turn:
     # the strictest mode of the subjects routed to in this turn: a second `route` can make a turn stricter,
     # never looser, so a subject in `draft` cannot be answered directly by routing again to one that is not
     mode: str = "autonomous"
+    # searches of this turn that found nothing: the first is told to try other words, the next to give up
+    empty: int = 0
 
     def end(self, why: str, reason: str) -> None:
         if self.ended is None:
@@ -280,17 +290,16 @@ class ToolBox:
         def run(turn: Turn, args: dict) -> dict:
             passages = self.knowledge.search(args["query"], self.config.passages) if self.knowledge else []
             if not passages:
-                return {
-                    "passages": [],
-                    "note": "Nothing found. Do not answer from memory: say you do not have this information and offer to pass the question to the team.",
-                }
+                turn.empty += 1
+                again = self.knowledge is not None and turn.empty == 1
+                return {"passages": [], "note": NOTHING_YET if again else NOTHING}
             return {"passages": [{"ref": p.ref, "title": p.title, "text": p.text} for p in passages]}
 
         return Tool(
             name="search_info",
             description="Search what the business has written down: hours, address, services, payment, how to prepare for a visit, "
             "its rules. The only source for facts about the business besides your instructions. Search in the words such a "
-            "document would use, and again with other words if the first search comes back thin.",
+            "document would use, in the language it is written in, and again with other words if the first search comes back thin.",
             schema=obj({"query": {"type": "string", "description": "What to look for, in a few words."}}, ["query"]),
             run=run,
         )

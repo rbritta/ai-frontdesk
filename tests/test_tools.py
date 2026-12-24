@@ -85,6 +85,24 @@ def test_a_search_that_finds_nothing_says_not_to_answer_from_memory(config, cloc
             assert result["passages"] == [] and "Do not answer from memory" in result["note"]
 
 
+def test_the_first_search_that_finds_nothing_asks_for_other_words_and_the_next_for_the_team(config, clock):
+    """Told to give up at once, a model that asked for the "clinic address" handed the question to a person,
+    with the address in a document that says "where we are"."""
+    with Store(":memory:", clock) as store:
+
+        def notes(knowledge, *queries):
+            box = ToolBox(config, store, knowledge)
+            turn = turn_of(box)
+            results = box.run(turn, [call("route", subject="information"), *(call("search_info", query=q) for q in queries)])[1:]
+            return [body(r).get("note", "") for r in results]
+
+        first, second, third = notes(Shelf(), "clinic address", "where are you", "directions")
+        assert "search once more" in first and "the team" not in first
+        assert "search" not in second.lower() and "offer to pass the question to the team" in second
+        assert third == second
+        assert notes(None, "clinic address") == [second], "with no documents, there is nothing to look for in other words"
+
+
 def test_the_search_asks_for_as_many_passages_as_configured(config, clock):
     with Store(":memory:", clock) as store:
         box = ToolBox(dataclasses.replace(config, passages=1), store, Shelf(HOURS, HOURS, HOURS))
