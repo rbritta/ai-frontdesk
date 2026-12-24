@@ -37,6 +37,7 @@ from .agenda import CANCELLED, DONE, MISSED, Agenda, AgendaError, Person, Reopen
 from .config import Config, Subject, write_date
 from .files import Attachment
 from .knowledge import Knowledge
+from .markdown import without_markdown
 from .mcp import McpError
 from .model import Model, ModelError, ModelReply, Unanswered
 from .operator import Notice, Operator, Recorder, Waiting
@@ -733,7 +734,8 @@ class _TurnRun:
                     self.append(system("\n\n".join(notes)))
                 continue
 
-            text = reply.text
+            # what is checked, drafted and sent is what the person reads; the transcript keeps what the model wrote
+            text = without_markdown(reply.text)
             if not text:
                 return self.fail("the model wrote nothing")
             self.append(assistant(reply.content))
