@@ -734,6 +734,80 @@ def test_the_teams_own_cancellation_that_waits_for_the_morning_is_told_whatever_
     assert cancellations(week.tick()) == ["+10"], "the agenda said this one was cancelled, before it lost it too"
 
 
+def test_the_teams_own_cancellation_is_told_in_the_morning_though_it_left_the_list_before_and_after(week, agenda, clock, monkeypatch):
+    """It had left the list, come back, and was cancelled by the team: gone again with three more, it was taken for
+    one of those nobody is to be told of."""
+    between, out = agenda.between, set()
+    monkeypatch.setattr(agenda, "between", lambda *args: [b for b in between(*args) if b.appointment.id not in out])
+    clock.advance(hours=13)
+    week.tick()
+    for gone in ({"A010"}, set()):
+        out.clear()
+        out.update(gone)
+        clock.advance(minutes=5)
+        assert week.tick() == []
+    agenda.cancel(Person("console", "+19"), "A010")
+    clock.advance(minutes=5)
+    assert week.tick() == [], "kept for the morning"
+    week.operator.take()
+    out.update({"A007", "A008", "A009", "A010"})
+    clock.advance(minutes=5)
+    assert week.tick() == []
+    clock.advance(hours=10)
+    assert "+19" in cancellations(week.tick())
+
+
+@pytest.mark.parametrize("told_before", [True, False])
+@pytest.mark.parametrize("passes", [1, 2])
+def test_one_moved_and_moved_back_in_the_quiet_hours_is_no_news_in_the_morning(week, agenda, clock, told_before, passes):
+    """The person was told that it "is now" at the hour it had always been at, or at the one they knew of."""
+
+    def moves(at: str) -> list:
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = 12", (at,))
+        clock.advance(minutes=5)
+        return [o for o in week.tick() if o.template == "moved"]
+
+    if told_before:
+        assert ["11:00" in o.text for o in moves("11:00")] == [True]
+    clock.advance(hours=13)
+    week.tick()
+    known = "11:00" if told_before else "10:30"
+    assert moves("11:30") == [], "22:10: kept for the morning"
+    if passes == 2:
+        assert moves(known) == [], "and seen back before it"
+    else:
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = 12", (known,))
+    clock.advance(hours=10)
+    assert [o for o in week.tick() if o.template == "moved"] == []
+    assert ["11:30" in o.text for o in moves("11:30")] == [True], "moved for good, it is told"
+
+
+def test_a_move_that_waits_for_the_morning_is_no_cancellation_among_too_many(week, agenda, clock, monkeypatch):
+    shown = showing(agenda, monkeypatch)
+    clock.advance(hours=13)
+    week.tick()
+    agenda._db.execute("UPDATE appointments SET time = '11:00' WHERE id = 12")
+    clock.advance(minutes=5)
+    assert week.tick() == [], "kept for the morning"
+    shown["n"] = 8
+    clock.advance(minutes=5)
+    assert week.tick() == []
+    (listed,) = named(week)
+    assert listed.startswith("4 appointments left") and listed.count("Person 11") == 1
+
+
+def test_one_moved_twice_in_the_quiet_hours_is_told_once_from_where_the_person_knew_it(week, agenda, clock):
+    clock.advance(hours=13)
+    week.tick()
+    for at in ("11:00", "11:30"):
+        agenda._db.execute("UPDATE appointments SET time = ? WHERE id = 12", (at,))
+        clock.advance(minutes=5)
+        assert week.tick() == []
+    clock.advance(hours=10)
+    (moved,) = [o for o in week.tick() if o.template == "moved"]
+    assert "11:30" in moved.text and "10:30" in moved.text and "11:00" not in moved.text
+
+
 def test_the_first_pass_tells_nobody_of_what_the_agenda_does_not_have(desk_of, agenda, clock):
     """The desk remembers what the agent booked before any pass looked at the agenda."""
     desk = desk_of(agenda=agenda)

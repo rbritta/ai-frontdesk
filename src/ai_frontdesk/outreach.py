@@ -247,8 +247,12 @@ def changes(
     lately = {k: v for k, v in left.items() if datetime.fromisoformat(v["at"]) > now - DAY}
     if len(lately) > MOST_GONE:
         # with those of before that nobody was told of yet: they waited for the morning, and it is known by now
-        # that they are among too many
-        held_back = [o for o in found if o.when == "cancelled" and o.appointment.id in left and o.appointment.id not in current]
+        # that they are among too many. One the team cancelled is not of those, whatever it did before
+        held_back = [
+            o
+            for o in found
+            if o.when == "cancelled" and o.appointment.id not in current and not left.get(o.appointment.id, {"back": True})["back"]
+        ]
         found = [o for o in found if o not in held_back]
         vanished = [*held_back, *vanished]
         # remembered as cancelled all the same, and with nothing on record as told: the team hears of one the
@@ -262,6 +266,9 @@ def changes(
         )
     else:
         found += vanished
+    # moved while the news of it waited, and moved back: nothing changed for the person, who heard of neither
+    as_told = {o.appointment.id for o in found if o.when == "moved" and o.old is not None and _same_visit(o.old, o.appointment)}
+    found = [o for o in found if not (o.when == "moved" and o.appointment.id in as_told)]
     stand_again(desk, back, left)
     # kept for the day it counts in, and after it for as long as the agenda may show it again
     asked_from = first.isoformat()
@@ -269,6 +276,10 @@ def changes(
     store.set_meta(GONE, json.dumps(kept, sort_keys=True))
     store.set_meta(UNTIL, last.isoformat())
     return found
+
+
+def _same_visit(one: Appointment, other: Appointment) -> bool:
+    return (one.date, one.time, one.professional) == (other.date, other.time, other.professional)
 
 
 def stand_again(desk, back: list[Occasion], left: dict[str, dict]) -> None:
