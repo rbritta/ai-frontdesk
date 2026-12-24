@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import time
 from datetime import date
 
 import pytest
@@ -11,7 +10,7 @@ from ai_frontdesk.config import Subject
 from ai_frontdesk.guards import amount, facts, fold, number_in, quotes, readings, signal, ungrounded
 from ai_frontdesk.testing import call, say
 
-from conftest import lookup
+from conftest import IN_ONE_PASS, growth, lookup
 
 
 @pytest.mark.parametrize(
@@ -1269,10 +1268,9 @@ def test_every_name_of_a_month_and_of_a_day_is_read():
 
 
 def test_a_long_list_of_days_is_read_in_time_proportional_to_its_length():
-    for text in ("dia 3" + ", 3" * 60_000, "March 3" + ", 4" * 60_000 + " and 5", "dias 3" + ", 3" * 60_000 + " e 4"):
-        start = time.perf_counter()
-        guards.readings(text, today=date(2026, 3, 2))
-        assert time.perf_counter() - start < 5
+    for start, day, end in (("dia 3", ", 3", ""), ("March 3", ", 4", " and 5"), ("dias 3", ", 3", " e 4")):
+        times = growth(lambda text: guards.readings(text, today=date(2026, 3, 2)), lambda n: start + day * n + end, 20_000)
+        assert times < IN_ONE_PASS, start
 
 
 def test_today_is_the_day_where_the_business_is(desk_of, clock):
@@ -1702,29 +1700,30 @@ def test_how_often_a_day_is_asked_only_of_a_reply_that_states_a_dose():
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("start", "again", "end", "size"),
     [
-        "a " * 10_000,
-        "one-" * 8_000,
-        "um e " * 6_000,  # pt-BR
-        "two hundred and " * 4_000,
-        "fee" + " " * 50_000 + "x",
-        "costs about" + " " * 50_000 + ": x",
+        ("", "a ", "", 10_000),
+        ("", "one-", "", 8_000),
+        ("", "um e ", "", 6_000),  # pt-BR
+        ("", "two hundred and ", "", 4_000),
+        ("fee", " ", "x", 50_000),
+        ("costs about", " ", ": x", 50_000),
         # ranges, whose first number is looked for after its second is read
-        "11-12 " * 10_000,
-        "1 or 2 tablets " * 5_000,
-        "once or " * 8_000 + "twice a day",
-        "um a " * 8_000 + "comprimidos",  # pt-BR
+        ("", "11-12 ", "", 10_000),
+        ("", "1 or 2 tablets ", "", 5_000),
+        ("", "once or ", "twice a day", 8_000),
+        ("", "um a ", "comprimidos", 8_000),  # pt-BR
     ],
 )
-def test_what_a_person_wrote_is_read_in_the_time_its_length_takes(text):
+def test_what_a_person_wrote_is_read_in_the_time_its_length_takes(start, again, end, size):
     """The check reads everything the person wrote at every reply, and holds the whole process while it does.
     Read as one pattern, "a a a ..." cost the square of its length: half a second for one WhatsApp message,
-    and a quarter of a minute for five. Read in one pass these take hundredths of a second, so the limit
-    here is far from both."""
-    started = time.perf_counter()
-    assert ungrounded("We open at 8:00 and a cleaning is $40.", ["Opening at 8:00. $40."], [text]) == []
-    assert time.perf_counter() - started < 2
+    and a quarter of a minute for five."""
+
+    def read(text: str) -> None:
+        assert ungrounded("We open at 8:00 and a cleaning is $40.", ["Opening at 8:00. $40."], [text]) == []
+
+    assert growth(read, lambda n: start + again * n + end, size) < IN_ONE_PASS
 
 
 def test_a_spelled_price_is_found_where_the_run_of_number_words_ends_in_its_unit():

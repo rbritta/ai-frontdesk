@@ -6,8 +6,10 @@ from __future__ import annotations
 import dataclasses
 import socket
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Callable
 
 import pytest
 
@@ -56,6 +58,26 @@ def lookup(subject: str = "information", query: str = "opening hours") -> list[d
 def with_mode(config, subject: str, mode: str):
     subjects = {**config.subjects, subject: dataclasses.replace(config.subjects[subject], mode=mode, signals=())}
     return dataclasses.replace(config, subjects=subjects)
+
+
+def growth(read: Callable[[str], object], text: Callable[[int], str], size: int) -> float:
+    """How many times longer `read` takes on `text(size)` than on `text(size // 8)`: about 8 when the time follows
+    the length, and 64 when it follows its square, on a fast machine and on a slow one. Each is the least of three
+    readings, so that one the machine was busy in does not count. A limit in seconds did: it failed on a slow runner."""
+
+    def least(length: int) -> float:
+        written, took = text(length), []
+        for _ in range(3):
+            started = time.perf_counter()
+            read(written)
+            took.append(time.perf_counter() - started)
+        return min(took)
+
+    return least(size) / least(size // 8)
+
+
+# between the two: three times what a reading in one pass takes, and well under half of what the square does
+IN_ONE_PASS = 24
 
 
 @pytest.fixture

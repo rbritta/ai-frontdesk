@@ -7,7 +7,6 @@ import dataclasses
 import json
 import logging
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -18,7 +17,7 @@ from ai_frontdesk.agenda import AgendaError, Person, Reopening, Unreadable
 from ai_frontdesk.mcp import McpError, ToolResult
 from ai_frontdesk.testing import call, say
 
-from conftest import with_mode
+from conftest import IN_ONE_PASS, growth, with_mode
 
 MARA, THEO = "Dr. Mara Quinn", "Dr. Theo Lund"
 RECORD = {"full_name": "Ada Byron", "birth_date": "1990-05-17", "reason": "a check-up"}
@@ -776,11 +775,12 @@ def test_only_the_hour_right_after_the_word_is_the_end_of_the_visit(ada):
 @pytest.mark.parametrize("unit", ["to ", "to 5 or ", "from 1 to ", "until "])
 def test_a_long_message_of_words_that_end_a_visit_is_read_at_once(ada, unit):
     """Each of those words had all the rest of the message read after it: 4,000 characters took 8 seconds."""
-    started = time.perf_counter()
-    tools._names(
-        "Tuesday at 16:00, " + unit * (4000 // len(unit)), "2026-03-03", "16:00", date(2026, 3, 2), ada().toolbox._weekdays(), None, 60
-    )
-    assert time.perf_counter() - started < 2
+    weekdays = ada().toolbox._weekdays()
+
+    def read(text: str) -> None:
+        tools._names(text, "2026-03-03", "16:00", date(2026, 3, 2), weekdays, None, 60)
+
+    assert growth(read, lambda n: "Tuesday at 16:00, " + unit * (n // len(unit)), 4000) < IN_ONE_PASS
 
 
 @pytest.mark.parametrize(
