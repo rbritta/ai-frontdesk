@@ -669,6 +669,19 @@ def account_of(host: str, rest: str) -> str:
     return path.strip("/").split("/")[0].lower().removeprefix("+").removeprefix("%2b")
 
 
+def without(folded: str, names: Iterable[str]) -> list[str]:
+    """A folded text cut where it writes one of these names, longest first. Between the words of a name comes what
+    the name has there, or blanks, or a hyphen alone: "it could be an abscess. Check with the dentist" does not
+    write the "Abscess check", and neither do "an abscess - check" and an "abscess" that ends its line."""
+    written = []
+    for name in sorted({fold(name).strip() for name in names}, key=len, reverse=True):
+        steps = re.findall(r"[^\W_]+|[\W_]+", name.replace("’", "'"))
+        between = [re.escape(s) if re.match(r"[^\W_]", s) else rf"(?:[^\S\r\n]+|-|{re.escape(s)})" for s in steps]
+        if words(name):
+            written.append("".join(between))
+    return re.split(rf"(?<![^\W_])(?:{'|'.join(written)})(?![^\W_])", folded.replace("’", "'")) if written else [folded]
+
+
 def writes_link(text: str, goes: str) -> bool:
     """Whether a text names where a link goes: the site, and on a site of many accounts a link to that account."""
     if "/" not in goes:
@@ -676,8 +689,9 @@ def writes_link(text: str, goes: str) -> bool:
     for m in SHARED_LINK.finditer(text):
         host = m.group(1).lower()
         named = f"{host}/{account_of(host, m.group(2).rstrip('.,;:!?'))}"
-        # as it is written, or in italics
-        if goes in (named, named.rstrip("_")):
+        # as it is written, or in italics: the mark that ends it is the link's own unless one began it
+        italics = re.search(r"_(?:https?://)?$", text[: m.start()], re.I)
+        if goes in (named, named.rstrip("_") if italics else named):
             return True
     return False
 
@@ -1003,10 +1017,8 @@ def ungrounded(
     the `terms` in such a name is the name's ("your cavity filling is at 10:00"), and is asked about anywhere else."""
     stated = readings(reply)
     phrases = spelled_out(fold(reply))
-    bare = f" {words(reply)} "
-    for name in sorted(filter(None, map(words, names)), key=len, reverse=True):
-        bare = re.sub(rf"(?<= ){re.escape(name)}(?= )", "/", bare)
-    used = [term for term in terms if words(term) and f" {words(term)} " in bare]
+    apart = [f" {words(part)} " for part in without(fold(reply), names)]
+    used = [term for term in terms if words(term) and any(f" {words(term)} " in part for part in apart)]
     if not stated and not phrases and not used:
         return []
     known: set[tuple[str, str]] = set()

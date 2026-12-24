@@ -1182,6 +1182,11 @@ def test_the_marks_a_text_puts_around_a_link_are_not_the_links(source, reply):
 def test_an_account_may_end_in_a_mark_and_a_number_may_have_its_plus():
     assert ungrounded("https://instagram.com/harbor_", ["https://instagram.com/harbor_"]) == []
     assert ungrounded("https://instagram.com/harbor_", ["https://instagram.com/harbor"]) == ["https://instagram.com/harbor_"]
+    # and the account without it is another one, unless the mark that ends it in the evidence was begun before it
+    for wrote in ("instagram.com/harbor_", "https://instagram.com/harbor_", "https://www.instagram.com/harbor_"):
+        assert ungrounded("https://instagram.com/harbor", [wrote]) == ["https://instagram.com/harbor"], wrote
+        assert ungrounded("https://instagram.com/harbor", [f"_{wrote}"]) == [], wrote
+        assert ungrounded("https://instagram.com/harbor", [f"See _{wrote} for more"]) == [], wrote
     for one, other in (("+12075550142", "12075550142"), ("12075550142", "+12075550142"), ("%2B12075550142", "12075550142")):
         assert ungrounded(f"https://wa.me/{one}", [f"https://wa.me/{other}"]) == []
 
@@ -1194,6 +1199,55 @@ def test_a_listed_word_in_the_name_of_a_service_is_the_names():
     assert ungrounded("It is an abscess.", [CLINIC], terms=terms, names=names) == ["abscess"], "the word alone is still asked about"
     assert ungrounded("Your cavity fillings are booked.", [CLINIC], terms=terms, names=names) == ["cavity"]
     assert ungrounded("Your cavity filling is booked.", [CLINIC], terms=terms) == ["cavity"]
+
+
+@pytest.mark.parametrize("around", [*"\"'()[]{}|*`“”‘’«»", "<", ">"])
+def test_what_is_written_around_a_link_is_not_the_links(around):
+    for link in ("https://instagram.com/harbor", "instagram.com/harbor"):
+        assert ungrounded(f"See {around}{link}{around} for more.", [link]) == [], "in the reply"
+        assert ungrounded(f"See {link} for more.", [f"Follow {around}{link}{around} today."]) == [], "in the evidence"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "It could be an abscess. Check with the dentist tomorrow.",
+        "It could be an abscess, check with the dentist.",
+        "It could be an abscess: check with the dentist.",
+        "It could be an abscess; check with the dentist.",
+        "Is it an abscess? Check with the dentist.",
+        "An abscess! Check with the dentist.",
+        "It could be an abscess (check with the dentist).",
+        "It could be an abscess - check with the dentist.",
+        "It could be an abscess – check with the dentist.",
+        "It could be an abscess\nCheck with the dentist.",
+        "It could be an abscess... check with the dentist.",
+    ],
+)
+def test_a_name_that_only_two_sentences_make_is_no_name(reply):
+    """The words of a reply were read with nothing between them, so a diagnosis before "check" was the service's name."""
+    assert ungrounded(reply, [CLINIC], terms=("abscess",), names=("Abscess check",)) == ["abscess"]
+
+
+@pytest.mark.parametrize(
+    "name, reply",
+    [
+        ("Abscess check", "Your *abscess check* is booked."),
+        ("Abscess check", "Your _Abscess check_ is booked."),
+        ("Abscess check", "Your abscess-check is booked."),
+        ("Abscess check", "Your abscess  check is booked."),
+        ("Abscess check", "Your abscess\u00a0check is booked."),
+        ("Abscess-check", "Your abscess check is booked."),
+        ("Abscess & check-up", "Your abscess & check up is booked."),
+        ("Abscess, follow-up", "Your abscess, follow-up is booked."),
+        ("Child's abscess check", "Your child’s abscess check is booked."),
+        ("Child’s abscess check", "Your child's abscess check is booked."),
+        ("Avaliação de abscess", "A sua avaliacao de ABSCESS está marcada."),  # pt-BR
+        ("Abscess (urgent)", "Your abscess (urgent) visit is booked."),
+    ],
+)
+def test_a_name_is_the_names_however_it_is_typed(name, reply):
+    assert ungrounded(reply, [CLINIC], terms=("abscess",), names=("", name, "Check")) == []
 
 
 def test_a_site_of_many_accounts_named_with_no_account_sources_none_of_them():
