@@ -316,12 +316,15 @@ _DAY_NAME = rf"(?<!\w)(?:({_WEEKDAY}|{'|'.join(FROM_TODAY)})(?:,\s*|\s*\(|\s+)|(
 DAY_BEFORE = re.compile(rf"{_DAY_NAME}(?:(?:the|el|dia|día)\s+)?$", re.I)  # pt-BR
 _OF_YEAR = rf"(?:,?\s+(?:de\s+|of\s+)?((?:19|20)\d{{2}})(?!{MORE}))?"
 MONTH_THEN_DAY = re.compile(rf"(?<!\w)({_MONTH})\.?\s+(\d{{1,2}}){_NTH}?(?!\w|[:.,]\d)", re.I)
+# a number that counts something is no day of a list: "March 11, and 15 minutes early", "March 3, and 12 is the most"
+_NOT_COUNTED = r"(?!\s+(?:is\b|(?:more\s+)?(?:minutes?|mins?|hours?|days?|weeks?|months?|people|visits?|minutos?|dias?|semanas?|meses|pessoas?)(?!\w)))"  # pt-BR
 # with the days before it that share its month: "12 e 13 de março", "9 to 13 March"  # pt-BR
 _AND = r"(?:-|–|to|through|until|till|and|or|e|ou|a|até|y|o|al)"  # pt-BR
 DAY_THEN_MONTH = re.compile(
-    rf"(?<![\w/.:,-])(?:(\d{{1,2}}){_NTH}?\s*{_AND}\s*)?(\d{{1,2}}){_NTH}?\s+(?:de\s+|of\s+)?({_MONTH})(?!\w){_OF_YEAR}", re.I
+    rf"(?<![\w/.:,-])(?:(\d{{1,2}}){_NTH}?(?:,(?=\s+(?:and|or|e|ou|y|o)\s))?\s*{_AND}\s*)?(\d{{1,2}}){_NTH}?\s+(?:de\s+|of\s+)?({_MONTH})(?!\w){_OF_YEAR}",
+    re.I,
 )
-AND_DAY = re.compile(rf"(?:,(?=\s+(?:and|or|e|ou|y|o)\s))?\s*{_AND}\s*(\d{{1,2}}){_NTH}?{_DAY_ENDS}", re.I)
+AND_DAY = re.compile(rf"(?:,(?=\s+(?:and|or|e|ou|y|o)\s))?\s*{_AND}\s*(\d{{1,2}}){_NTH}?{_DAY_ENDS}{_NOT_COUNTED}", re.I)
 # a day of a list that ends in "and": the 12 of "March 11, 12 and 13"
 LISTED_DAY = re.compile(rf",\s*(\d{{1,2}}){_NTH}?(?=(?:,\s*\d{{1,2}}{_NTH}?)*,?\s+(?:and|or|e|ou|y|o)\s+\d{{1,2}}{_NTH}?{_DAY_ENDS})", re.I)
 OF_A_MONTH = re.compile(rf"\s+(?:de\s+|of\s+)?({_MONTH})(?!\w)", re.I)

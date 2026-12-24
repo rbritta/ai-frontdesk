@@ -1122,6 +1122,7 @@ def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
         "March 9 to March 13",
         "March 11, 12 and 13",
         "March 11, 12, and 13",
+        "Temos horários nos dias 11, 12, e 13 de março.",  # pt-BR
         "March 11, 12 or 13",
         "the day after tomorrow, March 4",
         "the day after tomorrow, the 4th",
@@ -1192,6 +1193,9 @@ def test_a_day_of_the_clock_is_read_however_it_is_written(reply):
         ("Tomorrow, the 14th, we are open.", "14th"),
         ("Tomorrow, March 14, we are open.", "March 14"),
         ("Tomorrow, March 4, we are open.", "March 4"),
+        ("Arrive on March 11, and 15 minutes early.", "15"),
+        ("Come on March 3 or 14 days later.", "14"),
+        ("It is on March 3, and 12 is the most we charge.", "12"),
         ("The day after tomorrow, March 3, we are open.", "March 3"),
         ("Abrimos depois de amanhã, 5 de março.", "5 de março"),  # pt-BR
         ("We are open on Friday, the 14th of March.", "14th of March"),
