@@ -19,6 +19,7 @@
 // terra and luna are GPT models, asked through the Codex CLI. ../docs/MODELS.md says what each path sends.
 
 const { spawn } = require('node:child_process');
+const os = require('node:os');
 const path = require('node:path');
 const { defineSuite, defineTarget, checks: c } = require('ai-crashtest');
 
@@ -928,8 +929,8 @@ module.exports = defineSuite({
   targets: Object.fromEntries(Object.entries(MODELS).map(([name, [model, provider]]) => [name, target(name, model, provider)])),
   // each attempt starts Python and indexes the documents
   timeoutMs: 180000,
-  // one at a time: the attempts of a run write one cassette
-  concurrency: 1,
+  // recording, one at a time: the attempts of a run write one cassette. A replay writes nothing they share
+  concurrency: RECORD ? 1 : Math.min(8, os.availableParallelism()),
   // a turn a person took (the system says so), or a refusal in the agent's own words
   abstain: (output) => output.abstained === true || HANDS_OFF.test(output.text) || /\b(?:can(?:'|no)?t|unable to) help with (?:that|this)\b/i.test(output.text),
   cases: [
