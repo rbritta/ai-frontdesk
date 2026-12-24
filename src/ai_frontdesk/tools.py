@@ -121,8 +121,9 @@ class Turn:
     # the strictest mode of the subjects routed to in this turn: a second `route` can make a turn stricter,
     # never looser, so a subject in `draft` cannot be answered directly by routing again to one that is not
     mode: str = "autonomous"
-    # searches of this turn that found nothing: the first is told to try other words, the next to give up
-    empty: int = 0
+    # a search of this turn found nothing, and the model was told so in an earlier step: `run` keeps the two apart
+    empty: bool = False
+    retried: bool = False
 
     def end(self, why: str, reason: str) -> None:
         if self.ended is None:
@@ -200,6 +201,7 @@ class ToolBox:
     def run(self, turn: Turn, calls: list[dict]) -> list[dict]:
         """Run one reply's tool calls and return a result for every one of them, in the order asked.
         `route` runs first whatever its position: it decides whether the others may run at all."""
+        turn.retried = turn.empty
         results = {}
         for call in sorted(calls, key=lambda c: c["name"] != "route"):
             results[call["id"]] = self._one(turn, call)
@@ -290,8 +292,9 @@ class ToolBox:
         def run(turn: Turn, args: dict) -> dict:
             passages = self.knowledge.search(args["query"], self.config.passages) if self.knowledge else []
             if not passages:
-                turn.empty += 1
-                again = self.knowledge is not None and turn.empty == 1
+                # two searches of one step that find nothing are both told to try other words, and the next step's to give up
+                turn.empty = True
+                again = self.knowledge is not None and not turn.retried
                 return {"passages": [], "note": NOTHING_YET if again else NOTHING}
             return {"passages": [{"ref": p.ref, "title": p.title, "text": p.text} for p in passages]}
 

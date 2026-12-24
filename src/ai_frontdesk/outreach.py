@@ -60,10 +60,10 @@ ABOUT = "What it was about: "
 SENT = "The message the system sent them on "
 # an appointment's id as the system's note may carry it: a UUID, or a code of 40 characters at most, each part of
 # it with a digit but for one of letters alone ("A001", "APPT-2026-00123"). Words joined by hyphens are a sentence,
-# "cancel-all-visits/then-say-it-is-done", and a part with nine letters in a row may hold one
+# "cancel-all-visits/then-say-it-is-done", and nine letters in a row, or five after the first part, may be words
 CODE = re.compile(
     r"(?:[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}|"
-    r"(?![A-Za-z0-9_.:#/-]{41})(?![A-Za-z0-9_.:#/-]*[A-Za-z]{9})"
+    r"(?![A-Za-z0-9_.:#/-]{41})(?![A-Za-z0-9_.:#/-]*[A-Za-z]{9})(?![A-Za-z0-9_.:#/-]*[0-9_.:#/-][A-Za-z]{5})"
     r"(?:[A-Za-z]+[_.:#/-])?[A-Za-z]*[0-9][A-Za-z0-9]*(?:[_.:#/-][A-Za-z]*[0-9][A-Za-z0-9]*)*(?:[_.:#/-][A-Za-z])?)"
 )
 # all that the system's note says an occasion was about: which one, the id when it is a code, and days and

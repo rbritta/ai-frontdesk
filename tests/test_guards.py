@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from ai_frontdesk import Inbound
+from ai_frontdesk import Inbound, guards
 from ai_frontdesk.config import Subject
 from ai_frontdesk.guards import amount, facts, fold, number_in, quotes, readings, signal, ungrounded
 from ai_frontdesk.testing import call, say
@@ -1120,6 +1120,14 @@ def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
         "March 9-14",
         "March 9th through 13th",
         "March 9 to March 13",
+        "March 11, 12 and 13",
+        "March 5th, 6th, 12th and 13th",
+        "the 14th of March",
+        "Sat. 14 March",
+        "Friday, the 13th of March",
+        "Saturday, March 14 or Sunday, March 15",
+        "tomorrow (March 3)",
+        "today, 2 March",
         "Saturday and Sunday, March 14 and 15",
         "13 to 14 March",
         "2026-03-13",
@@ -1134,6 +1142,12 @@ def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
         "sexta-feira, 13 de março de 2026",  # pt-BR
         "dias 12 e 13 de março",  # pt-BR
         "dias 12 e 13",  # pt-BR
+        "dias 12, 13 e 14",  # pt-BR
+        "dias 12, 13 e 14 de março",  # pt-BR
+        "amanhã, dia 3",  # pt-BR
+        "hoje, 2 de março",  # pt-BR
+        "el 13 y 14 de marzo",
+        "el sábado 14 y el domingo 15 de marzo",  # pt-BR
         "o dia 14",  # pt-BR
         "el sábado 14",  # pt-BR
         "el viernes 13 de marzo",
@@ -1161,11 +1175,21 @@ def test_a_day_of_the_clock_is_read_however_it_is_written(reply):
         ("We are open on Friday the 14th.", "14th"),
         ("Abrimos na sexta, dia 14.", "14"),  # pt-BR
         ("Tomorrow, the 14th, we are open.", "14th"),
+        ("Tomorrow, March 14, we are open.", "March 14"),
+        ("Tomorrow, March 4, we are open.", "March 4"),
+        ("Abrimos amanhã, dia 14.", "14"),  # pt-BR
+        ("Abrimos hoje, 3 de março.", "3 de março"),  # pt-BR
+        ("We are open on Fri. 14 March.", "14 March"),
+        ("We are open on 14 March 2027.", "14 March 2027"),
         ("We are open on March 14, 2027.", "March 14, 2027"),
         ("We are open on 2027-03-14.", "2027-03-14"),
         ("We are open on 14/3/2025.", "14/3/2025"),
         # the days after the first are the clock's only while they go up, inside the two weeks
         ("We are closed from March 9 to 24.", "24"),
+        ("We are closed on March 14 and 13.", "13"),
+        ("Fechamos de 14 a 13 de março.", "14"),  # pt-BR
+        ("Fechamos nos dias 12, 13 e 14 de setembro.", "14 de setembro"),  # pt-BR
+        ("We are closed on March 11, 12 and 24.", "24"),
         ("We are closed on March 17.", "March 17"),
         ("We are closed on March 1.", "March 1"),
         ("We are closed on the 14th.", "14th"),
@@ -1173,6 +1197,10 @@ def test_a_day_of_the_clock_is_read_however_it_is_written(reply):
         ("Wait 14 days.", "14"),
         ("On March 14 there are 13 chairs.", "13"),
         ("On Monday 9 to 13:15 we are open.", "13:15"),
+        ("We are open on Friday 13 to 18.", "13"),
+        ("On March 3, 14 chairs are free.", "14"),
+        ("Abrimos no sábado 14:30.", "14:30"),  # pt-BR
+        ("Abrimos na sexta 13h.", "13h"),  # pt-BR
         ("See https://clinic.example/2026-03-14.", "https://clinic.example/2026-03-14"),
     ],
 )
@@ -1183,7 +1211,40 @@ def test_what_is_no_day_of_the_clock_is_still_asked_for(reply, held):
 def test_a_fraction_and_round_the_clock_are_no_dates():
     assert ungrounded("We answer messages here 24/7.", ["8:00"], today=date(2026, 7, 12)) == ["24/7"], "July 24 is near"
     assert ungrounded("Take 1/4 of a tablet.", ["8:00"], today=date(2026, 12, 23)) == ["1/4"], "January 4 is near"
+    assert ungrounded("Tome 1/4 de comprimido.", ["8:00"], today=date(2026, 12, 23)) == ["1/4"]  # pt-BR
     assert ungrounded("Closed on 1/4.", ["8:00"], today=date(2026, 12, 23)) == []
+
+
+def test_a_day_s_name_in_the_sentence_before_says_nothing_of_a_date():
+    monday = date(2026, 3, 2)
+    assert ungrounded("We are closed on Sunday. March 14 is open.", ["no number here"], today=monday) == []
+    assert ungrounded("Nothing is left today. March 14 is open.", ["no number here"], today=monday) == []
+
+
+def test_may_is_a_month_only_with_its_capital():
+    assert ungrounded("You may 14 days later ask again.", ["no number here"], today=date(2026, 5, 4)) == ["14"]
+    assert ungrounded("We are open on May 14, or 15 May.", ["no number here"], today=date(2026, 5, 4)) == []
+
+
+def test_every_name_of_a_month_and_of_a_day_is_read():
+    for number, names in enumerate(guards.MONTHS, 1):
+        for name in names:
+            first = date(2026, number, 1)
+            assert ungrounded(f"See you on {name.capitalize()} 14.", ["no number here"], today=first) == [], name
+            assert ungrounded(f"See you on 14 {name.capitalize()}.", ["no number here"], today=first) == [], name
+    monday = date(2026, 3, 2)
+    for n, names in enumerate(guards.WEEKDAYS):
+        for name in names:
+            day = 9 + n
+            assert ungrounded(f"See you on {name}, {day}/3.", ["no number here"], today=monday) == [], name
+            assert ungrounded(f"See you on {name}, {day - 1 if n else day + 1}/3.", ["no number here"], today=monday) != [], name
+
+
+def test_a_long_list_of_days_is_read_in_time_proportional_to_its_length():
+    for text in ("dia 3" + ", 3" * 60_000, "March 3" + ", 4" * 60_000 + " and 5", "dias 3" + ", 3" * 60_000 + " e 4"):
+        start = time.perf_counter()
+        guards.readings(text, today=date(2026, 3, 2))
+        assert time.perf_counter() - start < 5
 
 
 def test_today_is_the_day_where_the_business_is(desk_of, clock):

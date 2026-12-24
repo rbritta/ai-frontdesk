@@ -125,3 +125,8 @@ def test_an_answer_built_on_a_found_passage_passes_the_guard(desk_of, clinic, kn
     assert out[-1].kind == "reply" and desk.store.turns()[0]["held"] == []
     result = desk.model.requests[1]["messages"][-1]["content"][1]["content"]
     assert "clinic:visiting.md" in result and "8:00" in result
+
+
+def test_the_example_s_address_is_found_by_that_word(knowledge):
+    """The document said "where we are" and never "address": a search for the word everyone uses came back empty."""
+    assert "12 Quay Street" in "\n".join(p.text for p in knowledge.search("address"))

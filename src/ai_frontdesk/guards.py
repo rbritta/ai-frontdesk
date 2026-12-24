@@ -310,8 +310,9 @@ _WEEKDAY = "|".join(sorted(WEEKDAY_OF, key=len, reverse=True))
 _NTH = r"(?:st|nd|rd|th|º|ª)"
 # after the day: not the start of an hour, a range of hours, a price or a fraction of something
 _DAY_ENDS = r"(?!\w|[:.,/]\d|\s*(?:h|hs|horas|am|pm|a\.m|p\.m|o'clock)\b|\s*(?:-|–|to|a|às)\s*\d+(?::|\s*(?:h|am|pm)\b))"  # pt-BR
-# the day of the week that comes right before a date: "Saturday, March 14", "sábado (14/3)"  # pt-BR
-WEEKDAY_BEFORE = re.compile(rf"(?<!\w)({_WEEKDAY})(?:,\s*|\.\s*|\s*\(|\s+)(?:(?:the|el|dia|día)\s+)?$", re.I)  # pt-BR
+# the day that comes right before a date: "Saturday, March 14", "Sat. 14 March", "tomorrow, March 3", "sábado (14/3)"  # pt-BR
+_DAY_NAME = rf"(?<!\w)(?:({_WEEKDAY}|{'|'.join(FROM_TODAY)})(?:,\s*|\s*\(|\s+)|(mon|tue|wed|thu|fri|sat|sun)\.\s*)"
+DAY_BEFORE = re.compile(rf"{_DAY_NAME}(?:(?:the|el|dia|día)\s+)?$", re.I)  # pt-BR
 _OF_YEAR = rf"(?:,?\s+(?:de\s+|of\s+)?((?:19|20)\d{{2}})(?!{MORE}))?"
 MONTH_THEN_DAY = re.compile(rf"(?<!\w)({_MONTH})\.?\s+(\d{{1,2}}){_NTH}?(?!\w|[:.,]\d)", re.I)
 # with the days before it that share its month: "12 e 13 de março", "9 to 13 March"  # pt-BR
@@ -320,7 +321,9 @@ DAY_THEN_MONTH = re.compile(
     rf"(?<![\w/.:,-])(?:(\d{{1,2}}){_NTH}?\s*{_AND}\s*)?(\d{{1,2}}){_NTH}?\s+(?:de\s+|of\s+)?({_MONTH})(?!\w){_OF_YEAR}", re.I
 )
 AND_DAY = re.compile(rf"\s*{_AND}\s*(\d{{1,2}}){_NTH}?{_DAY_ENDS}", re.I)
-OF_A_MONTH = re.compile(rf"\s+(?:de\s+|of\s+)?(?:{_MONTH})(?!\w)", re.I)
+# a day of a list that ends in "and": the 12 of "March 11, 12 and 13"
+LISTED_DAY = re.compile(rf",\s*(\d{{1,2}}){_NTH}?(?=(?:,\s*\d{{1,2}}{_NTH}?)*,?\s+(?:and|or|e|ou|y|o)\s+\d{{1,2}}{_NTH}?{_DAY_ENDS})", re.I)
+OF_A_MONTH = re.compile(rf"\s+(?:de\s+|of\s+)?({_MONTH})(?!\w)", re.I)
 YEAR_AFTER = re.compile(rf",?\s+(?:de\s+|of\s+)?((?:19|20)\d{{2}})(?!{MORE})", re.I)
 WHOLE_DATE = re.compile(r"(?<![\w.,-])(\d{4})-(\d{2})-(\d{2})(?![\w-])")
 # 14/3, 3/14, 14/03/2026, 14.03.2026, 14-03-2026. "24/7" is no date, nor is "1/4 of a tablet"
@@ -542,11 +545,21 @@ def off_the_clock(text: str, today: date) -> str:
     ahead = {(d.month, d.day): d for d in days}
     blanks: list[tuple[int, int]] = []
 
+    def called(name: str) -> list[date]:
+        """The days a day's name may be: "tomorrow" is one, and "Monday" up to three."""
+        name = name.lower()
+        return [days[FROM_TODAY[name]]] if name in FROM_TODAY else [d for d in days if d.weekday() == WEEKDAY_OF[name]]
+
+    def before(start: int) -> list[date]:
+        """The days a date that starts here may be, by the name right before it: any, where there is none."""
+        name = DAY_BEFORE.search(text, max(0, start - 24), start)
+        return called(name.group(1) or name.group(2)) if name else days
+
+    def after(end: int) -> re.Match[str] | None:
+        return AND_DAY.match(text, end) or LISTED_DAY.match(text, end)
+
     def agrees(start: int, of: list[date], year: str | None) -> bool:
-        before = WEEKDAY_BEFORE.search(text, max(0, start - 24), start)
-        if before and WEEKDAY_OF[before.group(1).lower()] not in {d.weekday() for d in of}:
-            return False
-        return not year or all(str(d.year).endswith(year) for d in of)
+        return bool(set(before(start)) & set(of)) and (not year or all(str(d.year).endswith(year) for d in of))
 
     for m in MONTH_THEN_DAY.finditer(text):
         month, end = MONTH_OF[fold(m.group(1))], m.end()
@@ -554,8 +567,8 @@ def off_the_clock(text: str, today: date) -> str:
         if m.group(1) == "may" or not named:
             continue
         of = [named]
-        # "March 13 and 14", "March 9-13": the days after it are of its month while they go up
-        while (more := AND_DAY.match(text, end)) and (day := ahead.get((month, int(more.group(1))))) and day > of[-1]:
+        # "March 13 and 14", "March 9-13", "March 11, 12 and 13": the days after it are of its month while they go up
+        while (more := after(end)) and (day := ahead.get((month, int(more.group(1))))) and day > of[-1]:
             of.append(day)
             end = more.end()
         year = YEAR_AFTER.match(text, end)
@@ -584,18 +597,19 @@ def off_the_clock(text: str, today: date) -> str:
         if m.group(4) and name.isascii() and name in ("today", "tomorrow", *(names[i] for names in WEEKDAYS for i in (0, 1))):
             continue
         number = next(i for i in (2, 3, 4) if m.group(i))
-        said = [days[FROM_TODAY[name]]] if name in FROM_TODAY else [d for d in days if d.weekday() == WEEKDAY_OF[name]]
-        if any(d.day == int(m.group(number)) for d in said) and not OF_A_MONTH.match(text, m.end()):
+        if any(d.day == int(m.group(number)) for d in called(name)) and not OF_A_MONTH.match(text, m.end()):
             blanks.append(m.span(number))
     for m in DIA.finditer(text):
-        before, end = WEEKDAY_BEFORE.search(text, max(0, m.start() - 24), m.start()), m.end()
-        if int(m.group(1)) not in {d.day for d in days if not before or d.weekday() == WEEKDAY_OF[before.group(1).lower()]}:
+        if int(m.group(1)) not in {d.day for d in before(m.start())}:
             continue
-        while (more := AND_DAY.match(text, end)) and int(more.group(1)) in {d.day for d in days}:
-            end = more.end()
-        # "dia 3 de setembro" is read above, by its month  # pt-BR
-        if not OF_A_MONTH.match(text, end):
-            blanks.append((m.start(1), end))
+        ends = [m.end()]
+        while len(ends) < AHEAD and (more := after(ends[-1])) and int(more.group(1)) in {d.day for d in days}:
+            ends.append(more.end())
+        # "dia 3 de setembro" and the last two of "dias 12, 13 e 14 de março" are read above, by their month  # pt-BR
+        if not OF_A_MONTH.match(text, ends[-1]):
+            blanks.append((m.start(1), ends[-1]))
+        elif len(ends) > 2:
+            blanks.append((m.start(1), ends[-3]))
     for start, end in blanks:
         text = text[:start] + " " * (end - start) + text[end:]
     return text

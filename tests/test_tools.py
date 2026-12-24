@@ -90,17 +90,21 @@ def test_the_first_search_that_finds_nothing_asks_for_other_words_and_the_next_f
     with the address in a document that says "where we are"."""
     with Store(":memory:", clock) as store:
 
-        def notes(knowledge, *queries):
+        def notes(knowledge, *steps):
+            """What each search is told, by the step of the turn that asked for it."""
             box = ToolBox(config, store, knowledge)
             turn = turn_of(box)
-            results = box.run(turn, [call("route", subject="information"), *(call("search_info", query=q) for q in queries)])[1:]
-            return [body(r).get("note", "") for r in results]
+            box.run(turn, [call("route", subject="information")])
+            return [[body(r).get("note", "") for r in box.run(turn, [call("search_info", query=q) for q in step])] for step in steps]
 
-        first, second, third = notes(Shelf(), "clinic address", "where are you", "directions")
-        assert "search once more" in first and "the team" not in first
+        [first], [second], [third] = notes(Shelf(), ["clinic address"], ["where are you"], ["directions"])
+        assert "search once more" in first and "in the language it is written in" in first and "the team" not in first
         assert "search" not in second.lower() and "offer to pass the question to the team" in second
         assert third == second
-        assert notes(None, "clinic address") == [second], "with no documents, there is nothing to look for in other words"
+        assert notes(Shelf(), ["address", "wheelchair"], ["where we are"]) == [[first, first], [second]], (
+            "asked together, neither was told yet"
+        )
+        assert notes(None, ["clinic address"]) == [[second]], "with no documents, there is nothing to look for in other words"
 
 
 def test_the_search_asks_for_as_many_passages_as_configured(config, clock):
