@@ -1,7 +1,7 @@
 # ai-frontdesk
 
 [![CI](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/ai-frontdesk)](https://pypi.org/project/ai-frontdesk/)
+[![PyPI](https://img.shields.io/pypi/v/ai-frontdesk.svg)](https://pypi.org/project/ai-frontdesk/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rbritta/ai-frontdesk/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 
