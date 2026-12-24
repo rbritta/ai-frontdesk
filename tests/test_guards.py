@@ -1121,6 +1121,15 @@ def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
         "March 9th through 13th",
         "March 9 to March 13",
         "March 11, 12 and 13",
+        "March 11, 12, and 13",
+        "March 11, 12 or 13",
+        "the day after tomorrow, March 4",
+        "the day after tomorrow, the 4th",
+        "Mon. 9 March",
+        "Tue. 10 March",
+        "Wed. 11 March",
+        "Thu. 12 March",
+        "Sun. 8 March",
         "March 5th, 6th, 12th and 13th",
         "the 14th of March",
         "Sat. 14 March",
@@ -1144,6 +1153,12 @@ def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
         "dias 12 e 13",  # pt-BR
         "dias 12, 13 e 14",  # pt-BR
         "dias 12, 13 e 14 de março",  # pt-BR
+        "dias 11, 12, e 13",  # pt-BR
+        "dias 11, 12 ou 13",  # pt-BR
+        "días 11, 12 y 13",  # pt-BR
+        "días 11, 12 o 13",  # pt-BR
+        "depois de amanhã, 4 de março",  # pt-BR
+        "pasado mañana, 4 de marzo",  # pt-BR
         "amanhã, dia 3",  # pt-BR
         "hoje, 2 de março",  # pt-BR
         "el 13 y 14 de marzo",
@@ -1177,6 +1192,15 @@ def test_a_day_of_the_clock_is_read_however_it_is_written(reply):
         ("Tomorrow, the 14th, we are open.", "14th"),
         ("Tomorrow, March 14, we are open.", "March 14"),
         ("Tomorrow, March 4, we are open.", "March 4"),
+        ("The day after tomorrow, March 3, we are open.", "March 3"),
+        ("Abrimos depois de amanhã, 5 de março.", "5 de março"),  # pt-BR
+        ("We are open on Friday, the 14th of March.", "14th of March"),
+        ("We are open on Friday (March 14).", "March 14"),
+        ("We are open on Mon. 14 March.", "14 March"),
+        ("We are open on Tue. 14 March.", "14 March"),
+        ("We are open on Wed. 14 March.", "14 March"),
+        ("We are open on Thu. 14 March.", "14 March"),
+        ("We are open on Sun. 14 March.", "14 March"),
         ("Abrimos amanhã, dia 14.", "14"),  # pt-BR
         ("Abrimos hoje, 3 de março.", "3 de março"),  # pt-BR
         ("We are open on Fri. 14 March.", "14 March"),

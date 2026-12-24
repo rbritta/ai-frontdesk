@@ -306,6 +306,7 @@ WEEKDAYS = (
 )
 WEEKDAY_OF = {name: i for i, names in enumerate(WEEKDAYS) for name in names}
 FROM_TODAY = {"today": 0, "hoje": 0, "hoy": 0, "tomorrow": 1, "amanhã": 1, "amanha": 1, "mañana": 1}  # pt-BR
+FROM_TODAY |= {"day after tomorrow": 2, "depois de amanhã": 2, "depois de amanha": 2, "pasado mañana": 2}  # pt-BR
 _WEEKDAY = "|".join(sorted(WEEKDAY_OF, key=len, reverse=True))
 _NTH = r"(?:st|nd|rd|th|º|ª)"
 # after the day: not the start of an hour, a range of hours, a price or a fraction of something
@@ -320,7 +321,7 @@ _AND = r"(?:-|–|to|through|until|till|and|or|e|ou|a|até|y|o|al)"  # pt-BR
 DAY_THEN_MONTH = re.compile(
     rf"(?<![\w/.:,-])(?:(\d{{1,2}}){_NTH}?\s*{_AND}\s*)?(\d{{1,2}}){_NTH}?\s+(?:de\s+|of\s+)?({_MONTH})(?!\w){_OF_YEAR}", re.I
 )
-AND_DAY = re.compile(rf"\s*{_AND}\s*(\d{{1,2}}){_NTH}?{_DAY_ENDS}", re.I)
+AND_DAY = re.compile(rf"(?:,(?=\s+(?:and|or|e|ou|y|o)\s))?\s*{_AND}\s*(\d{{1,2}}){_NTH}?{_DAY_ENDS}", re.I)
 # a day of a list that ends in "and": the 12 of "March 11, 12 and 13"
 LISTED_DAY = re.compile(rf",\s*(\d{{1,2}}){_NTH}?(?=(?:,\s*\d{{1,2}}{_NTH}?)*,?\s+(?:and|or|e|ou|y|o)\s+\d{{1,2}}{_NTH}?{_DAY_ENDS})", re.I)
 OF_A_MONTH = re.compile(rf"\s+(?:de\s+|of\s+)?({_MONTH})(?!\w)", re.I)
