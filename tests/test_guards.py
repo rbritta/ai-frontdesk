@@ -1103,6 +1103,99 @@ def test_a_date_worked_out_from_the_clock_is_the_clock_s_to_give():
     assert ungrounded("See you on January 2.", told, today=date(2026, 12, 28)) == [], "across the end of a year"
 
 
+# on Monday, March 2: each is a day of the two weeks ahead, however it is written
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Saturday, March 14",
+        "Saturday (March 14)",
+        "Saturday, 14 March",
+        "Saturday, 14th of March, 2026",
+        "Friday, Mar 13",
+        "Friday, 13 Mar.",
+        "March 3, 2026",
+        "March 13 and 14",
+        "March 7 or 14",
+        "March 9 to 14",
+        "March 9-14",
+        "March 9th through 13th",
+        "March 9 to March 13",
+        "Saturday and Sunday, March 14 and 15",
+        "13 to 14 March",
+        "2026-03-13",
+        "Friday, 3/13, or 13/3",
+        "14/03/2026",
+        "14-03-2026",
+        "14.03.2026",
+        "Saturday the 14th",
+        "tomorrow, the 3rd",
+        "sábado (14/3)",  # pt-BR
+        "sábado, dia 14",  # pt-BR
+        "sexta-feira, 13 de março de 2026",  # pt-BR
+        "dias 12 e 13 de março",  # pt-BR
+        "dias 12 e 13",  # pt-BR
+        "o dia 14",  # pt-BR
+        "el sábado 14",  # pt-BR
+        "el viernes 13 de marzo",
+    ],
+)
+def test_a_day_of_the_clock_is_read_however_it_is_written(reply):
+    monday = date(2026, 3, 2)
+    assert ungrounded(f"We are open on {reply}, from 8:00.", ["8:00"], today=monday) == []
+    assert ungrounded(f"We are open on {reply}, from 7:15.", ["8:00"], today=monday) == ["7:15"], "and only the day is the clock's"
+
+
+@pytest.mark.parametrize(
+    "reply, held",
+    [
+        # the day and the month the other way round, months from the clock
+        ("We are closed on December 3.", "December 3"),
+        ("We are closed on Dec 3.", "Dec 3"),
+        ("Fechamos no dia 3 de setembro.", "3 de setembro"),  # pt-BR
+        ("Fechamos no sábado 14 de setembro.", "14 de setembro"),  # pt-BR
+        ("Fechamos nos dias 12 e 13 de setembro.", "13 de setembro"),  # pt-BR
+        ("We are closed on 2026-12-03.", "2026-12-03"),
+        # the day of the week, or the year, is another day's
+        ("Tomorrow, Wednesday, March 3, we are open.", "March 3"),
+        ("We are open on Friday, 14/3.", "14/3"),
+        ("We are open on Friday the 14th.", "14th"),
+        ("Abrimos na sexta, dia 14.", "14"),  # pt-BR
+        ("Tomorrow, the 14th, we are open.", "14th"),
+        ("We are open on March 14, 2027.", "March 14, 2027"),
+        ("We are open on 2027-03-14.", "2027-03-14"),
+        ("We are open on 14/3/2025.", "14/3/2025"),
+        # the days after the first are the clock's only while they go up, inside the two weeks
+        ("We are closed from March 9 to 24.", "24"),
+        ("We are closed on March 17.", "March 17"),
+        ("We are closed on March 1.", "March 1"),
+        ("We are closed on the 14th.", "14th"),
+        # no days at all
+        ("Wait 14 days.", "14"),
+        ("On March 14 there are 13 chairs.", "13"),
+        ("On Monday 9 to 13:15 we are open.", "13:15"),
+        ("See https://clinic.example/2026-03-14.", "https://clinic.example/2026-03-14"),
+    ],
+)
+def test_what_is_no_day_of_the_clock_is_still_asked_for(reply, held):
+    assert held in ungrounded(reply, ["no number here"], today=date(2026, 3, 2))
+
+
+def test_a_fraction_and_round_the_clock_are_no_dates():
+    assert ungrounded("We answer messages here 24/7.", ["8:00"], today=date(2026, 7, 12)) == ["24/7"], "July 24 is near"
+    assert ungrounded("Take 1/4 of a tablet.", ["8:00"], today=date(2026, 12, 23)) == ["1/4"], "January 4 is near"
+    assert ungrounded("Closed on 1/4.", ["8:00"], today=date(2026, 12, 23)) == []
+
+
+def test_today_is_the_day_where_the_business_is(desk_of, clock):
+    """03:00 UTC on Tuesday, March 3 is still Monday evening at the clinic: two weeks from it is March 16."""
+    clock.advance(hours=13)
+    for day, held in (("Monday, March 16", []), ("Tuesday, March 17", ["unsourced: March 17"] * 2)):
+        reply = f"We are open on {day}."
+        desk = desk_of(lookup(), [say(reply)], [say(reply)])
+        desk.receive(Inbound("+1", "and in two weeks?"))
+        assert desk.store.turns()[0]["held"] == held
+
+
 def test_a_reply_that_names_tomorrow_s_date_is_sent(desk_of):
     """The tests' clock is Monday, 2026-03-02: the model is told so, and nothing writes "March 3"."""
     reply = "Tomorrow, Tuesday, March 3, we are open from 8:00 to 18:00."

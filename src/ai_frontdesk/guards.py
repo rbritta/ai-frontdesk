@@ -266,20 +266,21 @@ TIMES = r"\s?(?:x|times|vez(?:es)?|veces)"  # pt-BR
 A_DAY = re.compile(rf"(?<!\w)(?:(once|twice|thrice)|(\d{{1,2}}|{A_WORD}){TIMES}){DAILY}", re.I)
 # "2-3 times a day", "once or twice a day", "duas a três vezes ao dia"  # pt-BR
 A_DAY_FROM = re.compile(rf"(?<!\w)(once|twice|\d{{1,2}}|{A_WORD})(?={RANGE}((?:twice|thrice|(?:\d{{1,2}}|{A_WORD}){TIMES}){DAILY}))", re.I)
-# a date by its month's name: "December 24", "March 5th", "24 de dezembro", "5th of March"
+# a date by its month's name: "December 24", "March 5th", "24 de dezembro", "5th of March", "Mar 5". A month's short
+# name is read where it is no other word: not "set" or "out", which are September and October in Portuguese
 MONTHS = (
-    ("january", "janeiro", "enero"),
-    ("february", "fevereiro", "febrero"),
-    ("march", "marco", "março", "marzo"),  # pt-BR
-    ("april", "abril"),
+    ("january", "janeiro", "enero", "jan", "ene"),
+    ("february", "fevereiro", "febrero", "feb", "fev"),
+    ("march", "marco", "março", "marzo", "mar"),  # pt-BR
+    ("april", "abril", "apr", "abr"),
     ("may", "maio", "mayo"),
-    ("june", "junho", "junio"),
-    ("july", "julho", "julio"),
-    ("august", "agosto"),
-    ("september", "setembro", "septiembre"),
-    ("october", "outubro", "octubre"),
-    ("november", "novembro", "noviembre"),
-    ("december", "dezembro", "diciembre"),
+    ("june", "junho", "junio", "jun"),
+    ("july", "julho", "julio", "jul"),
+    ("august", "agosto", "aug"),
+    ("september", "setembro", "septiembre", "sept", "sep"),
+    ("october", "outubro", "octubre", "oct"),
+    ("november", "novembro", "noviembre", "nov"),
+    ("december", "dezembro", "diciembre", "dec", "dez", "dic"),
 )
 MONTH_OF = {name: i + 1 for i, names in enumerate(MONTHS) for name in names}
 _MONTH = "|".join(MONTH_OF)
@@ -293,6 +294,48 @@ MONTH_DATE = re.compile(
 ORDINAL = re.compile(rf"{ALONE}(\d{{1,2}})(?:st|nd|rd|th|º|ª)(?!\w)", re.I)
 DAY = re.compile(rf"(?<!\w)(?:dia|día)\s+(\d{{1,2}})(?!{MORE})", re.I)  # pt-BR
 YEAR = re.compile(rf"(?<!\w)(?:in|since|em|en)\s+((?:19|20)\d{{2}})(?!{MORE}|-)", re.I)
+# how a reply writes a day it worked out from the clock (`off_the_clock`). The day of the week, from Monday
+WEEKDAYS = (
+    ("monday", "mon", "segunda-feira", "segunda", "lunes"),  # pt-BR
+    ("tuesday", "tue", "terça-feira", "terça", "terca", "martes"),  # pt-BR
+    ("wednesday", "wed", "quarta-feira", "quarta", "miércoles", "miercoles"),  # pt-BR
+    ("thursday", "thu", "quinta-feira", "quinta", "jueves"),  # pt-BR
+    ("friday", "fri", "sexta-feira", "sexta", "viernes"),  # pt-BR
+    ("saturday", "sat", "sábado", "sabado"),  # pt-BR
+    ("sunday", "sun", "domingo"),  # pt-BR
+)
+WEEKDAY_OF = {name: i for i, names in enumerate(WEEKDAYS) for name in names}
+FROM_TODAY = {"today": 0, "hoje": 0, "hoy": 0, "tomorrow": 1, "amanhã": 1, "amanha": 1, "mañana": 1}  # pt-BR
+_WEEKDAY = "|".join(sorted(WEEKDAY_OF, key=len, reverse=True))
+_NTH = r"(?:st|nd|rd|th|º|ª)"
+# after the day: not the start of an hour, a range of hours, a price or a fraction of something
+_DAY_ENDS = r"(?!\w|[:.,/]\d|\s*(?:h|hs|horas|am|pm|a\.m|p\.m|o'clock)\b|\s*(?:-|–|to|a|às)\s*\d+(?::|\s*(?:h|am|pm)\b))"  # pt-BR
+# the day of the week that comes right before a date: "Saturday, March 14", "sábado (14/3)"  # pt-BR
+WEEKDAY_BEFORE = re.compile(rf"(?<!\w)({_WEEKDAY})(?:,\s*|\.\s*|\s*\(|\s+)(?:(?:the|el|dia|día)\s+)?$", re.I)  # pt-BR
+_OF_YEAR = rf"(?:,?\s+(?:de\s+|of\s+)?((?:19|20)\d{{2}})(?!{MORE}))?"
+MONTH_THEN_DAY = re.compile(rf"(?<!\w)({_MONTH})\.?\s+(\d{{1,2}}){_NTH}?(?!\w|[:.,]\d)", re.I)
+# with the days before it that share its month: "12 e 13 de março", "9 to 13 March"  # pt-BR
+_AND = r"(?:-|–|to|through|until|till|and|or|e|ou|a|até|y|o|al)"  # pt-BR
+DAY_THEN_MONTH = re.compile(
+    rf"(?<![\w/.:,-])(?:(\d{{1,2}}){_NTH}?\s*{_AND}\s*)?(\d{{1,2}}){_NTH}?\s+(?:de\s+|of\s+)?({_MONTH})(?!\w){_OF_YEAR}", re.I
+)
+AND_DAY = re.compile(rf"\s*{_AND}\s*(\d{{1,2}}){_NTH}?{_DAY_ENDS}", re.I)
+OF_A_MONTH = re.compile(rf"\s+(?:de\s+|of\s+)?(?:{_MONTH})(?!\w)", re.I)
+YEAR_AFTER = re.compile(rf",?\s+(?:de\s+|of\s+)?((?:19|20)\d{{2}})(?!{MORE})", re.I)
+WHOLE_DATE = re.compile(r"(?<![\w.,-])(\d{4})-(\d{2})-(\d{2})(?![\w-])")
+# 14/3, 3/14, 14/03/2026, 14.03.2026, 14-03-2026. "24/7" is no date, nor is "1/4 of a tablet"
+DAY_AND_MONTH = re.compile(
+    r"(?<![\w/.-])(?!24/7(?!\d))(\d{1,2})(?:/(\d{1,2})(?:/(\d{2,4}))?|([.-])(\d{1,2})\4(\d{4}))(?![\w/-])"
+    rf"(?!\s+(?:(?:of|de|do|da)\b|(?:{'|'.join(DOSE_UNITS)})\b))",
+    re.I,
+)
+# a day with no month: after its day of the week ("Saturday the 14th", "sábado, dia 14", "el sábado 14"), after today  # pt-BR
+# or tomorrow, or as "dia 14"  # pt-BR
+DAY_ALONE = re.compile(
+    rf"(?<!\w)({_WEEKDAY}|{'|'.join(FROM_TODAY)})(?:,\s*|\s*\(|\s+)(?:(?:the|dia|día)\s+(\d{{1,2}}){_NTH}?|(\d{{1,2}}){_NTH}|(\d{{1,2}})){_DAY_ENDS}",  # pt-BR
+    re.I,
+)
+DIA = re.compile(rf"(?<!\w)(?:dias?|días?)\s+(\d{{1,2}}){_DAY_ENDS}", re.I)  # pt-BR
 # half off, half price: a percentage in words
 HALF_OFF = re.compile(
     r"(?<!\w)(?:half[- ]off|half[- ]price|half\s+the\s+price|pela\s+metade|metade\s+do\s+(?:pre[cç]o|valor)|a\s+mitad\s+de\s+precio)(?!\w)",  # pt-BR
@@ -488,7 +531,77 @@ def minutes(hour: str, minute: str | None, half: str | None) -> str | None:
     return str((h % 24) * 60 + m)
 
 
-def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...], str]]:
+def off_the_clock(text: str, today: date) -> str:
+    """The text with the days the clock gives left blank, at the same length: the model is told the day and asked
+    to say another by its date, and "Saturday, March 14" is written in no document. A day of the two weeks from
+    `today`, by its month and its number. The month's name, or the order of an ISO date, says which is which; "3/9" is
+    read either way. A day of the week right before the date is the one it falls on, and a year is that day's: with
+    another, the date is no day of the clock's and is read as any other. A day with no month is one of them after
+    its day of the week, or as "dia 14"."""  # pt-BR
+    days = [today + timedelta(n) for n in range(AHEAD + 1)]
+    ahead = {(d.month, d.day): d for d in days}
+    blanks: list[tuple[int, int]] = []
+
+    def agrees(start: int, of: list[date], year: str | None) -> bool:
+        before = WEEKDAY_BEFORE.search(text, max(0, start - 24), start)
+        if before and WEEKDAY_OF[before.group(1).lower()] not in {d.weekday() for d in of}:
+            return False
+        return not year or all(str(d.year).endswith(year) for d in of)
+
+    for m in MONTH_THEN_DAY.finditer(text):
+        month, end = MONTH_OF[fold(m.group(1))], m.end()
+        named = ahead.get((month, int(m.group(2))))
+        if m.group(1) == "may" or not named:
+            continue
+        of = [named]
+        # "March 13 and 14", "March 9-13": the days after it are of its month while they go up
+        while (more := AND_DAY.match(text, end)) and (day := ahead.get((month, int(more.group(1))))) and day > of[-1]:
+            of.append(day)
+            end = more.end()
+        year = YEAR_AFTER.match(text, end)
+        if agrees(m.start(), of, year.group(1) if year else None):
+            blanks.append((m.start(), year.end() if year else end))
+    for m in DAY_THEN_MONTH.finditer(text):
+        month = MONTH_OF[fold(m.group(3))]
+        last, first = ahead.get((month, int(m.group(2)))), ahead.get((month, int(m.group(1)))) if m.group(1) else None
+        if m.group(3) == "may" or not last:
+            continue
+        both = first is not None and first < last
+        start = m.start() if both or not m.group(1) else m.start(2)
+        if agrees(start, [first, last] if both and first else [last], m.group(4)):
+            blanks.append((start, m.end()))
+    for m in WHOLE_DATE.finditer(text):
+        day = ahead.get((int(m.group(2)), int(m.group(3))))
+        if day and agrees(m.start(), [day], m.group(1)):
+            blanks.append(m.span())
+    for m in DAY_AND_MONTH.finditer(text):
+        a, b = int(m.group(1)), int(m.group(2) or m.group(5))
+        if any(day and agrees(m.start(), [day], m.group(3) or m.group(6)) for day in (ahead.get((a, b)), ahead.get((b, a)))):
+            blanks.append(m.span())
+    for m in DAY_ALONE.finditer(text):
+        name = m.group(1).lower()
+        # in English a number right after the day is as often an hour: "Monday 9 to 18"
+        if m.group(4) and name.isascii() and name in ("today", "tomorrow", *(names[i] for names in WEEKDAYS for i in (0, 1))):
+            continue
+        number = next(i for i in (2, 3, 4) if m.group(i))
+        said = [days[FROM_TODAY[name]]] if name in FROM_TODAY else [d for d in days if d.weekday() == WEEKDAY_OF[name]]
+        if any(d.day == int(m.group(number)) for d in said) and not OF_A_MONTH.match(text, m.end()):
+            blanks.append(m.span(number))
+    for m in DIA.finditer(text):
+        before, end = WEEKDAY_BEFORE.search(text, max(0, m.start() - 24), m.start()), m.end()
+        if int(m.group(1)) not in {d.day for d in days if not before or d.weekday() == WEEKDAY_OF[before.group(1).lower()]}:
+            continue
+        while (more := AND_DAY.match(text, end)) and int(more.group(1)) in {d.day for d in days}:
+            end = more.end()
+        # "dia 3 de setembro" is read above, by its month  # pt-BR
+        if not OF_A_MONTH.match(text, end):
+            blanks.append((m.start(1), end))
+    for start, end in blanks:
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
+def readings(text: str, lenient: bool = False, today: date | None = None) -> list[tuple[str, tuple[str, ...], str]]:
     """The checkable facts a text states: (kind, every value it may be, as written), the value as written
     first. Each stretch of text is read once, as the first thing it can be, so a date is not also read as
     a phone number."""
@@ -561,6 +674,8 @@ def readings(text: str, lenient: bool = False) -> list[tuple[str, tuple[str, ...
     take(HALF_OFF, "percent", lambda m: "50.00")
     take(OFF, "discount", lambda m: amount(m.group(1) or m.group(2)))
     first(OFF_FROM, "discount", lambda m: amount(m.group(1)))
+    if today:
+        text = off_the_clock(text, today)
     take(ISO_DATE, "date", lambda m: day_key(m.group(1), m.group(2)))
     take(DATE, "date", lambda m: day_key(m.group(1), m.group(2) or m.group(3)))
     take(MONTH_DATE, "date", month_date)
@@ -1052,7 +1167,7 @@ def ungrounded(
     the `terms` in such a name is the name's ("your cavity filling is at 10:00"), and is asked about anywhere else. `today` is the
     day on the turn's clock: the model is told it and asked to say a day by its date, so the dates of the two
     weeks from it are the clock's to give, and written in no document."""
-    stated = readings(reply)
+    stated = readings(reply, today=today)
     phrases = spelled_out(fold(reply))
     apart = [f" {words(part)} " for part in without(fold(reply), names)]
     used = [term for term in terms if words(term) and any(f" {words(term)} " in part for part in apart)]
@@ -1082,9 +1197,6 @@ def ungrounded(
                 wrote.add(read[1])
                 if not person:
                     known.add(read)
-    if today:
-        ahead = (today + timedelta(days) for days in range(AHEAD + 1))
-        known.update(("date", key) for key in (day_key(str(day.month), str(day.day)) for day in ahead) if key)
     # the numbers the evidence writes as no hour, date, price or phone number
     plain = {value for kind, value in known if kind in ("number", "count")}
     missing = []
