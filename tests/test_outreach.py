@@ -820,8 +820,8 @@ def test_one_booked_and_moved_in_the_quiet_hours_is_told_as_booked_where_it_is(d
     assert [o for o in desk.tick() if o.template in ("booked", "moved")] == []
 
 
-@pytest.mark.parametrize("asked", [True, False])
-def test_one_moved_back_after_the_person_was_told_the_new_hour_in_a_reply_is_told(desk_of, agenda, clock, asked):
+@pytest.mark.parametrize("heard", ["a reply", "a reply before the pass", "the team", None])
+def test_one_moved_back_after_the_person_was_told_the_new_hour_is_told_from_it(desk_of, agenda, clock, heard):
     script = (
         [call("route", subject="scheduling"), call("my_appointments")],
         [say("It is on Wednesday, March 4, at 11:30 with Dr. Theo Lund.")],
@@ -834,11 +834,74 @@ def test_one_moved_back_after_the_person_was_told_the_new_hour_in_a_reply_is_tol
     for at in ("11:30", "10:30"):
         agenda._db.execute("UPDATE appointments SET time = ? WHERE id = ?", (at, int(a.id[1:])))
         clock.advance(minutes=5)
-        assert desk.tick() == []
-        if asked and at == "11:30":
+        if at == "11:30" and heard == "a reply before the pass":
             assert "11:30" in desk.receive(Inbound("+77", "What time is my appointment on Wednesday?"))[-1].text
+        assert desk.tick() == []
+        if at == "11:30" and heard == "a reply":
+            assert "11:30" in desk.receive(Inbound("+77", "What time is my appointment on Wednesday?"))[-1].text
+        if at == "11:30" and heard == "the team":
+            desk.say(desk.store.contact("console", "+77"), "Zoe, we moved you to 11:30 on Wednesday.")
+            clock.advance(minutes=1)
     clock.advance(hours=10)
-    assert ["10:30" in o.text for o in desk.tick() if o.template == "moved"] == ([True] if asked else [])
+    moved = [o.text for o in desk.tick() if o.template == "moved"]
+    assert len(moved) == (1 if heard else 0)
+    assert all("at 10:30" in text and "at 11:30)" in text for text in moved), "where it is now, and the hour they were told"
+
+
+@pytest.mark.parametrize("to", ["10:30", "14:00"])
+def test_one_the_person_moved_with_the_desk_while_the_news_waited_is_no_news(desk_of, agenda, clock, to):
+    """They were told in the morning that "we had to move" what they had moved themselves."""
+    desk = desk_of(agenda=agenda)
+    a = agenda.book(Person("console", "+77", "Zoe Novak"), "Follow-up", "2026-03-04", "10:30", "Dr. Theo Lund")
+    contact = desk.store.contact("console", "+77", "Zoe Novak")
+    desk.tick()
+    clock.advance(hours=13)
+    desk.store.record_change(contact.id, a.id, "moved")
+    agenda._db.execute("UPDATE appointments SET time = '11:30' WHERE id = ?", (int(a.id[1:]),))
+    clock.advance(minutes=5)
+    assert desk.tick() == [], "kept for the morning"
+    clock.advance(minutes=5)
+    # what `move_appointment` does: the agenda, what the desk remembers of it, and the record
+    agenda._db.execute("UPDATE appointments SET time = ? WHERE id = ?", (to, int(a.id[1:])))
+    (mine,) = agenda.appointments(Person("console", "+77", "Zoe Novak"))
+    desk.store.see("console", "+77", "Zoe Novak", mine)
+    desk.store.record_change(contact.id, a.id, "moved")
+    clock.advance(minutes=5)
+    assert desk.tick() == []
+    clock.advance(hours=10)
+    assert [o.text for o in desk.tick() if o.template == "moved"] == []
+
+
+def test_a_change_the_person_made_before_the_teams_does_not_silence_it(desk_of, agenda, clock):
+    desk = desk_of(agenda=agenda)
+    a = agenda.book(Person("console", "+77", "Zoe Novak"), "Follow-up", "2026-03-04", "10:30", "Dr. Theo Lund")
+    contact = desk.store.contact("console", "+77", "Zoe Novak")
+    clock.advance(hours=13)
+    desk.tick()
+    clock.advance(minutes=1)
+    desk.store.record_change(contact.id, a.id, "moved")
+    clock.advance(minutes=1)
+    agenda._db.execute("UPDATE appointments SET time = '11:30' WHERE id = ?", (int(a.id[1:]),))
+    clock.advance(minutes=3)
+    assert desk.tick() == [], "kept for the morning"
+    clock.advance(hours=10)
+    assert ["11:30" in o.text for o in desk.tick() if o.template == "moved"] == [True]
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_the_team_knows_of_a_cancellation_taken_back_that_the_person_may_have_heard_of(week, agenda, clock, told):
+    clock.advance(hours=13)
+    week.tick()
+    agenda.cancel(Person("console", "+21"), "A012")
+    clock.advance(minutes=5)
+    assert week.tick() == [], "22:10: kept for the morning"
+    if told:
+        week.say(week.store.contact("console", "+21"), "Your Wednesday visit was cancelled.")
+    agenda._db.execute("UPDATE appointments SET status = 'booked' WHERE id = 12")
+    clock.advance(hours=10)
+    assert cancellations(week.tick()) == []
+    notices = week.operator.take()
+    assert [("it stands, and they may have been told" in n.reason, n.contact.address) for n in notices] == ([(True, "+21")] if told else [])
 
 
 def test_a_move_that_waits_for_the_morning_is_no_cancellation_among_too_many(week, agenda, clock, monkeypatch):
