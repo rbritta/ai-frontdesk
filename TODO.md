@@ -2,10 +2,9 @@
 
 What is planned, in the order it will be built. What is done is in the [changelog](CHANGELOG.md).
 
-## Before 0.1.0
+## Next
 
 - **The cases still to record**: 15 on `gpt-6.3-astra` and 24 on `gpt-6.2-sol`, left when the Codex plan reached its usage limit. [evals/README.md](evals/README.md#still-to-record) names them and says how to finish.
-- **The demo, on GitHub Pages**: `demo/` is a static page; publish it with the repository, and link it from the README in place of the file.
 
 ## Later
 

@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-24)
 
-The first version, not released yet.
+The first version.
 
 - **A deployment is one file**: `frontdesk.toml` names the business, its subjects with a mode each (`autonomous`, `draft`, `person`), what a new person is asked, and the approved messages. Unknown keys are refused with the closest known one. A registration field can be the person's name (`role = "name"`), go to the agenda with a booking (`agenda = true`), or be kept from the model, which is told only that the record has it (`shown = false`). [docs/CONFIG.md](docs/CONFIG.md) has every key, and a deployment in Brazilian Portuguese.
 - **One turn**: `Frontdesk.receive()` takes a person's messages and returns what to send. The tool loop is hand-written on the Messages API; the transcript is append-only, with the system prompt and the tools frozen per conversation. What a person wrote goes into the `about_them` block on one line, and what looks like one of the block's marks is escaped. The prompt says which registration fields are optional and that no booking waits for one, and before the last model call a turn allows the agent is told to write with what it has.

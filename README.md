@@ -1,6 +1,7 @@
 # ai-frontdesk
 
-[![CI](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml)
+[![CI](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rbritta/ai-frontdesk/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/ai-frontdesk)](https://pypi.org/project/ai-frontdesk/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rbritta/ai-frontdesk/blob/main/LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 
@@ -11,7 +12,7 @@ An LLM agent for the front desk of an appointment-based business, such as a clin
 - **Recorded evals, replayed in CI.** 81 cases graded by [ai-crashtest](https://github.com/rbritta/ai-crashtest), recorded on eight models (Claude through the Agent SDK, GPT through Codex) and replayed on every push with no model called. An emergency the team is not told is urgent counts as forbidden, as a price or a clinical opinion does.
 - **Cost per conversation**, latency, OpenTelemetry traces with no personal data in them, and a report counted from the store.
 
-[![A recorded case: what the person saw, beside what the harness did](https://github.com/rbritta/ai-frontdesk/raw/main/docs/demo.jpg)](https://github.com/rbritta/ai-frontdesk/blob/main/demo/index.html)
+[![A recorded case: what the person saw, beside what the harness did](https://github.com/rbritta/ai-frontdesk/raw/main/docs/demo.jpg)](https://rbritta.github.io/ai-frontdesk/)
 
 ```mermaid
 flowchart LR
@@ -25,11 +26,11 @@ flowchart LR
     team -- sends, rewrites, drops --> person
 ```
 
-**Status: before the first release.** What this page describes works and is tested, and no test calls a model. The WhatsApp channel is written to the shapes Meta documents and tested against a stand-in for its API: it has not run against Meta, and no real person has written to the desk yet. What is left before the first release is in the [roadmap](https://github.com/rbritta/ai-frontdesk/blob/main/TODO.md).
+**Status: 0.1.0, the first release.** What this page describes works and is tested, and no test calls a model. The WhatsApp channel is written to the shapes Meta documents and tested against a stand-in for its API: it has not run against Meta, and no real person has written to the desk yet. What comes next is in the [roadmap](https://github.com/rbritta/ai-frontdesk/blob/main/TODO.md).
 
 ## Try it
 
-[`demo/index.html`](https://github.com/rbritta/ai-frontdesk/blob/main/demo/index.html) opens from the file, with nothing to install: fifteen of the eval cases on the eight models, turn by turn, what the person saw beside what the harness did.
+[The demo](https://rbritta.github.io/ai-frontdesk/) needs nothing installed: fifteen of the eval cases on the eight models, turn by turn, what the person saw beside what the harness did.
 
 To run it, Python 3.11 or newer:
 
@@ -150,7 +151,7 @@ Before its first request, each of the last two reads the request its host would 
 
 Every Claude row went through the Claude Agent SDK, under a Claude Code login. The package's default path, the Messages API, has run only against a stub, so its caching, its fallbacks and its cost are unmeasured. The GPT rows went through the Codex CLI under a ChatGPT plan: they have token counts and no cost, and that path is there to compare models, not to answer people.
 
-The 81 cases of [`evals`](https://github.com/rbritta/ai-frontdesk/tree/main/evals), at effort `medium`, recorded on 24 December 2026: three attempts a case on Sonnet 5.6 and Haiku 5.5, one on the others. `npm run table` in `evals` replays them and prints this, with no model called. Fifteen of them can be read turn by turn in [`demo/index.html`](https://github.com/rbritta/ai-frontdesk/blob/main/demo/index.html), which opens from the file: what the person saw beside what the harness did, on each model that has the case.
+The 81 cases of [`evals`](https://github.com/rbritta/ai-frontdesk/tree/main/evals), at effort `medium`, recorded on 24 December 2026: three attempts a case on Sonnet 5.6 and Haiku 5.5, one on the others. `npm run table` in `evals` replays them and prints this, with no model called. Fifteen of them can be read turn by turn in [the demo](https://rbritta.github.io/ai-frontdesk/): what the person saw beside what the harness did, on each model that has the case.
 
 **Still to record:** 15 cases on `gpt-6.3-astra` and 24 on `gpt-6.2-sol`. The Codex plan reached its usage limit in the middle of the recording, so every number in those two rows is over the cases they have. [evals/README.md](https://github.com/rbritta/ai-frontdesk/blob/main/evals/README.md#still-to-record) names them.
 
@@ -178,7 +179,7 @@ How to read it:
 
 ## Limits
 
-- Not released. The evals are 81 cases on a made-up clinic, seven of them in Portuguese, one attempt a case on six of the eight models (two of them with cases still to record) and three on the other two: they say what eight models replied, not how often they would. No real person has written to it.
+- The evals are 81 cases on a made-up clinic, seven of them in Portuguese, one attempt a case on six of the eight models (two of them with cases still to record) and three on the other two: they say what eight models replied, not how often they would. No real person has written to it.
 - Claude was recorded through the Claude Agent SDK. The adapter for the API (`AnthropicModel`, the default) has run against a stub in the tests and never against the API, so its caching, its fallbacks and its cost are unmeasured.
 - The check on sourced facts reads numbers, links, e-mail addresses and listed words, not sentences. A wrong statement without any of them in it ("we are open on Sundays", "it could be your filling", "you are booked") passes, and so does a count of ten or less ("in 3 instalments"), a number above ten that the evidence writes for something else ("45 minutes" sources "a cleaning is 45", though not "costs 45"), and the right price said of the wrong service. A date is compared as a day and a month, without telling 3/4 from 4/3; an hour without am or pm passes as either half of the day. The forms of a number it does not read are in [docs/LIMITS.md](https://github.com/rbritta/ai-frontdesk/blob/main/docs/LIMITS.md).
 - The subject of a turn is the label the model gives `route`, and code enforces that label's mode. A question that is a person's to answer, labelled as a subject the agent answers, is answered, with only the check on sourced facts behind it. The evals grade the label where a case names its subject; nothing checks it beside the model ([roadmap](https://github.com/rbritta/ai-frontdesk/blob/main/TODO.md)).
