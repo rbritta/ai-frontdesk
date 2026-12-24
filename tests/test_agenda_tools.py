@@ -593,7 +593,10 @@ def test_the_first_word_of_a_weekday_before_what_it_counts_is_no_day(ada, config
         "Terça às 16h, ou segunda cedo?",  # pt-BR
         "Terça às 16h, ou segunda viável para você?",  # pt-BR
         "Terça às 16h, ou segunda via vídeo?",  # pt-BR
-        "Terça às 16h, ou quinta via WhatsApp?",  # pt-BR
+        *(
+            f"Terça às 16h, ou quinta via {how}?"  # pt-BR
+            for how in "telefone fone whats Zap Zoom Teams Meet Google Skype chamada ligação internet online remota WhatsApp".split()  # pt-BR
+        ),
         "Terça às 16h, ou segunda-feira consulta e limpeza juntas?",  # pt-BR
         "Terça às 16h, ou segunda, consulta e limpeza juntas?",  # pt-BR
         "Terça às 16h, ou a consulta na segunda?",  # pt-BR
@@ -702,7 +705,22 @@ def test_the_hour_a_visit_ends_at_is_its_start_and_its_length_and_no_other_time_
         ("Tuesday at 16:00, or hold it till 18:00?", False),
         ("Terça às 16h, ou prefere deixar até as 17h?", False),  # pt-BR
         ("¿El martes a las 16:00, o lo dejamos hasta las 18:00?", False),  # pt-BR
+        # whatever Spanish offers with after its "or"
+        ("¿Le reservo el martes a las 16:00, o podría venir hasta las 16:30?", False),  # pt-BR
+        ("¿Le reservo el martes a las 16:00, o viene hasta las 16:30?", False),  # pt-BR
+        ("El martes a las 16:00, o quizás hasta las 16:30", False),  # pt-BR
+        ("Martes a las 16:00, o tal vez hasta las 16:30", False),  # pt-BR
+        ("Martes a las 16:00 u hasta las 16:30", False),  # pt-BR
+        # each mark or word that only Spanish has, alone in its sentence
+        ("¿Tuesday 16:00, o until 16:30?", False),
+        ("¡Tuesday 16:00, o until 16:30!", False),
+        ("Tuesday las 16:00, o until 16:30", False),
+        ("Tuesday 16:00 los dos, o until 16:30", False),
+        ("El Tuesday 16:00, o until 16:30", False),
+        ("Tuesday 16:00, o hasta 16:30", False),
         # the article of Portuguese is no "or"  # pt-BR
+        ("Posso marcar terça às 16h para o seu retorno, até as 16h30?", True),  # pt-BR
+        ("Terça às 16h, com o dentista, até as 16h30?", True),  # pt-BR
         ("Posso marcar terça às 16h com o Dr. Theo Lund, até as 16h30?", True),  # pt-BR
         ("Terça às 16h, e o atendimento vai até as 16h30?", True),  # pt-BR
         # and the very hour the visit ends at, offered as another time
@@ -720,6 +738,18 @@ def test_an_hour_after_a_word_that_ends_a_visit_is_its_end_only_at_the_visits_le
         "ten minutes past the end"
     )
     assert not tools._names(asked, "2026-03-03", "25:00", date(2026, 3, 2), weekdays, None, 30), "a start that is no hour"
+
+
+@pytest.mark.parametrize("day, name", list(enumerate("lunes martes miércoles jueves viernes".split(), 2)))  # pt-BR
+def test_the_name_spanish_gives_the_day_makes_its_or_one(ada, day, name):
+    weekdays = ada().toolbox._weekdays()
+    for written in {name, name.replace("é", "e"), name.upper()}:  # pt-BR
+        asked = f"{written} 16:00, {{}}16:30?"
+        read = [
+            tools._names(asked.format(joined), f"2026-03-0{day}", "16:00", date(2026, 3, 2), weekdays, None, 30)
+            for joined in ("until ", "o until ")
+        ]
+        assert read == [True, False], written
 
 
 def test_only_the_hour_right_after_the_word_is_the_end_of_the_visit(ada):
@@ -742,7 +772,28 @@ def test_a_long_message_of_words_that_end_a_visit_is_read_at_once(ada, unit):
     assert time.perf_counter() - started < 2
 
 
-@pytest.mark.parametrize("title", ["Dr.", "Dra.", "Drs.", "Dras.", "Sr.", "Sra.", "Mr.", "Mrs.", "Ms.", "Prof.", "Profa.", "DR.", "prof."])
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Dr.",
+        "Dra.",
+        "Drs.",
+        "Dras.",
+        "Sr.",
+        "Sra.",
+        "Mr.",
+        "Mrs.",
+        "Ms.",
+        "Prof.",
+        "Profa.",
+        "DR.",
+        "prof.",
+        "Srs.",
+        "Sras.",
+        "Profs.",
+        "Profas.",
+    ],
+)
 def test_the_stop_of_a_title_ends_no_sentence(ada, title):
     """ "Tuesday at 16:00 with Dr." was a sentence of its own, with one day and one hour in it, so two times
     offered with a title between them were an ask about the first."""
@@ -770,6 +821,9 @@ def test_the_stop_of_a_title_ends_no_sentence(ada, title):
         ("Tuesday at 16:00? (Or 17:00.)", False),
         ("Terça às 16h? Ou prefere às 17h?", False),  # pt-BR
         ("¿El martes a las 16:00? ¿O prefiere a las 17:00?", False),  # pt-BR
+        ("¿El martes a las 16:00? ¿O 17:00?", False),  # pt-BR
+        ("¿El martes a las 16:00? ¿O nos vemos a las 17:00?", False),  # pt-BR
+        ("El martes a las 16:00. O bien a las 17:00.", False),  # pt-BR
         ("Tuesday at 16:00? Orthodontics is at 17:00.", True),
         ("Terça às 16h? O Dr. Lund também tem às 17h.", True),  # pt-BR
         ("Tuesday at 16:00? Wednesday at 9:00 is free too.", True),

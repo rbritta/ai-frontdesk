@@ -60,9 +60,11 @@ ENDS = re.compile(r"(?<!\w)(?:by|until|till|til|to|até|ate|hasta)\s+(?:(?:as|à
 # more characters than an hour is written in, with what may come after it: "half past four in the afternoon"
 AN_HOUR = 60
 # the word that makes what follows it another thing on offer: "or can you come by 5?". The Spanish one is also the
-# article of Portuguese ("com o Dr. Lund"), so it is one only before what Spanish offers with  # pt-BR
-O_ES = r"o(?=\s+(?:al?|las?|los?|el|en|es|hasta|mejor|m[aá]s|para|por|prefier\w*|pued\w*|quier\w*|si|te|le)(?!\w))"  # pt-BR
-OR = re.compile(rf"(?<!\w)(?:or|ou|{O_ES})(?!\w)", re.I)  # pt-BR
+# article of Portuguese ("com o Dr. Lund"), so it is one only in a text with a mark or a word of Spanish that  # pt-BR
+# Portuguese does not have: an offer in Spanish says its hour after "las", or its day after "el"
+SPANISH = re.compile(r"[¿¡]|(?<!\w)(?:las|los|el|hasta|lunes|martes|mi[eé]rcoles|jueves|viernes)(?!\w)", re.I)  # pt-BR
+OR = re.compile(r"(?<!\w)(?:or|ou)(?!\w)", re.I)  # pt-BR
+OR_ES = re.compile(r"(?<!\w)(?:or|ou|[ou](?!['’]))(?!\w)", re.I)  # pt-BR
 # what may open a sentence before its first word
 OPENS = re.compile(r"[\s¿¡\"'“(-]*")
 # a day said by its place: the day of the turn, and the one after
@@ -803,17 +805,22 @@ def _names(
     return any(_sentence_names(s, day, at, today, weekdays, also, takes) for s in _sentences(text))
 
 
+def _or(text: str) -> re.Pattern[str]:
+    """The words that offer one thing more in the language a text is in."""
+    return OR_ES if SPANISH.search(text) else OR
+
+
 def _sentences(text: str) -> list[str]:
     """A message cut where its sentences end: at the end of a line, or at a stop before a space. Not at the
     stop of a title ("at 16:00 with Dr. Quinn, or at 17:00 with Dr. Lund?"), and not where a small letter
     or an "or" follows ("at 16:00? or 17:00?", "at 16:00? Or would 17:00 be better?"): there the same thing is
     still being said, and it is read as one."""
-    cut, start = [], 0
+    cut, start, offers = [], 0, _or(text)
     for end in SENTENCE.finditer(text):
         if TITLE.search(text, start, end.start()) or text[end.end() : end.end() + 1].islower():
             continue
         opened = OPENS.match(text, end.end())
-        if OR.match(text, opened.end() if opened else end.end()):
+        if offers.match(text, opened.end() if opened else end.end()):
             continue
         cut.append(text[start : end.start()])
         start = end.end()
@@ -903,16 +910,16 @@ def _ends(text: str, start: str | None, takes: int) -> set[str]:
             if start and kind == "time" and rest.startswith((written, "at " + written)):
                 # an hour with no half of the day on it, after one of the afternoon, is the afternoon's: "at 4 pm, done by 4:30"
                 ends = {v for v in values if int(v) - int(start) in (takes, takes - 720)}
-                if ends - found and not _offers(text[: word.start()]):
+                if ends - found and not _offers(text[: word.start()], _or(text)):
                     found |= ends
     return found
 
 
-def _offers(before: str) -> bool:
+def _offers(before: str, offers: re.Pattern[str]) -> bool:
     """Whether what a sentence says before a word that ends a visit makes the hour after it another time on
     offer: an "or" since the last hour written."""
     hours = [written for kind, _, written in _stated(before) if kind == "time"]
-    return OR.search(before, before.rfind(hours[-1]) + len(hours[-1]) if hours else 0) is not None
+    return offers.search(before, before.rfind(hours[-1]) + len(hours[-1]) if hours else 0) is not None
 
 
 def _weekday(day: str) -> str:
