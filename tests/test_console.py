@@ -731,7 +731,8 @@ def test_an_index_this_account_cannot_write_is_one_line_and_no_traceback(copy, c
         assert capsys.readouterr().err.splitlines()[-1].startswith(f"ai-frontdesk: {said}")
         assert len(closed) == 2, "neither the check nor the desk that did not open left the index open"
     finally:
-        for path in made:
+        # the whole folder, as OPERATING.md has it: on Linux SQLite made two files beside the index, read-only as it was
+        for path in (copy / ".recall").iterdir():
             os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
     # the index is this account's again: the same check passes
     assert main(["check", "--config", str(copy)]) == 0

@@ -1872,6 +1872,8 @@ def test_one_person_writing_on_and_on_holds_one_turn_and_not_every_thread(channe
         time.sleep(0.02)
     try:
         assert "ok" in graph.texts(BO), "Bo is answered while Ada's turn still runs"
+        while channel.health()[1]["running"] > 1 and time.monotonic() < deadline:
+            time.sleep(0.02)  # Bo's thread ends a moment after his answer is out; one of Ada's would stay
         assert channel.health()[1]["running"] == 1, "Ada holds one thread"
     finally:
         model.release.set()
