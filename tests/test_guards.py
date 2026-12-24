@@ -1191,6 +1191,19 @@ def test_an_account_may_end_in_a_mark_and_a_number_may_have_its_plus():
         assert ungrounded(f"https://wa.me/{one}", [f"https://wa.me/{other}"]) == []
 
 
+@pytest.mark.parametrize("wrote", ["_Follow us: {}_", "_Follow us on {}_", "Hours.\n_Our page is {}_", "_a_ and _see {}_", "_HTTPS://{}_"])
+def test_a_link_that_ends_the_italics_of_its_line_is_the_link(wrote):
+    link = "instagram.com/harbor"
+    assert ungrounded(f"https://{link}", [wrote.format(link)]) == [], "in the evidence"
+    assert ungrounded(wrote.format(link), [f"https://{link}"]) == [], "in the reply"
+
+
+@pytest.mark.parametrize("wrote", ["_Hours_ and {}_", "_Hours\n{}_", "Our page_ {}_", "Our_page: {}_"])
+def test_the_mark_that_ends_an_account_is_its_own_with_no_italics_open(wrote):
+    link = "instagram.com/harbor"
+    assert ungrounded(f"https://{link}", [wrote.format(link)]) == [f"https://{link}"]
+
+
 def test_a_listed_word_in_the_name_of_a_service_is_the_names():
     terms, names = ("cavity", "abscess"), ("Cavity filling", "Abscess check", "Check")
     assert ungrounded("Your cavity filling is booked, and the ABSCESS check too.", [CLINIC], terms=terms, names=names) == []
@@ -1220,6 +1233,9 @@ def test_what_is_written_around_a_link_is_not_the_links(around):
         "It could be an abscess (check with the dentist).",
         "It could be an abscess - check with the dentist.",
         "It could be an abscess – check with the dentist.",
+        "It could be an abscess\u2014check with the dentist.",
+        "It could be an abscess\u2013check with the dentist.",
+        "It could be an abscess / check with the dentist.",
         "It could be an abscess\nCheck with the dentist.",
         "It could be an abscess... check with the dentist.",
     ],
@@ -1239,6 +1255,14 @@ def test_a_name_that_only_two_sentences_make_is_no_name(reply):
         ("Abscess check", "Your abscess\u00a0check is booked."),
         ("Abscess-check", "Your abscess check is booked."),
         ("Abscess & check-up", "Your abscess & check up is booked."),
+        ("Abscess check-up", "Your abscess check\u2011up is booked."),
+        ("Abscess check\u2011up", "Your abscess check-up is booked."),
+        ("Check-up – abscess", "Your check-up - abscess is booked."),
+        ("Check-up - abscess", "Your check-up — abscess is booked."),
+        ("Abscess/crown visit", "Your abscess / crown visit is booked."),
+        ("Abscess / crown visit", "Your abscess/crown visit is booked."),
+        ("Abscess check", "Your *abscess* check is booked."),
+        ("Abscess check", "Your abscess *check* is booked."),
         ("Abscess, follow-up", "Your abscess, follow-up is booked."),
         ("Child's abscess check", "Your child’s abscess check is booked."),
         ("Child’s abscess check", "Your child's abscess check is booked."),

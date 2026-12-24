@@ -656,8 +656,17 @@ def goes_to(m: re.Match) -> str | None:
     if host in SHARED:
         account = account_of(host, rest)
         # "_wa.me/12075550142_" is in italics, and an account may end in that mark
-        return f"{host}/{account.rstrip('_') if m.string[: m.start()].endswith('_') else account}"
+        return f"{host}/{account.rstrip('_') if in_italics(m.string, m.start()) else account}"
     return host if "." in host else None
+
+
+def in_italics(text: str, at: int) -> bool:
+    """Whether the italics of a chat were opened on this line and not closed: right before a link, or at the start
+    of a word before it ("_Follow us on instagram.com/harbor_"). The mark that ends the link is theirs then."""
+    line = re.split(r"[\r\n]", text[:at])[-1]
+    return bool(re.search(r"_(?:https?://)?$", line, re.I)) or len(re.findall(r"(?<![^\W_])_(?=[^\W_])", line)) > len(
+        re.findall(r"(?<=[^\s_])_(?!\w)", line)
+    )
 
 
 def account_of(host: str, rest: str) -> str:
@@ -669,14 +678,27 @@ def account_of(host: str, rest: str) -> str:
     return path.strip("/").split("/")[0].lower().removeprefix("+").removeprefix("%2b")
 
 
+# the dashes a name may be written with, for the hyphen of a keyboard. The long ones only between blanks: with none,
+# "an abscess\u2014check with the dentist" is two sentences
+DASHES = re.compile(r"[\u2010-\u2012\u2212]|(?<=\s)[\u2013\u2014](?=\s)")
+
+
 def without(folded: str, names: Iterable[str]) -> list[str]:
     """A folded text cut where it writes one of these names, longest first. Between the words of a name comes what
     the name has there, or blanks, or a hyphen alone: "it could be an abscess. Check with the dentist" does not
-    write the "Abscess check", and neither do "an abscess - check" and an "abscess" that ends its line."""
-    written = []
+    write the "Abscess check", and neither do "an abscess - check" and an "abscess" that ends its line. A dash is
+    the same however it is written, blanks around a slash are nothing, and a word in bold is the word."""
+    folded, written = re.sub(r"(?<!\S)\*(?=\w)|(?<=\w)\*(?!\w)", "", DASHES.sub("-", folded)), []
     for name in sorted({fold(name).strip() for name in names}, key=len, reverse=True):
-        steps = re.findall(r"[^\W_]+|[\W_]+", name.replace("’", "'"))
-        between = [re.escape(s) if re.match(r"[^\W_]", s) else rf"(?:[^\S\r\n]+|-|{re.escape(s)})" for s in steps]
+        steps = re.findall(r"[^\W_]+|[\W_]+", DASHES.sub("-", name.replace("’", "'")))
+        between = [
+            re.escape(s)
+            if re.match(r"[^\W_]", s)
+            else r"[^\S\r\n]*/[^\S\r\n]*"
+            if s.strip() == "/"
+            else rf"(?:[^\S\r\n]+|-|{re.escape(s)})"
+            for s in steps
+        ]
         if words(name):
             written.append("".join(between))
     return re.split(rf"(?<![^\W_])(?:{'|'.join(written)})(?![^\W_])", folded.replace("’", "'")) if written else [folded]
@@ -690,8 +712,7 @@ def writes_link(text: str, goes: str) -> bool:
         host = m.group(1).lower()
         named = f"{host}/{account_of(host, m.group(2).rstrip('.,;:!?'))}"
         # as it is written, or in italics: the mark that ends it is the link's own unless one began it
-        italics = re.search(r"_(?:https?://)?$", text[: m.start()], re.I)
-        if goes in (named, named.rstrip("_") if italics else named):
+        if goes in (named, named.rstrip("_") if in_italics(text, m.start()) else named):
             return True
     return False
 
