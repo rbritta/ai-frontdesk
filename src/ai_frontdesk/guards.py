@@ -656,17 +656,26 @@ def goes_to(m: re.Match) -> str | None:
     if host in SHARED:
         account = account_of(host, rest)
         # "_wa.me/12075550142_" is in italics, and an account may end in that mark
-        return f"{host}/{account.rstrip('_') if in_italics(m.string, m.start()) else account}"
+        return f"{host}/{account.rstrip('_') if in_italics(m.string, m.start(), m.end()) else account}"
     return host if "." in host else None
 
 
-def in_italics(text: str, at: int) -> bool:
-    """Whether the italics of a chat were opened on this line and not closed: right before a link, or at the start
-    of a word before it ("_Follow us on instagram.com/harbor_"). The mark that ends the link is theirs then."""
-    line = re.split(r"[\r\n]", text[:at])[-1]
-    return bool(re.search(r"_(?:https?://)?$", line, re.I)) or len(re.findall(r"(?<![^\W_])_(?=[^\W_])", line)) > len(
-        re.findall(r"(?<=[^\s_])_(?!\w)", line)
-    )
+def in_italics(text: str, start: int, end: int) -> bool:
+    """Whether a link ends the italics of a chat, which were opened on its line and not closed: right before it, or at
+    the start of a word before it ("_Follow us on instagram.com/harbor_"). The mark at its end is theirs then, and the
+    link's own when they close further on ("_See instagram.com/harbor_ for news_"), or in another link before it."""
+    before, after = re.split(r"[\r\n]", text[:start])[-1], re.split(r"[\r\n]", text[end:])[0]
+    if re.search(r"_(?:https?://)?$", before, re.I):
+        return True
+    opened, closed = _italics(before)
+    opens, closes = _italics(after)
+    return opened > closed and closes <= opens
+
+
+def _italics(line: str) -> tuple[int, int]:
+    """How many words of a line begin with the mark of italics, and how many end with it, links aside."""
+    line = re.sub(r"[^\W_][\w.-]*\.\w+/[^\s_]*(?:_+[^\s_]+)*", "x", line)
+    return len(re.findall(r"(?<![^\W_])_(?=[^\s_])", line)), len(re.findall(r"(?<=[^\s_])_(?!\w)", line))
 
 
 def account_of(host: str, rest: str) -> str:
@@ -680,7 +689,7 @@ def account_of(host: str, rest: str) -> str:
 
 # the dashes a name may be written with, for the hyphen of a keyboard. The long ones only between blanks: with none,
 # "an abscess\u2014check with the dentist" is two sentences
-DASHES = re.compile(r"[\u2010-\u2012\u2212]|(?<=\s)[\u2013\u2014](?=\s)")
+DASHES = re.compile(r"[\u2010\u2011]|(?<=\s)[\u2012-\u2014\u2212](?=\s)")
 
 
 def without(folded: str, names: Iterable[str]) -> list[str]:
@@ -694,7 +703,7 @@ def without(folded: str, names: Iterable[str]) -> list[str]:
         between = [
             re.escape(s)
             if re.match(r"[^\W_]", s)
-            else r"[^\S\r\n]*/[^\S\r\n]*"
+            else r"(?:[^\S\r\n]+|-|[^\S\r\n]*/[^\S\r\n]*)"
             if s.strip() == "/"
             else rf"(?:[^\S\r\n]+|-|{re.escape(s)})"
             for s in steps
@@ -712,7 +721,7 @@ def writes_link(text: str, goes: str) -> bool:
         host = m.group(1).lower()
         named = f"{host}/{account_of(host, m.group(2).rstrip('.,;:!?'))}"
         # as it is written, or in italics: the mark that ends it is the link's own unless one began it
-        if goes in (named, named.rstrip("_") if in_italics(text, m.start()) else named):
+        if goes in (named, named.rstrip("_") if in_italics(text, m.start(), m.end()) else named):
             return True
     return False
 

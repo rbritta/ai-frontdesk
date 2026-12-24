@@ -1191,14 +1191,37 @@ def test_an_account_may_end_in_a_mark_and_a_number_may_have_its_plus():
         assert ungrounded(f"https://wa.me/{one}", [f"https://wa.me/{other}"]) == []
 
 
-@pytest.mark.parametrize("wrote", ["_Follow us: {}_", "_Follow us on {}_", "Hours.\n_Our page is {}_", "_a_ and _see {}_", "_HTTPS://{}_"])
+@pytest.mark.parametrize(
+    "wrote",
+    [
+        "_Follow us: {}_",
+        "_Follow us on {}_",
+        "Hours.\n_Our page is {}_",
+        "_a_ and _see {}_",
+        "_HTTPS://{}_",
+        "_\U0001f4cd Follow us on {}_",
+        "_¡Follow us on {}_",
+        "_*Follow us* on {}_",
+    ],
+)
 def test_a_link_that_ends_the_italics_of_its_line_is_the_link(wrote):
     link = "instagram.com/harbor"
     assert ungrounded(f"https://{link}", [wrote.format(link)]) == [], "in the evidence"
     assert ungrounded(wrote.format(link), [f"https://{link}"]) == [], "in the reply"
 
 
-@pytest.mark.parametrize("wrote", ["_Hours_ and {}_", "_Hours\n{}_", "Our page_ {}_", "Our_page: {}_"])
+@pytest.mark.parametrize(
+    "wrote",
+    [
+        "_Hours_ and {}_",
+        "_Hours\n{}_",
+        "Our page_ {}_",
+        "Our_page: {}_",
+        "facebook.com/_harbor and {}_",
+        "_facebook.com/a_ and {}_",
+        "_See {}_ for the news_",
+    ],
+)
 def test_the_mark_that_ends_an_account_is_its_own_with_no_italics_open(wrote):
     link = "instagram.com/harbor"
     assert ungrounded(f"https://{link}", [wrote.format(link)]) == [f"https://{link}"]
@@ -1235,6 +1258,8 @@ def test_what_is_written_around_a_link_is_not_the_links(around):
         "It could be an abscess – check with the dentist.",
         "It could be an abscess\u2014check with the dentist.",
         "It could be an abscess\u2013check with the dentist.",
+        "It could be an abscess\u2212check with the dentist.",
+        "It could be an abscess\u2012check with the dentist.",
         "It could be an abscess / check with the dentist.",
         "It could be an abscess\nCheck with the dentist.",
         "It could be an abscess... check with the dentist.",
@@ -1261,6 +1286,7 @@ def test_a_name_that_only_two_sentences_make_is_no_name(reply):
         ("Check-up - abscess", "Your check-up — abscess is booked."),
         ("Abscess/crown visit", "Your abscess / crown visit is booked."),
         ("Abscess / crown visit", "Your abscess/crown visit is booked."),
+        ("Abscess/crown visit", "Your abscess crown visit is booked."),
         ("Abscess check", "Your *abscess* check is booked."),
         ("Abscess check", "Your abscess *check* is booked."),
         ("Abscess, follow-up", "Your abscess, follow-up is booked."),
