@@ -11,11 +11,11 @@ import pytest
 
 from ai_frontdesk import Inbound, ModelError, ModelReply, Store, Usage
 from ai_frontdesk.agenda_server import ReferenceAgenda, load_settings
-from ai_frontdesk.agent import HELD, NOBODY, NOT_READ, _data, _plain
+from ai_frontdesk.agent import HELD, LAST_STEP, NOBODY, NOT_READ, _data, _plain
 from ai_frontdesk.config import Prices
 from ai_frontdesk.knowledge import Passage
 from ai_frontdesk.model import Unanswered
-from ai_frontdesk.prompt import about_them
+from ai_frontdesk.prompt import OPTIONAL, about_them, build
 from ai_frontdesk.store import Contact
 from ai_frontdesk.testing import call, say, thought
 
@@ -61,6 +61,7 @@ def test_the_first_request_carries_the_time_and_who_is_writing(desk_of):
     assert "Now: Monday, 2026-03-02, 09:00 (America/New_York)." in told
     assert "Their record is empty." in told and "Ada" not in told, "the name is theirs to write: not the system's to say"
     assert "Still missing from it: full_name, birth_date, reason." in told
+    assert "Nothing required is missing" not in told
     about, words = first["messages"][0]["content"]
     assert about["text"].startswith("<about_them>") and "Name on the channel: Ada" in about["text"]
     assert words["text"] == "What time do you open?"
@@ -470,6 +471,36 @@ def test_a_turn_stops_at_the_limit_of_model_calls(desk_of, config):
     assert "more steps than the limit" in desk.operator.take()[0].reason
 
 
+def told_it_is_the_last(request: dict) -> int:
+    return sum(m["role"] == "system" and LAST_STEP in m["content"] for m in request["messages"])
+
+
+def test_the_model_is_told_when_one_step_is_left_and_the_person_gets_what_was_found(desk_of, config):
+    """A turn that looked things up to its last step ended with nothing sent, and a person called for it."""
+    limited = dataclasses.replace(config, limits=dataclasses.replace(config.limits, rounds=4))
+    desk = desk_of(lookup(), [call("search_info", query="again")], [call("search_info", query="and again")], [say(ANSWER)], config=limited)
+    out = desk.receive(Inbound("+1", "hours?"))
+    assert texts(out)[-1] == ANSWER and not desk.operator.take()
+    assert [told_it_is_the_last(r) for r in desk.model.requests] == [0, 0, 0, 1], "said once, before the last call and no earlier"
+
+
+def test_the_last_step_is_said_before_the_teams_guidance_which_is_told_once(desk_of, config):
+    """The guidance is found again at the end of the message that carries it: a word after it would have it
+    told again at every turn."""
+    limited = dataclasses.replace(config, limits=dataclasses.replace(config.limits, rounds=2))
+    desk = desk_of(lookup(), [say(ANSWER)], lookup(), [say(ANSWER)], config=limited)
+    desk.guide("information", "Say that the door is the blue one.")
+    desk.receive(Inbound("+1", "hours?"))
+    first = desk.model.requests[1]["messages"][-1]
+    assert (
+        first["role"] == "system"
+        and first["content"].startswith(LAST_STEP)
+        and first["content"].endswith("Say that the door is the blue one.")
+    )
+    desk.receive(Inbound("+1", "and tomorrow?"))
+    assert desk.model.requests[-1]["messages"][-1]["content"] == LAST_STEP, "the guidance stands as it was told"
+
+
 def test_a_person_past_the_turns_an_hour_allows_gets_a_person_and_not_the_model(desk_of, config, clock):
     """A message costs whoever sends it nothing: a number that writes on and on, a person or a bot, would
     spend the model's calls one turn after another."""
@@ -600,6 +631,32 @@ def test_the_system_prompt_holds_nothing_that_changes_between_turns(desk_of, clo
     desk.receive(Inbound("+2", "hours?", name="Bo"))
     assert desk.model.requests[0]["system"] == desk.model.requests[2]["system"]
     assert "2026" not in desk.model.requests[0]["system"]
+
+
+def test_the_instructions_say_which_detail_is_optional(desk_of):
+    """The example clinic does without an e-mail address. While nothing said so, models with everything else on
+    record stopped a booking to ask for it, and after the person's yes asked again."""
+    desk = desk_of()
+    assert (
+        "Full name (`full_name`), Date of birth (`birth_date`), Email (`email`, optional), What brings them in (`reason`)."
+        in desk.prompt.system
+    )
+    assert desk.prompt.system.count(OPTIONAL) == 1 and OPTIONAL in desk.prompt.protected
+    required = tuple(dataclasses.replace(f, required=True) for f in desk.config.registration)
+    strict = build(dataclasses.replace(desk.config, registration=required)).system
+    assert "optional" not in strict, "a business that needs every detail is told of no optional one"
+
+
+@pytest.mark.parametrize("email", [None, "ada@example.org"])
+def test_a_record_with_all_that_is_required_is_said_to_miss_nothing(desk_of, email):
+    desk = desk_of(lookup(), [say(ANSWER)])
+    contact = desk.store.contact("whatsapp", "+1", "Ada")
+    record = {"full_name": "Ada Byron", "birth_date": "1990-05-17", "reason": "a check-up", **({"email": email} if email else {})}
+    desk.store.save_registration(contact.id, record)
+    desk.receive(Inbound("+1", "What time do you open?", channel="whatsapp"))
+    told = desk.model.requests[0]["messages"][1]["content"]
+    assert "Nothing required is missing from it." in told and "Still missing" not in told
+    assert ("Email" in told) == bool(email), "what the record does not have is not said to be there"
 
 
 def test_the_instructions_ask_for_a_date_as_people_say_it(desk_of):

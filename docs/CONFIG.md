@@ -47,7 +47,7 @@ What a new person is asked, one table per field, in order. The agent collects it
 | `name` | required | The field's name in code: lowercase letters, digits and `_`. |
 | `label` | required | What it is called, for the model and the team. |
 | `kind` | `text` | `text`, `date`, `phone` or `email`: how the code checks the value. |
-| `required` | `true` | A first booking waits for every required field. |
+| `required` | `true` | A first booking waits for every required field. The agent is told which are optional, and asks for one of those at most once. |
 | `role` | none | `name`: the field that holds the person's name, for the agenda, the reminders and the team. One field at most. |
 | `shown` | `true` | `false`: the model is told the record has it, never what it is. |
 | `agenda` | `false` | The value goes to the agenda with a booking, as `person.details`, and with no other call. |
@@ -71,7 +71,7 @@ What a new person is asked, one table per field, in order. The agent collects it
 
 | Key | Default | |
 |---|---|---|
-| `rounds` | `6` | Model calls in one turn. Past it the person gets `trouble` and a person is called. |
+| `rounds` | `6` | Model calls in one turn. Before the last one the agent is told to write to the person with what it has; past it the person gets `trouble` and a person is called. |
 | `turn_seconds` | `180` | How long one turn may take, the same way. It is wall-clock time: a model still answering then is not waited for. |
 | `person_turns_hour` | `30` | Turns with the model one person may have in an hour. Past it they get `handoff`, and a person is called instead of the model. `0`: no limit. |
 | `day_dollars` | `0` | Dollars the model may cost the desk in the last 24 hours, the same way for everyone. Counted from the model's prices (`[model] prices`); `0`: no limit. |

@@ -60,6 +60,12 @@ UNGROUNDED = (
     HELD + ": it states {things}, and no source in this conversation says so. Write the reply again without what you "
     "cannot source, or look it up first. If the person needs it and you cannot find it, hand off."
 )
+# said with the results of the tools when one call of the model is left ([limits] rounds): a turn that ends in one
+# more lookup sends the person nothing it found
+LAST_STEP = (
+    "This is the last step of this turn: what a tool returns after it is not read. Write to the person now, with what "
+    "you have, and say what is still open; or call `hand_off`."
+)
 # a reply the team read and dropped. Unlike a held reply, the reason is the team's own words: a source
 NOT_SENT = "The team read your last reply and did not send it: the person has not received it. The team's reason: «{reason}»"
 AGAIN = NOT_SENT + " The person is still waiting: write the reply again with that in mind."
@@ -720,9 +726,11 @@ class _TurnRun:
                     return self.to_person("upset", turn.reason, "handoff")
                 if turn.ended:
                     return self.to_person("handoff", turn.reason, "handoff")
-                guidance = self.guidance()
-                if guidance:
-                    self.append(system(guidance))
+                # the team's guidance goes last: `guidance` looks for it at the end of the message that carries it
+                last = LAST_STEP if self.calls == self.config.limits.rounds - 1 else None
+                notes = [note for note in (last, self.guidance()) if note]
+                if notes:
+                    self.append(system("\n\n".join(notes)))
                 continue
 
             text = reply.text

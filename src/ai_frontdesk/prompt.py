@@ -60,6 +60,9 @@ REGISTRATION = """\
 
 When someone new wants to be seen, collect their details in conversation, a few at a time, and save each with `save_registration` as you learn it: {fields}. The system tells you what the record already has; do not ask for it again."""
 
+# for a business that asks for something it can do without: said nowhere, a booking stops to ask for it
+OPTIONAL = " Ask for an optional one at most once: nothing waits for it, a booking least of all."
+
 
 APPOINTMENTS = """\
 ## Appointments
@@ -107,7 +110,10 @@ def build(config: Config, appointments: str | None = None) -> Prompt:
     subjects = "\n\n".join(groups)
     protected = INSTRUCTIONS
     if config.registration:
-        protected += "\n\n" + REGISTRATION.format(fields=", ".join(f"{f.label} (`{f.name}`)" for f in config.registration))
+        fields = ", ".join(f"{f.label} (`{f.name}`{'' if f.required else ', optional'})" for f in config.registration)
+        protected += "\n\n" + REGISTRATION.format(fields=fields)
+        if not all(f.required for f in config.registration):
+            protected += OPTIONAL
     if appointments:
         protected += "\n\n" + APPOINTMENTS.format(subject=appointments)
         if config.outreach:
@@ -149,8 +155,7 @@ def context(
         filled = [f.label for f in config.registration if record.get(f.name)]
         lines.append(f"Their record has: {', '.join(filled)}." if filled else "Their record is empty.")
         gaps = missing(config.registration, record)
-        if gaps:
-            lines.append("Still missing from it: " + ", ".join(gaps) + ".")
+        lines.append("Still missing from it: " + ", ".join(gaps) + "." if gaps else "Nothing required is missing from it.")
     if previous:
         lines.append(previous)
     lines.extend(notes)
