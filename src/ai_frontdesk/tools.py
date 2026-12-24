@@ -62,7 +62,12 @@ AN_HOUR = 60
 # the word that makes what follows it another thing on offer: "or can you come by 5?". The Spanish one is also the
 # article of Portuguese ("com o Dr. Lund"), so it is one only in a text with a mark or a word of Spanish that  # pt-BR
 # Portuguese does not have: an offer in Spanish says its hour after "las", or its day after "el"
-SPANISH = re.compile(r"[¿¡]|(?<!\w)(?:las|los|el|hasta|lunes|martes|mi[eé]rcoles|jueves|viernes)(?!\w)", re.I)  # pt-BR
+# (a capital before another names a place: "Las Palmas", "El Salvador", "Dr. Muñoz")
+SPANISH = re.compile(
+    r"[¿¡]|(?<!\w)(?!(?<=[\w,]\s)(?-i:(?:Las|Los|El)\s+[A-Z\u00c0-\u00dd]))"
+    r"(?:las|los|el|le|hasta|lunes|martes|mi[eé]rcoles|jueves|viernes|puedo|tengo|prefiere|mejor|(?-i:[a-zà-ÿ])\w*ñ\w*)(?!\w)",  # pt-BR
+    re.I,
+)
 OR = re.compile(r"(?<!\w)(?:or|ou)(?!\w)", re.I)  # pt-BR
 OR_ES = re.compile(r"(?<!\w)(?:or|ou|[ou](?!['’]))(?!\w)", re.I)  # pt-BR
 # what may open a sentence before its first word

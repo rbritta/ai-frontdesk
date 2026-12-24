@@ -824,6 +824,18 @@ def test_the_stop_of_a_title_ends_no_sentence(ada, title):
         ("¿El martes a las 16:00? ¿O 17:00?", False),  # pt-BR
         ("¿El martes a las 16:00? ¿O nos vemos a las 17:00?", False),  # pt-BR
         ("El martes a las 16:00. O bien a las 17:00.", False),  # pt-BR
+        # Spanish with none of the marks it opens a question with
+        ("Le reservo Tuesday 16:00. O 17:00?", False),
+        ("Puedo Tuesday 16:00. O 17:00?", False),
+        ("Tengo Tuesday 16:00. O 17:00?", False),
+        ("Tuesday 16:00. O prefiere 17:00?", False),
+        ("Tuesday 16:00. O mejor 17:00?", False),
+        ("Tuesday 16:00 en otoño. O 17:00?", False),  # pt-BR
+        # and a name of Spanish in a text of Portuguese
+        ("Terça às 16h, na unidade Las Palmas? O Dr. Lund também tem às 17h.", True),  # pt-BR
+        ("Terça às 16h, na rua El Salvador? O Dr. Lund também tem às 17h.", True),  # pt-BR
+        ("Terça às 16h, na rua Los Angeles? O Dr. Lund também tem às 17h.", True),  # pt-BR
+        ("Terça às 16h com a Dra. Muñoz? O Dr. Lund também tem às 17h.", True),  # pt-BR
         ("Tuesday at 16:00? Orthodontics is at 17:00.", True),
         ("Terça às 16h? O Dr. Lund também tem às 17h.", True),  # pt-BR
         ("Tuesday at 16:00? Wednesday at 9:00 is free too.", True),
