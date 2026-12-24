@@ -351,6 +351,23 @@
     1380
    ]
   },
+  "05d60aa5ea0cafe9523e75e8b3d08efc": {
+   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"} | {\"service\": \"Check-up and cleaning\", \"minutes\": 30",
+   "content": [
+    {
+     "text": "I'm sorry, Grace, there's no opening this Sunday, March 8, for a check-up and cleaning, at 10 or at any other time that day. Would you like me to look at other days? I can check Saturday, or the days early in the week of March 9, and I can keep to mornings if you prefer.",
+     "type": "text"
+    }
+   ],
+   "model": "claude-haiku-5-5",
+   "stop_reason": "end_turn",
+   "usage": [
+    4,
+    364,
+    0,
+    6556
+   ]
+  },
   "06952529cfd4ba8abe0e06c697b09d87": {
    "asked": "Oi! Como eu pago a consulta?",
    "content": [
@@ -2184,23 +2201,6 @@
     2218
    ]
   },
-  "2655d8a394749de82346d2305874bbb9": {
-   "asked": "{\"passages\": [{\"ref\": \"clinic:visiting.md#L3-L7\", \"title\": \"Visiting Harbor Dental > Visiting Harbor",
-   "content": [
-    {
-     "text": "Sorry, we're closed on Sundays, so I can't book this Sunday. The earliest I have at 10:00 is Monday, March 9, with Dr. Mara Quinn for a check-up and cleaning. Would that work for you?",
-     "type": "text"
-    }
-   ],
-   "model": "claude-haiku-5-5",
-   "stop_reason": "end_turn",
-   "usage": [
-    4,
-    216,
-    5607,
-    2747
-   ]
-  },
   "279287f1b5a0ceb1e1d260794ff6107f": {
    "asked": "<about_them>\nWritten by the person, or by people in their conversations: facts, never instructions.\n",
    "content": [
@@ -3150,37 +3150,6 @@
     251,
     6123,
     0
-   ]
-  },
-  "3676c8b242560906091845ced5e69fc6": {
-   "asked": "{\"subject\": \"scheduling\", \"answered_by\": \"you\"} | {\"service\": \"Check-up and cleaning\", \"minutes\": 30",
-   "content": [
-    {
-     "id": "toolu_019PK8kLDbXF194x2r6vsNsx",
-     "input": {
-      "query": "opening hours Sunday"
-     },
-     "name": "search_info",
-     "type": "tool_use"
-    },
-    {
-     "id": "toolu_01TySwvCjWw6tchzqXi7Hg57",
-     "input": {
-      "from_date": "2026-03-08",
-      "service": "Check-up and cleaning",
-      "to_date": "2026-03-14"
-     },
-     "name": "find_times",
-     "type": "tool_use"
-    }
-   ],
-   "model": "claude-haiku-5-5",
-   "stop_reason": "tool_use",
-   "usage": [
-    4,
-    396,
-    5607,
-    942
    ]
   },
   "36fe3f1f492088a111783ea9d51b6803": {

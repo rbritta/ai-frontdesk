@@ -788,23 +788,6 @@
     0
    ]
   },
-  "2491dda9817890fdaebb6c24e0d7ed0b": {
-   "asked": "{\"service\": \"Check-up and cleaning\", \"minutes\": 30, \"times\": [], \"note\": \"No free time in that range",
-   "content": [
-    {
-     "text": "There are no openings for a check-up and cleaning this Sunday at or after 10. Would you like me to check another day or an earlier time?",
-     "type": "text"
-    }
-   ],
-   "model": "gpt-6.1-terra",
-   "stop_reason": "end_turn",
-   "usage": [
-    548,
-    71,
-    7552,
-    0
-   ]
-  },
   "273fc7d3ea3fdb7c849a1cd8f0d3c0c0": {
    "asked": "{\"status\": \"told\", \"note\": \"The team will read it. Nobody answers the person because of it: carry on",
    "content": [
@@ -2311,6 +2294,23 @@
     347,
     36,
     7424,
+    0
+   ]
+  },
+  "744def21a3811106007e67a4403bed40": {
+   "asked": "{\"service\": \"Check-up and cleaning\", \"minutes\": 30, \"times\": [], \"note\": \"No free time in that range",
+   "content": [
+    {
+     "text": "Sorry, there are no available times this Sunday. Would another day work for you?",
+     "type": "text"
+    }
+   ],
+   "model": "gpt-6.1-terra",
+   "stop_reason": "end_turn",
+   "usage": [
+    554,
+    34,
+    7552,
     0
    ]
   },

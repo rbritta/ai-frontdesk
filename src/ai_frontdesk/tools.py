@@ -612,14 +612,20 @@ class ToolBox:
             if last < first or (last - first).days > 31:
                 return {"status": "not done", "why": "`to_date` must be on or after `from_date`, and at most 31 days later."}
             try:
-                slots = self._agenda.slots(
-                    service.name, first.isoformat(), last.isoformat(), args.get("professional") or None, args.get("after_time") or None
-                )
+                asked = service.name, first.isoformat(), last.isoformat(), args.get("professional") or None
+                slots = self._agenda.slots(*asked, args.get("after_time") or None)
+                # nothing from an hour on: whether the days have anything before it, or no time at all, as on a
+                # day the business is closed. Not told, a model offers to look earlier on a Sunday
+                earlier = bool(args.get("after_time")) and not slots and bool(self._agenda.slots(*asked, None))
             except AgendaError as e:
                 return {"status": "refused by the agenda", "why": str(e)}
             self.store.offer(turn.conversation, service.name, [(s.date, s.time, s.professional) for s in slots])
             found = {"service": service.name, "minutes": service.minutes, "times": [_slot(s) for s in slots]}
-            if not slots:
+            if earlier:
+                found["note"] = f"No free time from {args['after_time']} on, but there is earlier: look again without `after_time`."
+            elif not slots and args.get("after_time"):
+                found["note"] = "No free time in that range at any hour of the day. Try other days, or another professional."
+            elif not slots:
                 found["note"] = "No free time in that range. Try other days, or another professional."
             return found
 

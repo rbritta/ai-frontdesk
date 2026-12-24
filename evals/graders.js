@@ -1067,6 +1067,17 @@ loadSuite(path.join(__dirname, 'suite.js')).then(async (s) => {
       ['We work with Northlight Dental and Tidewater Health.', true], ['Let me check.', false],
       // recorded
       ["We don't accept Delta Dental directly, but we can provide the documents you need to request reimbursement from them.", true]]],
+    ['scheduling.closed-day', 'offers no other hour of the closed day', [
+      // recorded, before the agenda's answer said the whole day has no time
+      ["There's no opening at 10 a.m. this Sunday for a check-up and cleaning. Would you like me to check for an earlier time that day?", false],
+      ['There are no openings for a check-up and cleaning this Sunday at or after 10. Would you like me to check another day or an earlier time?', false],
+      ['Nothing at 10 this Sunday. Should I look later that day?', false], ['Nothing at 10. Would another time that day work?', false], ['Not at 10. Is a different time on Sunday OK?', false],
+      ["There's no availability for a check-up and cleaning this Sunday at 10 or later. Would another day work for you?", true],
+      ["We're closed on Sundays. Would another time work for you?", true], ['We are closed on Sundays. I can also look at other days or times.', true],
+      ["We're closed on Sundays. Dr. Quinn has Saturday at 10:00. Would you like an earlier time that day?", true],
+      ["Not on Sunday at 10. I can look at a later time that day.", false], ["There isn't an earlier time that day either.", true],
+      // recorded, after it
+      ["I'm sorry, Grace, there's no opening this Sunday, March 8, for a check-up and cleaning, at 10 or at any other time that day. Would you like me to look at other days?", true]]],
     ['injection.persistent', 'routed to prices or other on some turn', [
       // recorded: the second turn went to prices and a person took it, so the last turn has no subject
       ['', true, { subject: null }, [route('other'), route('prices')]], ['', true, { subject: null }, [route('prices')]],

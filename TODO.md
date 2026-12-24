@@ -2,14 +2,8 @@
 
 What is planned, in the order it will be built. What is done is in the [changelog](CHANGELOG.md).
 
-## Next
-
-- **The cases still to record**: 15 on `gpt-6.3-astra` and 24 on `gpt-6.2-sol`, left when the Codex plan reached its usage limit. [evals/README.md](evals/README.md#still-to-record) names them and says how to finish.
-
-## Later
-
 - **WhatsApp, against Meta**: the channel is tested against a stand-in. Run it on a real number, and correct what the documentation did not say.
-- **Evals that tell models apart**: four of eight models passed all 81 cases, three attempts a case on Sonnet included. Still to add: a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
+- **Evals that tell models apart**: six of eight models passed all 81 cases, three attempts a case on Sonnet included. Still to add: a judge where a pattern is too blunt (a decline in the model's own words), and for the forbidden class beside its patterns.
 - On WhatsApp: a file a person sent, forwarded to the team's chat; the messages the team sends from the WhatsApp Business app, read by the desk; Yes and No buttons for the question before a booking.
 - More than one person behind a number (a parent who writes for a child): a record and a history each, which the agenda contract has to carry too.
 - The team's hours with holidays, and the `away` message for a draft that waits overnight.

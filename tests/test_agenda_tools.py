@@ -323,15 +323,26 @@ def test_what_the_agenda_refuses_is_told_to_the_agent(ada, agenda, clock):
     assert desk.store.proposal(1, 1) is None, "a refused proposal does not wait for another yes"
 
 
-def test_no_free_time_says_so(ada):
-    desk = ada([route(), look(from_date="2026-03-08")], [say("Nothing on Sunday, we are closed.")])
+@pytest.mark.parametrize(
+    ("asked", "note"),
+    [
+        # a Sunday, closed: with an hour asked, nothing earlier either, and the model is told so
+        (
+            {"from_date": "2026-03-08", "after_time": "10:00"},
+            "No free time in that range at any hour of the day. Try other days, or another professional.",
+        ),
+        ({"from_date": "2026-03-08", "after_time": ""}, "No free time in that range. Try other days, or another professional."),
+        # a Tuesday, open until 18:00
+        (
+            {"from_date": "2026-03-03", "after_time": "17:45"},
+            "No free time from 17:45 on, but there is earlier: look again without `after_time`.",
+        ),
+    ],
+)
+def test_no_free_time_says_so(ada, asked, note):
+    desk = ada([route(), look(**asked)], [say("Nothing then.")])
     desk.receive(Inbound("+1", "sunday?"))
-    assert results(desk, 1)[1] == {
-        "service": "First visit",
-        "minutes": 40,
-        "times": [],
-        "note": "No free time in that range. Try other days, or another professional.",
-    }
+    assert results(desk, 1)[1] == {"service": "First visit", "minutes": 40, "times": [], "note": note}
 
 
 def test_an_agenda_that_cannot_be_reached_ends_with_a_person(ada, agenda):
