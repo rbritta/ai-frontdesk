@@ -197,6 +197,7 @@ def test_usage_adds_up_and_costs():
     usage.add(Usage(input=0, output=0, cache_read=2_000_000, cache_write=10_000))
     assert usage == Usage(input=1_000_000, output=100_000, cache_read=2_000_000, cache_write=10_000)
     assert usage.cost(PRICES["claude-opus-5-6"]) == pytest.approx(4.0 + 2.0 + 0.4 + 0.05)
+    assert usage.cost(PRICES["claude-sonnet-5-6"]) == pytest.approx(2.0 + 1.0 + 0.2 + 0.025)
     assert usage.cost(None) == 0.0
 
 
